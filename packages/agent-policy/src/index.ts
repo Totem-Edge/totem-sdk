@@ -120,6 +120,19 @@ export type {
 export { SqliteRunStateStore } from './sqlite-run-state-store.js';
 export type { SqliteRunStateStoreOptions } from './sqlite-run-state-store.js';
 
+export {
+  createSettlementJournal,
+  settleWithJournal,
+  SETTLEMENT_EVENT_SCHEMA,
+} from './settlement-journal.js';
+export type {
+  SettlementJournal,
+  SettlementJournalEventV1,
+  SettlementEventKind,
+  SettlementSettler,
+  SettlementRecoveryReport,
+} from './settlement-journal.js';
+
 export { createAutonomyPolicy, checkRunLimits, checkTransition, checkObligations, evaluateGrantRequirement, isStartEligible } from './autonomy.js';
 export type { AutonomyPolicy, BoundaryFailure, BoundaryEscalation } from './autonomy.js';
 
