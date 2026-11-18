@@ -118,6 +118,36 @@ async function runSettlementSuite(makeStore: () => RunStateStore): Promise<void>
   ).rejects.toThrow(/already settled/);
 }
 
+async function expectCancellationAfterDispatch(makeStore: () => RunStateStore): Promise<void> {
+  const store = makeStore();
+  await store.createRun(snapshot());
+  await store.reserveStep(reservation());
+
+  // A cancellation that happened AFTER dispatch is an executed attempt:
+  // charge verified actual usage, release the remainder, record cancellation.
+  const receipt = await store.settleReservation(instruction({
+    terminalOutcome: 'cancelled',
+    disposition: 'settle-actual',
+  }));
+
+  const run = await store.getRun('run-1');
+  expect(run?.totals.committedSteps).toBe(1);
+  expect(run?.totals.abortedSteps).toBe(0);
+  expect(run?.totals.reservedSteps).toBe(0);
+  expect(run?.totals.spentByToken['0x00']).toBe('400');
+
+  const usage = await store.getMandateUsage('res:run-1:s1:1000');
+  expect(usage).toEqual([{ mandateId: 'totem:mandate:owner', count: 1, amount: '400', status: 'committed' }]);
+
+  expect(receipt.terminalOutcome).toBe('cancelled');
+  expect(receipt.dispatchState).toBe('dispatched');
+  expect(receipt.reservedUsage).toEqual({ count: 1, amount: '1000' });
+  expect(receipt.releasedUsage).toEqual({ count: 0, amount: '600' });
+
+  // Settlement is at most once; an identical replay returns the same receipt.
+  await expect(store.settleReservation(instruction({ terminalOutcome: 'cancelled' }))).resolves.toEqual(receipt);
+}
+
 describe('RFC-022 Amendment A settlement', () => {
   it('settles actual partial usage in the in-memory authority', async () => {
     await runSettlementSuite(() => new MemoryRunStateStore({ now: () => 1000 }));
@@ -182,17 +212,31 @@ describe('RFC-022 Amendment A settlement', () => {
     }))).rejects.toThrow(/exceeds reserved/);
   });
 
-  it('settles an expired reservation only through the recovery path', async () => {
+  it('rejects legacy commit after expiry and settles only via the authenticated recovery path (A14)', async () => {
     let now = 1000;
     const store = new MemoryRunStateStore({ now: () => now });
     await store.createRun(snapshot());
     await store.reserveStep(reservation());
     now = 2500;
 
-    // A normal commit after expiry is rejected and leaves the reservation HELD.
+    // Legacy commit after TTL is refused; the reservation becomes outcome-unknown
+    // and its budget stays HELD (no automatic refund).
+    await expect(store.commitStep('res:run-1:s1:1000', {} as never)).rejects.toThrow(/expired/);
+    expect((await store.getReservation('res:run-1:s1:1000'))?.status).toBe('unknown');
+    expect((await store.getRun('run-1'))?.totals.spentByToken['0x00']).toBeUndefined();
+
+    // The recovery route settles the authenticated terminal result exactly once.
     const receipt = await store.settleReservation(instruction());
     expect(receipt.terminalOutcome).toBe('failed');
     expect((await store.getRun('run-1'))?.totals.spentByToken['0x00']).toBe('400');
+    expect((await store.getRun('run-1'))?.totals.committedSteps).toBe(1);
+  });
+
+  it('settles actual usage for a cancellation after dispatch (A11)', async () => {
+    await expectCancellationAfterDispatch(() => new MemoryRunStateStore({ now: () => 1000 }));
+    if (sqliteAvailable()) {
+      await expectCancellationAfterDispatch(() => new SqliteRunStateStore(':memory:', { now: () => 1000 }));
+    }
   });
 
   it('renews a live lease but refuses to renew an expired one', async () => {
