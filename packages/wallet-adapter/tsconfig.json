@@ -8,6 +8,8 @@
       "DOM"
     ],
     "declaration": true,
+    "sourceMap": true,
+    "declarationMap": true,
     "outDir": "./dist",
     "rootDir": "./src",
     "strict": true,

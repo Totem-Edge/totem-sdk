@@ -4,6 +4,8 @@
     "module": "commonjs",
     "moduleResolution": "node",
     "outDir": "./dist/cjs",
-    "declaration": true
+    "declaration": true,
+    "sourceMap": true,
+    "declarationMap": true
   }
 }
