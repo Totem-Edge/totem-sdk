@@ -1,6 +1,6 @@
 # RFC-047 — Experience Spine (Reuse-First)
 
-Status: Approved for Phase-0 research only — no `@totemsdk/experience` package is authorised yet
+Status: **Parked** — Phase-0 research only; no `@totemsdk/experience` package is authorised. The mechanics already ship in `storage/journal`, `storage` ArtifactStore and `proofgraph`; the residue is a payload-schema convention, not a package. This RFC owns the Experience Episode record type referenced by RFC-077. Updated 2026-11-18 — see `docs/rfc/CONSOLIDATION-2026-11-18.md`.
 Created: 2026-10-16
 Authors: Totem SDK Contributors
 Depends on: RFC-007 (Storage), RFC-017 (Decision Receipt Graph), RFC-019 (Governed Commerce), RFC-021–030 (Decision/Industrial runtime)

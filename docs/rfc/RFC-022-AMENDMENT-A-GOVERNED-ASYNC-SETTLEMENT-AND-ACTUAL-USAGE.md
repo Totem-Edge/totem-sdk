@@ -1,6 +1,6 @@
 # RFC-022 Amendment A — Governed Asynchronous Settlement and Actual-Usage Accounting
 
-Status: Draft for implementation review — not implemented; release-blocking correctness correction
+Status: **Active** — release-blocking correctness correction; not implemented. Next: P0 actual-consumption carry-through (settled usage reflects what was used, not what was reserved). Blocks RFC-077. Updated 2026-11-18 — see `docs/rfc/CONSOLIDATION-2026-11-18.md`.
 Created: 2026-11-05
 Amends: RFC-022 (prepared-command binding and async lifecycle)
 Cross-references: RFC-010, RFC-011, RFC-019, RFC-023, RFC-024, RFC-025, and proposed RFC-077

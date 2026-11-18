@@ -1,6 +1,6 @@
 # RFC-029: Per-Question Acceptance & Multi-Provider Assembly
 
-**Status:** Draft — design specification
+**Status:** **Parked** — design backlog; no consumer. Trigger: a consumer requires per-question provider acceptance or `byType` assembly. Updated 2026-11-18 — see `docs/rfc/CONSOLIDATION-2026-11-18.md`.
 **Created:** 2026-10-01
 **Authors:** Totem SDK Contributors
 **Reviewers:** [Pending stakeholder assignment]

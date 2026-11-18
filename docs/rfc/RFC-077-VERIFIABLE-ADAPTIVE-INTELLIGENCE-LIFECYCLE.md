@@ -1,6 +1,6 @@
 # RFC-077 — Verifiable Adaptive Intelligence Lifecycle
 
-**Status:** Draft for architectural review — not implemented; no releaseability claim  
+**Status:** **Parked** — blocked on RFC-022 Amendment A; no releaseability claim. Experience Episode (§1) is superseded by the RFC-047 activity model; the §7 training-plan slice is already shipped as `@totemsdk/act-training@0.1.0`; §10 model release descriptor + §10.5 inference-time provenance are carved out for the provenance consumer; the remainder is parked. Updated 2026-11-18 — see `docs/rfc/CONSOLIDATION-2026-11-18.md`.  
 **Created:** 2026-11-05  
 **Scope:** Contracts and compositional integration across `@totemsdk/intelligence`, `@totemsdk/edge`, `@totemsdk/agent-policy`, `@totemsdk/act-core`, `@totemsdk/qvac`, Storage, ProofGraph, and optional Experience  
 **Prerequisite:** [RFC-022 Amendment A — Governed Async Settlement and Actual-Usage Accounting](RFC-022-AMENDMENT-A-GOVERNED-ASYNC-SETTLEMENT-AND-ACTUAL-USAGE.md) (see §3). This general SDK correction applies to existing `act-mavlink` and `act-ocpp` independently of RFC-077, and requires its own release and migration note.  

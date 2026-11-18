@@ -1,6 +1,6 @@
 # RFC-058 — Custody Modes, Non-Custodial Defaults, and the Liquidity Commitment Disclosure Gate
 
-**Status:** Draft — **P0 priority**; partial implementation landed (SignerPort, custody mode, VTXO/pool host methods, extension gate); see post-implementation status in §5.0
+**Status:** **Active** — **P0 priority**; partial implementation landed (SignerPort, custody mode, VTXO/pool host methods, extension gate); KMS and live E2E remain. Hosted-signing conformance for any gateway or host depends on this. Updated 2026-11-18 — see `docs/rfc/CONSOLIDATION-2026-11-18.md`.
 **Priority:** P0
 **Created:** 2026-10-20
 **Authors:** Totem SDK Contributors
