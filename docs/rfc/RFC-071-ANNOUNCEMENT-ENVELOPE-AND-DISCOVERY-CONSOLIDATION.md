@@ -1,9 +1,6 @@
 # RFC-071 — Announcement Envelope and Discovery Consolidation
 
-Status: **Draft — Phase 1 implemented.** `@totemsdk/manifest` now exposes the generic
-`AnnouncementEnvelope`, signing/verification, topic derivation and ranking;
-`@totemsdk/liquidity-bond` exposes the first projection adapter (`createPoolAnnouncement`).
-Transport adapters, host/registry indexing and MOKA integration remain Phase 2.
+Status: **Active** — Phase 1 landed (verified at `main@51aed956`: `@totemsdk/manifest` exports `AnnouncementEnvelope` and `announcementDigest`; `@totemsdk/liquidity-bond` exports `createPoolAnnouncement`). Phase 2 remains: transport adapters, host/registry indexing, MOKA integration. This RFC owns short-lived availability announcements; RFC-070 owns identity naming — adjacent layers, not substitutes. Updated 2026-11-18 — see `docs/rfc/CONSOLIDATION-2026-11-18.md`.
 Created: 2026-10-23
 Authors: Totem SDK Contributors
 Depends on: RFC-039 (Custody Conformance), RFC-048 (Omnia Primitive Completeness), RFC-050 (Eefi Product Architecture), RFC-058 (Custody Modes and Disclosure Gate), RFC-059 (Eefi Credit and Discoverable Liquidity)

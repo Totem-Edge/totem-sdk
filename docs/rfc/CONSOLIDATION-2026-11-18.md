@@ -48,8 +48,8 @@
 | **RFC-017** Decision Receipt Graph | Landed P0–P2; **P3 Parked** | P3 (ProofGraph persistence of decision receipts) resumes when a consumer needs decision lineage inside a portable bundle. Until then bundles carry receipts as raw artifacts. |
 | **RFC-007** Storage Consolidation | **Landed except Phase 6 (recorded deferral)** | No action. Phase 6 stays deferred by the RFC's own text; stop describing the RFC as "in progress". |
 | **RFC-031** Core-Wasm Sole Implementation | Active — P1–P4 landed | P5: retire `/legacy` JS crypto kernels. Breaking, so schedule with a deprecation window. |
-| RFC-070 Namespace and Name Resolution | **Parked pending planning** | Not actioned in this pass. |
-| RFC-071 Announcement Envelope and Discovery Consolidation | **Parked pending planning** | Phase 1 landed; consolidation with 070 needs a design pass before status changes. |
+| RFC-070 Namespace and Name Resolution | **Parked** — design only; no consumer; downstream of RFC-056 | Not actioned for implementation. Owns identity naming; RFC-071 owns availability announcements. Trigger: a consumer needs human-readable identity resolution, or RFC-056 reaches beta. |
+| RFC-071 Announcement Envelope and Discovery Consolidation | **Active** — Phase 1 landed; Phase 2 remains | Phase 2: transport adapters (`pubsub-transport`, `omnia-relay`), host/registry indexing (`lookup-*`), MOKA integration. Phase 1 verified on disk: `AnnouncementEnvelope` + `announcementDigest` in `manifest`, `createPoolAnnouncement` in `liquidity-bond`. |
 
 ---
 
@@ -70,7 +70,7 @@
 ## 5. Deliberately not done in this pass
 
 - No design content changed in any RFC.
-- RFC-070 / RFC-071 statuses left as-is pending planning (see §3).
+- RFC-070 marked Parked and RFC-071 marked Active (Phase 2); neither was implemented.
 - No code changes. RFC-063 E1–E4, RFC-022A, RFC-058/061 are tracked as Active/Blocked but unimplemented.
 - `docs/maturity.md` not touched — it is dirty in the working tree and belongs to RFC-063 work.
 
@@ -82,4 +82,4 @@
 grep -h -m1 'Status' docs/rfc/RFC-*.md | sort | uniq -c | sort -rn
 ```
 
-Every RFC touched by this pass now resolves to one of the five statuses above. **This pass does not cover all open RFCs:** thirteen still carry a `Draft` status and were outside Tier 1, Tier 2 and the RFC-001 consolidation set (industrial profiles 021–027, Omnia 035/038/048/055/057, Eefi 049/050/052/054/059/060, plus 062, 070–072, 074, 076, 078). They should be triaged in a follow-up pass using the same taxonomy; until then their ambiguity is known and recorded, not resolved.
+Every RFC touched by this pass now resolves to one of the five statuses above. **This pass does not cover all open RFCs:** twelve still carry a `Draft` status and were outside Tier 1, Tier 2 and the consolidation set (industrial profiles 021–027, Omnia 035/038/048/055/057, Eefi 049/050/052/054/059/060, plus 062, 072, 074, 076, 078). They should be triaged in a follow-up pass using the same taxonomy; until then their ambiguity is known and recorded, not resolved.
