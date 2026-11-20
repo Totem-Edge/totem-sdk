@@ -117,6 +117,14 @@ export type {
   ReservedUsageDelta,
 } from './settlement.js';
 
+export {
+  assertExecutionProof,
+  ExecutionProofRequiredError,
+  ExecutionProofInvalidError,
+  ExecutionProofGateMisconfiguredError,
+} from './execution-proof.js';
+export type { ExecutionProofGateOptions } from './execution-proof.js';
+
 export { SqliteRunStateStore } from './sqlite-run-state-store.js';
 export type { SqliteRunStateStoreOptions } from './sqlite-run-state-store.js';
 

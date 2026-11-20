@@ -312,7 +312,10 @@ describe('industrial receipts (RFC-010 P4)', () => {
 
     expect(result.receipt).toBeDefined();
     expect(result.receipt?.kind).toBe('industrial:action');
-    expect(verifyIndustrialReceipt(result.receipt).ok).toBe(true);
+    const verification = verifyIndustrialReceipt(result.receipt);
+    expect(verification.ok).toBe(true);
+    // Integrity is not authenticity: receipts are unsigned by design.
+    expect(verification.data?.authenticity).toBe('unsigned-local');
   });
 
   it('detects a tampered receipt payload', async () => {
