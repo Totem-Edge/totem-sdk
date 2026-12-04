@@ -233,6 +233,10 @@ Every auditor and fixer works under these, verbatim:
 | 4 | Fixes for medium/low | Same |
 | 5 | Integration | Full suite green; all strict gates green; ledger `--report` has 0 open |
 
+Wave 0 complete 2026-12-04 (47/47 red). Wave 1 complete 2026-12-04:
+19 findings — 1 critical, 12 high, 6 medium — each with a probe that fails on
+the freeze commit.
+
 **Round exit:** no open `critical` or `high`; every `fixed` has a commit; every
 new invariant is mutation-proven; `validate:wiring --strict`,
 `validate:invariants --strict`, `validate:types`, `audit-ledger` and the port

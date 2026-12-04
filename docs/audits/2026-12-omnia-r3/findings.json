@@ -1,0 +1,338 @@
+{
+  "schemaVersion": 1,
+  "audit": "2026-12-omnia-r3",
+  "commit": "3c2e686f",
+  "findings": [
+    {
+      "id": "R3-ANC-1",
+      "severity": "high",
+      "package": "proof-anchor",
+      "title": "recover() blind-writes 'ambiguous' over a concurrent submission and drops its txId",
+      "status": "open",
+      "probe": "probes/anc-1-recover-clobbers-submitted.cjs",
+      "mechanism": "recover() reads the record, then calls cas(recordKey, () => ({ next })) with an updater that ignores `current`. A worker whose lease expired but whose submit() returned writes {status:'submitted', txId}; if that lands in the read/write window, recover() overwrites it with `ambiguous` and no txId. submit() then refuses `ambiguous` and the native provider's checkIntent() never yields a txId, so the paid anchor is stranded and a resubmit pays twice.",
+      "evidence": [
+        "packages/proof-anchor/src/durable-journal.ts:219",
+        "packages/proof-anchor/src/durable-journal.ts:227",
+        "packages/proof-anchor/src/service.ts:132",
+        "packages/proof-anchor/src/service.ts:140",
+        "packages/proof-anchor/src/providers/native-node.ts:170"
+      ],
+      "fix": "Make the escalator a real CAS on the record it read (status still `submitting`, lease still expired) and abort silently when it advanced."
+    },
+    {
+      "id": "R3-ANC-10",
+      "severity": "critical",
+      "package": "proofgraph",
+      "title": "The hash that is verified comes from node.data, not refId — one root is validated by another transaction",
+      "status": "open",
+      "probe": "probes/pg-9-verified-hash-not-refid.cjs",
+      "mechanism": "verify.ts builds the verifier input as { hash: node.refId, ...(node.data ?? {}) }, so data.hash overrides the node's identity. importProofGraph validates shape only — no id === computeNodeId(type, refId), no data.hash === refId, no duplicate-id check — and the graph is unauthenticated. A peer supplies {refId: R_claimed, data: {hash: R_other}}; the verifier validates R_other, the graph reports R_claimed confirmed and verifyProofGraphWithAnchors returns valid:true. Latent: no Omnia/VTXO consumer yet.",
+      "evidence": [
+        "packages/proofgraph/src/verify.ts:74",
+        "packages/proofgraph/src/io.ts:38",
+        "packages/proofgraph/src/io.ts:174",
+        "packages/proofgraph/src/query.ts:231",
+        "packages/proofgraph/src/durable-store.ts:129"
+      ],
+      "fix": "Verify node.refId, reject data.hash that differs, require id === computeNodeId(type, refId) and reject duplicate ids on import."
+    },
+    {
+      "id": "R3-ANC-11",
+      "severity": "high",
+      "package": "proofgraph",
+      "title": "The Omnia/VTXO anchor subject is unauthenticated free text and can be re-pointed at any channel or coin",
+      "status": "open",
+      "probe": "probes/pg-10-subject-not-bound.cjs",
+      "mechanism": "subjectKind/subjectId are plain strings with no chainId, txId, coin or port. addAnchor adds a supports edge to whatever subjectId it is given, and because the anchor node is deduped by hash but edges are not, a second addAnchor links the same confirmed hash to another subject. findAnchorsForSubject matches the edge alone. No Omnia/VTXO code mentions proofgraph, so no adapter recomputes a subject from local state.",
+      "evidence": [
+        "packages/proofgraph/src/types.ts:96",
+        "packages/proofgraph/src/types.ts:131",
+        "packages/proofgraph/src/graph.ts:365",
+        "packages/proofgraph/src/graph.ts:56",
+        "packages/proofgraph/src/graph.ts:66",
+        "packages/proofgraph/src/query.ts:272"
+      ],
+      "fix": "Define a hashed subject tuple (kind, chainId, txId, port, coin/state, owner) and reject an edge that does not hash from its fields; add the missing recompute-on-verify adapter."
+    },
+    {
+      "id": "R3-ANC-12",
+      "severity": "medium",
+      "package": "proofgraph",
+      "title": "Imported graphs may carry duplicate ids/refIds and contradicting anchor records; queries disagree",
+      "status": "open",
+      "probe": "probes/pg-11-import-identity.cjs",
+      "mechanism": "importProofGraph validates shape only. Two anchor nodes with the same refId and status failed/confirmed both survive import; getAnchorStatus uses .find (first wins) while findAnchorsByStatus uses .filter (reports the other), so the same bytes answer 'is it confirmed?' inconsistently. Duplicate node ids and edges with absent endpoints also survive, and durable-store's reverse index is keyed by node id alone.",
+      "evidence": [
+        "packages/proofgraph/src/io.ts:38",
+        "packages/proofgraph/src/query.ts:231",
+        "packages/proofgraph/src/query.ts:237",
+        "packages/proofgraph/src/query.ts:266",
+        "packages/proofgraph/src/graph.ts:56",
+        "packages/proofgraph/src/durable-store.ts:167"
+      ],
+      "fix": "Make import the inverse of export: derived ids, unique node ids, edges with endpoints, one status per (hash, provider, txId)."
+    },
+    {
+      "id": "R3-ANC-2",
+      "severity": "high",
+      "package": "proof-anchor",
+      "title": "A check() computed before a reorg overwrites 'reorged' back to 'confirmed'",
+      "status": "open",
+      "probe": "probes/anc-2-stale-check-resurrects-reorg.cjs",
+      "mechanism": "check() snapshots the record, awaits the provider, then writes a whole-record update derived from the pre-await snapshot. saveRecord only refuses to downgrade `confirmed`; `reorged` has no guard. Two concurrent checks are last-writer-wins, so a root that is no longer on chain is reported final and verify() returns valid:true.",
+      "evidence": [
+        "packages/proof-anchor/src/service.ts:227",
+        "packages/proof-anchor/src/service.ts:231",
+        "packages/proof-anchor/src/service.ts:245",
+        "packages/proof-anchor/src/durable-journal.ts:137"
+      ],
+      "fix": "Carry an observed revision into saveRecord and abort unless the stored record still matches it."
+    },
+    {
+      "id": "R3-ANC-3",
+      "severity": "high",
+      "package": "proof-anchor",
+      "title": "FinalityPolicy.minConfirmations is enforced only inside the native adapter",
+      "status": "open",
+      "probe": "probes/anc-3-integritas-confirms-without-depth.cjs",
+      "mechanism": "AnchorService.check() persists `confirmed` from check.status without comparing check.confirmations to the configured policy. The Integritas adapter accepts `finality`, never reads it, and turns a hash-existence call with no transaction or height into status:'confirmed' even at confirmations:0; verify() then reports it valid.",
+      "evidence": [
+        "packages/proof-anchor/src/service.ts:229",
+        "packages/proof-anchor/src/service.ts:234",
+        "packages/proof-anchor/src/providers/integritas.ts:56",
+        "packages/proof-anchor/src/providers/integritas.ts:66",
+        "packages/proof-anchor/src/providers/integritas.ts:80"
+      ],
+      "fix": "Enforce the policy at the service boundary and have integritas return `pending` when it cannot report depth."
+    },
+    {
+      "id": "R3-ANC-4",
+      "severity": "medium",
+      "package": "proof-anchor",
+      "title": "The recorded txId can be replaced by check(), and non-batch verify() echoes an unjudged verdict",
+      "status": "open",
+      "probe": "probes/anc-4-txid-equivocation.cjs",
+      "mechanism": "submit() records the submitted txId and anchorRef; check() overwrites txId with check.txId without comparing either, so a provider can submit tx A and confirm tx B (two scopes, one paid transaction). verify() returns provider.verify(record) verbatim for non-batch anchors: it never requires commitmentMatches, never compares verification.txId, and can pass {valid:true, commitmentMatches:false} through.",
+      "evidence": [
+        "packages/proof-anchor/src/service.ts:143",
+        "packages/proof-anchor/src/service.ts:148",
+        "packages/proof-anchor/src/service.ts:236",
+        "packages/proof-anchor/src/service.ts:323"
+      ],
+      "fix": "Reject a txId change once set; require valid && commitmentMatches && (no txId || txId === record.txId)."
+    },
+    {
+      "id": "R3-ANC-5",
+      "severity": "high",
+      "package": "proof-anchor",
+      "title": "native-node check() confirms without reading the committed state, and reads a lookup miss as a reorg",
+      "status": "open",
+      "probe": "probes/anc-5-native-confirms-without-state.cjs",
+      "mechanism": "check() derives depth from getTransaction + getTip and returns confirmed at depth without calling stateMatches(); only verify() reads the state output. The probe shows check() persisting confirmed/11 while verify() on the same record returns commitmentMatches:false. A missing tx on a confirmed record is mapped to `reorged`, so one prune or lagging index is recorded as a chain reorg.",
+      "evidence": [
+        "packages/proof-anchor/src/providers/native-node.ts:112",
+        "packages/proof-anchor/src/providers/native-node.ts:114",
+        "packages/proof-anchor/src/providers/native-node.ts:119",
+        "packages/proof-anchor/src/providers/native-node.ts:159"
+      ],
+      "fix": "Require stateMatches before confirmed and distinguish TX_NOT_VISIBLE from a positively observed reorg."
+    },
+    {
+      "id": "R3-ANC-6",
+      "severity": "medium",
+      "package": "proof-anchor",
+      "title": "A failed index write after the record CAS is reported as provider ambiguity, discarding the accepted txId",
+      "status": "open",
+      "probe": "probes/anc-6-index-failure-drops-txid.cjs",
+      "mechanism": "saveRecord applies the CAS, then writes idem/proof/status indexes with plain set/remove. A throw there leaves the record advanced but reaches submit()'s catch, which treats every failure as 'the provider may have accepted' and writes ambiguous from the pre-submit snapshot, dropping tx-anc-6. The anchor is then stuck and a resubmit pays twice.",
+      "evidence": [
+        "packages/proof-anchor/src/durable-journal.ts:101",
+        "packages/proof-anchor/src/durable-journal.ts:148",
+        "packages/proof-anchor/src/service.ts:138",
+        "packages/proof-anchor/src/service.ts:169"
+      ],
+      "fix": "Narrow the ambiguous classification to provider.submit() only; let storage errors propagate with the txId already persisted."
+    },
+    {
+      "id": "R3-ANC-7",
+      "severity": "high",
+      "package": "proofgraph",
+      "title": "Anchor 'confirmed' is caller-asserted, and a failed verification never takes it back",
+      "status": "open",
+      "probe": "probes/pg-6-caller-asserted-confirmed.cjs",
+      "mechanism": "addAnchor writes status straight from its argument; txId, block, confirmations and confirmedAt are optional and never cross-checked. getAnchorStatus and the reverse queries read that string, and verifyProofGraphAnchors never writes its verdict back. A peer can record confirmed for a root that was never mined, and a verifier that answers {valid:false} leaves the status confirmed.",
+      "evidence": [
+        "packages/proofgraph/src/graph.ts:354",
+        "packages/proofgraph/src/graph.ts:352",
+        "packages/proofgraph/src/types.ts:125",
+        "packages/proofgraph/src/query.ts:231",
+        "packages/proofgraph/src/verify.ts:80"
+      ],
+      "fix": "Make confirmed derived from an observation with a txId and depth; persist verifier verdicts."
+    },
+    {
+      "id": "R3-ANC-8",
+      "severity": "high",
+      "package": "proofgraph",
+      "title": "Anchor status is write-once: a reorg can never be recorded, nor a later confirmation",
+      "status": "open",
+      "probe": "probes/pg-7-reorg-not-downgraded.cjs",
+      "mechanism": "The anchor id is anchor:<hash> and mergeNodes keeps the first node for an id, so a second addAnchor for the same hash is silently discarded — status, txId and error included — while its edges are still merged. A reorg correction returns success but the graph still reports confirmed; the honest confirmation after addProof first created the node is equally dropped.",
+      "evidence": [
+        "packages/proofgraph/src/graph.ts:56",
+        "packages/proofgraph/src/graph.ts:354",
+        "packages/proofgraph/src/graph.ts:359",
+        "packages/proofgraph/src/graph.ts:362",
+        "packages/proofgraph/src/graph.ts:204",
+        "packages/proofgraph/src/query.ts:231"
+      ],
+      "fix": "Apply status under a monotonic rule keyed by (hash, provider, txId) with history, or return a conflict instead of a silently different graph."
+    },
+    {
+      "id": "R3-ANC-9",
+      "severity": "high",
+      "package": "proofgraph",
+      "title": "'skipped' is not folded into 'valid': an anchor that was never checked verifies as confirmed",
+      "status": "open",
+      "probe": "probes/pg-8-skipped-anchors-valid.cjs",
+      "mechanism": "Anchors without a txId are skipped and counted, but valid is computed from invalidAnchors alone and the composite folds only proofs.valid && anchors.valid. A graph whose only anchor is {status:'confirmed'} with no txId returns {valid:true, checked:0, skipped:1} without calling the verifier, contradicting README:279. An anchor carried on another node type is not even counted as skipped.",
+      "evidence": [
+        "packages/proofgraph/src/verify.ts:73",
+        "packages/proofgraph/src/verify.ts:75",
+        "packages/proofgraph/src/verify.ts:87",
+        "packages/proofgraph/src/verify.ts:99",
+        "packages/proofgraph/src/types.ts:67",
+        "packages/proofgraph/README.md:279"
+      ],
+      "fix": "Return valid:false when skipped>0 unless requireTxId:false, and report skipped anchor ids."
+    },
+    {
+      "id": "R3-DEP-1",
+      "severity": "medium",
+      "package": "chain-provider",
+      "title": "Provider adapters synthesise identity fields callers compare, making response binding unprovable",
+      "status": "open",
+      "probe": "probes/dep-1-request-echo-identity.cjs",
+      "invariant": "EVIDENCE-3",
+      "mechanism": "Fields used as evidence are filled from the request when upstream omits them: HostedProvider.getCoins uses u.address ?? query.address, getCoin uses u.coinid ?? coinId, MinimaRpcProvider.exportCoin returns the requested coinid, and mapMinimaTransaction falls back to the requested txpowid. A provider can answer an unknown id with a real confirmed body; the SDK labels it with the requested id and no call site compares the returned id.",
+      "evidence": [
+        "packages/chain-provider/src/providers/hosted.ts:134",
+        "packages/chain-provider/src/providers/hosted.ts:153",
+        "packages/chain-provider/src/providers/minima-rpc.ts:53",
+        "packages/chain-provider/src/providers/transaction.ts:87",
+        "packages/omnia-host/src/verifiers.ts:110",
+        "packages/omnia/src/settlement.ts:647"
+      ],
+      "fix": "Never invent identity: omit the field when upstream did not supply it, and have callers assert the reply id equals the request."
+    },
+    {
+      "id": "R3-DEP-2",
+      "severity": "high",
+      "package": "chain-provider",
+      "title": "getAddressInfo never binds the returned WOTS key to the address, so any key can speak for any address",
+      "status": "open",
+      "probe": "probes/dep-2-addressinfo-key-unbound.cjs",
+      "mechanism": "MinimaRpcProvider.getAddressInfo returns the caller's address with the node's publickey and script, and never recomputes makeMxAddress(sha3(script)) or checks the key against it. createChainVtxoClaimVerifier resolves an address-shaped signer through this call and verifies the claim signature against the returned key. A provider can answer with the attacker's key for the victim's address, so the host accepts 'the victim's address signed this claim'.",
+      "evidence": [
+        "packages/chain-provider/src/providers/minima-rpc.ts:47",
+        "packages/omnia-host/src/verifiers.ts:194",
+        "packages/omnia-host/src/verifiers.ts:207",
+        "packages/core/src/minima32.ts:46",
+        "packages/vtxo/src/claim-policy.ts:163"
+      ],
+      "fix": "Recompute the address root from the returned script and key; refuse when it does not equal the requested address."
+    },
+    {
+      "id": "R3-DEP-3",
+      "severity": "high",
+      "package": "chain-provider",
+      "title": "Transport failures are erased to null, so a 500/timeout is reported as a reorged anchor",
+      "status": "open",
+      "probe": "probes/dep-3-rpc-error-is-reorged.cjs",
+      "mechanism": "getTransaction/getCoin wrap every read in catch { return null }. proof-anchor's native check then maps a missing tx on a confirmed record to `reorged`. A 500, timeout or aborted request during check() therefore reports a final anchor as reorged and drives reconcile/retry off transport noise; the probe shows a 500 and a genuine {found:false} produce identical output.",
+      "evidence": [
+        "packages/chain-provider/src/providers/minima-rpc.ts:88",
+        "packages/chain-provider/src/providers/minima-rpc.ts:59",
+        "packages/chain-provider/src/providers/hosted.ts:208",
+        "packages/proof-anchor/src/providers/native-node.ts:112",
+        "packages/chain-provider/src/types.ts:219"
+      ],
+      "fix": "Map only an explicit not-found to null; let transport/parse failures throw a typed error, and keep the record unchanged when a read is unreadable."
+    },
+    {
+      "id": "R3-DEP-4",
+      "severity": "medium",
+      "package": "minima-rpc",
+      "title": "A 200 with a non-JSON body is returned as data: string-as-coin-list and a false broadcast success",
+      "status": "open",
+      "probe": "probes/dep-4-nonjson-is-data.cjs",
+      "mechanism": "postCommand returns the raw body text when JSON.parse fails. The typed client casts it to Coin[], so getCoins resolves with a string, getCoin's wallet fallback returns coins[0] (the first character) as a truthy coin, and broadcastTxPoW reads txpowid off a string, yielding undefined while returning {success:true}. channel.ts only fails on success === false, so a broadcast that never happened can be recorded as funded.",
+      "evidence": [
+        "packages/minima-rpc/src/transport.ts:266",
+        "packages/minima-rpc/src/transport.ts:326",
+        "packages/minima-rpc/src/client.ts:64",
+        "packages/chain-provider/src/providers/minima-rpc.ts:73",
+        "packages/chain-provider/src/providers/minima-rpc.ts:240",
+        "packages/omnia/src/channel.ts:357"
+      ],
+      "fix": "Throw on a non-JSON 200 unless the command declares text; validate arrays; a broadcast with no txpowid is success:false."
+    },
+    {
+      "id": "R3-DEP-5",
+      "severity": "high",
+      "package": "chain-provider",
+      "title": "Confirmation depth is a bare provider integer: a future or zero block becomes a confirmation",
+      "status": "open",
+      "probe": "probes/dep-5-future-block-confirmed.cjs",
+      "invariant": "EVIDENCE-1",
+      "mechanism": "confirmationDepth in core is correct, but the boundary forwards any block and three call sites recompute depth by hand. mapMinimaTransaction accepts 0 or a height above the tip; proof-anchor computes Math.max(1, tip - block + 1) so a future block is confirmed at depth 1; omnia settlement.ts:884 computes tip - block so block:0 yields tip-height confirmations (the R2-SET-3 failure at a site the fix missed); methods.ts:2761 counts a coin in the tip block as confirmed. ChainTransaction has no block hash, so a same-height reorg is undetectable.",
+      "evidence": [
+        "packages/chain-provider/src/providers/transaction.ts:79",
+        "packages/chain-provider/src/types.ts:41",
+        "packages/proof-anchor/src/providers/native-node.ts:119",
+        "packages/omnia/src/settlement.ts:884",
+        "packages/omnia-host/src/api/methods.ts:2761",
+        "packages/core/src/confirmation.ts:12"
+      ],
+      "fix": "Route every depth decision through confirmationDepth, reject block>tip and treat 0/absent as unmined; carry the containing block hash."
+    },
+    {
+      "id": "R3-DEP-6",
+      "severity": "medium",
+      "package": "chain-provider",
+      "title": "The deposit gate uses a prefix-tolerant amount parser: '1e6' passes and a negative claim disables the gate",
+      "status": "open",
+      "probe": "probes/dep-6-amount-parser-split.cjs",
+      "mechanism": "core.amountToAtoms is strict, but verify-deposit's compareAmounts takes the leading numeric prefix: '1e6' and '1abc' equal 1, '1.5:uuid' equals 1.5, '-1' equals 0. evaluateDeposit uses it for amountSufficient, so a coin whose amount Omnia cannot parse verifies as a deposit, and a negative claimedAmount makes the comparison true for every coin, disabling the gate.",
+      "evidence": [
+        "packages/chain-provider/src/verify-deposit.ts:73",
+        "packages/chain-provider/src/verify-deposit.ts:218",
+        "packages/chain-provider/src/verify-deposit.ts:231",
+        "packages/core/src/amount.ts:35",
+        "packages/omnia-host/src/api/methods.ts:3274"
+      ],
+      "fix": "Delete compareAmounts; compare with amountToAtoms on both sides and reject non-canonical or negative values."
+    },
+    {
+      "id": "R3-DEP-7",
+      "severity": "high",
+      "package": "chain-provider",
+      "title": "Deposit verification reads coinproof.coin and discards coinproof.proof, so a fabricated coin is reported chain-confirmed",
+      "status": "open",
+      "probe": "probes/dep-7-deposit-ignores-coinproof.cjs",
+      "mechanism": "MinimaRpcProvider.verifyDeposit documents coinexport as returning the full coin proof, then evaluates only exported.coinproof.coin: never coinproof.proof, never the class's getMmrRoot(), never verifyDepositMmrProof. The generic withDepositVerifier path goes through getCoin and does not request a proof at all. A hosted or compromised provider can answer for a coin that does not exist with a well-formed coin object and an unusable proof; every gate in evaluateDeposit passes from that object alone (owner, token, amount, depth from created + the caller's tip), so the probe gets valid:true, confirmed:true, confirmations:999 with zero cryptographic reads, while verifyDepositMmrProof rejects the same payload. Consumers: omnia/depositToPool feeds depositToPool, which activates an LP position with availableAmount = the claimed amount, and liquidity-bond uses the same verifier.",
+      "evidence": [
+        "packages/chain-provider/src/providers/minima-rpc.ts:96",
+        "packages/minima-rpc/src/types.ts:198",
+        "packages/chain-provider/src/providers/minima-rpc.ts:131",
+        "packages/chain-provider/src/verify-deposit.ts:163",
+        "packages/chain-provider/src/verify-deposit.ts:201",
+        "packages/omnia-host/src/api/methods.ts:3272",
+        "packages/omnia-pool/src/deposit.ts:129",
+        "packages/liquidity-bond/src/commitment.ts:56"
+      ],
+      "fix": "Verify the coin's MMR chunk proof against a root the caller supplies independently, and fail closed when no root is available; thread the root through withDepositVerifier."
+    }
+  ]
+}

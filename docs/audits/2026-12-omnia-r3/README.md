@@ -1,0 +1,44 @@
+# Omnia R3 — round record
+
+**Status:** Wave 1 complete (T1 + T4 find). Wave 2 (T2 + T3) next.
+**Contract:** [`SCOPE.md`](SCOPE.md).
+**Frozen commit:** `3c2e686f` (`test(audit): all 47 invariant rows now go red under mutation`).
+
+## Baseline
+
+All gates green at the freeze:
+
+| Gate | State |
+|---|---|
+| `validate:wiring --strict` | 331 wired, 160 allowlisted |
+| `validate:invariants --strict` | 47 rows, 47 proven |
+| `validate:mutations --strict` | 47/47 red |
+| `validate:types`, `audit-ledger`, ports | pass |
+
+The invariant catalog is mutation-verified, so a finding cannot be dismissed by
+a row that merely *claims* to cover the property.
+
+## Wave 1 — complete
+
+Read-only. T1 audits the new chain-anchored evidence boundary; T4 audits what an
+implementation of the dependency interfaces is allowed to lie about. Findings
+land in [`findings.json`](findings.json) with a probe under `probes/`.
+
+**Result: 19 findings — 1 critical, 12 high, 6 medium.** Every one has a probe
+that fails on the freeze commit. Details: [`LEDGER.md`](LEDGER.md).
+
+| Team | Packages |
+|---|---|
+| T1 | `proof-anchor`, `proofgraph` (anchor subjects, verification) |
+| T4 | `core`, `minima-rpc`, `tx-builder`, `chain-provider` |
+
+Waves 2–5 (T2/T3 find, fixes) follow. See `SCOPE.md` §9.
+
+## Result
+
+| Wave | Findings |
+|---|---|
+| 1 — T1 anchoring, T4 dependency boundary | 19 (1 critical, 12 high, 6 medium) |
+| 2 — T2 authorization, T3 host trust | pending |
+
+Filled at round exit: invariant rows added and the integration commit.
