@@ -208,6 +208,79 @@
       "fix": "Return valid:false when skipped>0 unless requireTxId:false, and report skipped anchor ids."
     },
     {
+      "id": "R3-AUTH-1",
+      "severity": "high",
+      "package": "omnia-splice",
+      "title": "The reservation-TTL burn abandons a splice but leaves the channel quiesced with no local way out",
+      "status": "open",
+      "probe": "probes/spl-1-ttl-burn-strands-channel.cjs",
+      "mechanism": "A peer sends a proposal that does not reduce the local balance (auto-accepted), receives SPLICE_ACCEPT and stays silent. When the acceptor TTL fires, burnPending deletes pendingAcceptances/acceptedExpectations and burns the reservation but never restores the channel, unlike the two pre-record failure paths. The channel stays status 'quiesced', which refuses state updates, HTLCs, cooperative settlement, unilateral close and even re-quiesce, so the victim's own key cannot move it; only the peer can unfreeze it. The burn is not a revocation either: a replayed proposal re-sends the recorded acceptance, but the expectation was deleted, so the acceptor later refuses its own FINALIZED and never adopts the on-chain successor.",
+      "evidence": [
+        "packages/omnia-splice/src/coordination.ts:297",
+        "packages/omnia-splice/src/coordination.ts:307",
+        "packages/omnia-splice/src/coordination.ts:334",
+        "packages/omnia-splice/src/coordination.ts:730",
+        "packages/omnia/src/channel.ts:836",
+        "packages/omnia/src/settlement.ts:501",
+        "packages/omnia-splice/src/quiesce.ts:66"
+      ],
+      "fix": "Make burnPending a state transition that re-opens the channel on its signed quiesce state, keeps the acceptance the peer may still publish, and persists the attempt expiry."
+    },
+    {
+      "id": "R3-AUTH-2",
+      "severity": "high",
+      "package": "omnia-splice",
+      "title": "CONC-9 in-flight guard is memory-only: a restart re-admits a second splice that spends the same coin at the same sequence",
+      "status": "open",
+      "probe": "probes/spl-2-restart-second-splice.cjs",
+      "invariant": "CONC-9",
+      "mechanism": "The guard scans pendingAcceptances, a Map created per coordination and rebuilt from nothing, while the recorded acceptance is durable and valid forever. A restart between ACCEPT and FINALIZED (or a second writer of a shared store) starts with an empty map and the channel still quiesced, so a second proposal is admitted, a second acceptance over a different draft with the same input coin and nextSequence is signed and recorded, exactly what CONC-9 prevents. The !claimed race branch also returns after re-sending the winner without setting a marker or arming a burn.",
+      "evidence": [
+        "packages/omnia-splice/src/coordination.ts:285",
+        "packages/omnia-splice/src/coordination.ts:315",
+        "packages/omnia-splice/src/coordination.ts:350",
+        "packages/omnia-splice/src/coordination.ts:469",
+        "packages/omnia-splice/src/coordination.ts:488"
+      ],
+      "fix": "Persist the live spliceId on the quiesced channel, refuse a proposal for a channel already quiesced with a live splice, rebuild the marker and burn timer at construction, and set it on the !claimed path."
+    },
+    {
+      "id": "R3-AUTH-3",
+      "severity": "high",
+      "package": "omnia-relay",
+      "title": "A forward instruction is honoured from an unsigned STATE_UPDATE whose only identity is the relay's unauthenticated env.from header",
+      "status": "open",
+      "probe": "probes/spl-3-unsigned-forward-instruction.cjs",
+      "mechanism": "bindPeer acts on payload.forward after a shape check; the only identity gate is isCounterparty, comparing peer.pubkey with a party key. On the relay that value is attacker-chosen: relay keys a peer entry from msg.env.from and delivers the frame on it, and server.ts lets any client subscribe to any topic and republishes env verbatim. A peer C publishes a frame to the victim's topic with from = the honest counterparty's key and a forward instruction naming C on another channel; the victim peels it, locks an HTLC up to the incoming amount to C and signs a state update — a double-lock plus a spent leaf, on an instruction the counterparty never sent.",
+      "evidence": [
+        "packages/omnia-relay/src/wallet-forwarding.ts:193",
+        "packages/omnia-relay/src/wallet-forwarding.ts:166",
+        "packages/omnia-relay/src/wallet-forwarding.ts:205",
+        "packages/omnia/src/relay.ts:286",
+        "packages/omnia-relay/src/server.ts:69",
+        "packages/omnia-relay/src/forwarder.ts:542"
+      ],
+      "fix": "Require the forwarding instruction to be carried by a counterparty-signed partial state at the channel's next sequence, verified before reading `forward`; never treat peer.pubkey as channel identity."
+    },
+    {
+      "id": "R3-AUTH-4",
+      "severity": "high",
+      "package": "omnia-relay",
+      "title": "The ACK-timeout rollback writes back a stale snapshot, regressing the sequence below a signed one and sealing the channel",
+      "status": "open",
+      "probe": "probes/spl-4-payrollback-regression.cjs",
+      "invariant": "CONC-10",
+      "mechanism": "pay() records the optimistic channel, waits for the ACK, then on failure writes advancePastFailedUpdate(channel, signedSequence) where channel is the snapshot read before the await. advancePastFailedUpdate takes Math.max against that snapshot, not the live map entry, so an update that advanced the channel while this payment waited is overwritten with an older sequence. Withholding A's ACK while B signs N+1/N+2 leaves the channel at N; the next updateState proposes a sequence the watermark holds with a different payload, and every later update is refused with DoubleSignError — payments, HTLCs and settlement are sealed in-process.",
+      "evidence": [
+        "packages/omnia/src/relay-client.ts:103",
+        "packages/omnia/src/relay-client.ts:236",
+        "packages/omnia/src/relay-client.ts:277",
+        "packages/omnia/src/relay-client.ts:297",
+        "packages/omnia-relay/src/client.ts:472"
+      ],
+      "fix": "Roll back from the live entry and take the max of live and signed sequences, so the channel never moves behind a sequence this process signed; serialise pay/settle per channel."
+    },
+    {
       "id": "R3-DEP-1",
       "severity": "medium",
       "package": "chain-provider",
@@ -333,6 +406,222 @@
         "packages/liquidity-bond/src/commitment.ts:56"
       ],
       "fix": "Verify the coin's MMR chunk proof against a root the caller supplies independently, and fail closed when no root is available; thread the root through withDepositVerifier."
+    },
+    {
+      "id": "R3-HOST-1",
+      "severity": "critical",
+      "package": "omnia-host",
+      "title": "FACTORY_CLOSE_FINALIZED binds the split but not the transaction: a peer closes the factory with any mined txid",
+      "status": "open",
+      "probe": "probes/host-1-factory-close-txid-unbound.cjs",
+      "invariant": "EVIDENCE-7",
+      "mechanism": "assertFactoryCloseSettlement checks factoryId, a non-empty txId, and finalAllocations deep-equal to the local factory; it checks the co-signed hex only when this process still holds a close record (a per-process Map, empty after restart). Nothing derives the settlement txid from those bytes or compares payload.txId with it, and the branch takes no sender identity. lifecycle then calls settlementInclusion on the supplied id, which only asks whether that id is mined at depth, and on success writes status:'closed', deletes the pending close and stops the reconciler. A counterparty can reply to a signed close proposal with the exact hex and split but txId = the factory's funding transaction: the host records a close that never happened and stops watching a live coin.",
+      "evidence": [
+        "packages/omnia-host/src/peer-guards.ts:180",
+        "packages/omnia-host/src/peer-guards.ts:186",
+        "packages/omnia-host/src/peer-guards.ts:194",
+        "packages/omnia-host/src/lifecycle.ts:1011",
+        "packages/omnia-host/src/lifecycle.ts:1026",
+        "packages/omnia-host/src/lifecycle.ts:1074",
+        "packages/omnia-host/src/api/methods.ts:324"
+      ],
+      "fix": "Derive the txid from the signed settlement bytes (or require equality with the id the builder produced), require the sender to be a participant, and confirm inclusion against the settlement outputs."
+    },
+    {
+      "id": "R3-HOST-10",
+      "severity": "medium",
+      "package": "omnia-host",
+      "title": "The factory-lock key is taken from the peer's channelId, so messages for one factory never share a critical section",
+      "status": "open",
+      "probe": "probes/life-10-factory-lock-key-peer-chosen.cjs",
+      "invariant": "CONC-8",
+      "mechanism": "onFactoryMessage locks factory:${channelLockKey(msg)}, which prefers msg.channelId, then mutates the factory named by payload.factoryId. The VC path and every RPC factory path lock factory:${factoryId}, so one record has three keys and the peer chooses which one it joins. SPLICE_FINALIZED has the same shape (lock on msg.channelId, record on payload.channelId) with no equality check. Two close proposals for one factory labelled with different channel ids run concurrently and each spends a leaf; a peer message also never excludes a concurrent RPC open/close, so the one-writer-per-factory property is not in force inbound.",
+      "evidence": [
+        "packages/omnia-host/src/lifecycle.ts:843",
+        "packages/omnia-host/src/channel-lock.ts:54",
+        "packages/omnia-host/src/lifecycle.ts:957",
+        "packages/omnia-host/src/lifecycle.ts:1239",
+        "packages/omnia-host/src/api/methods.ts:2621",
+        "packages/omnia-host/src/lifecycle.ts:664"
+      ],
+      "fix": "Lock the entity the handler mutates (payload.factoryId ?? channelLockKey) and reject a message whose channelId disagrees with the payload id."
+    },
+    {
+      "id": "R3-HOST-11",
+      "severity": "medium",
+      "package": "omnia-host",
+      "title": "OMNIA_FACTORY_AUTO_APPROVE=true alone is an unbounded, any-peer authorisation for factory signing",
+      "status": "open",
+      "probe": "probes/life-11-auto-approve-without-bound.cjs",
+      "mechanism": "loadConfigFromEnv maps the flag to autoApprove and adds maxTotalValue/allowedPeers only if their env vars are set; createFactoryAuthorizer allows whenever autoApprove is truthy, with the allowlist and value cap as independent optional ifs, and its denial text recommends the flag. With that single variable set, any connected peer can send FACTORY_CLOSE_PROPOSAL for a held factory or FACTORY_PROPOSAL of its choosing and receive a signature, at any value.",
+      "evidence": [
+        "packages/omnia-host/src/lifecycle.ts:271",
+        "packages/omnia-host/src/config.ts:249",
+        "packages/omnia-host/src/factory-approval.ts:73",
+        "packages/omnia-host/src/factory-approval.ts:82",
+        "packages/omnia-host/src/factory-approval.ts:91"
+      ],
+      "fix": "Require at least one bound (allowedPeers non-empty and/or maxTotalValue) when autoApprove is true, and refuse at load time otherwise."
+    },
+    {
+      "id": "R3-HOST-12",
+      "severity": "low",
+      "package": "omnia-host",
+      "title": "allowShortContestDelay is reachable from a bare environment variable on the network-facing host",
+      "status": "open",
+      "probe": "probes/life-12-short-contest-delay-env.cjs",
+      "mechanism": "createOmniaIntegration defaults the hatch to process.env.OMNIA_ALLOW_SHORT_CONTEST_DELAY === '1'. lifecycle passes no value and loadConfigFromEnv has no key, so the decision is absent from the operator config, unlogged and not tied to readOnly. A host whose unit file carries the variable accepts a CHANNEL_PROPOSAL with contestDelayBlocks: 1, letting the peer pick the window that protects against its own old-state publication.",
+      "evidence": [
+        "packages/omnia/src/integration.ts:482",
+        "packages/omnia/src/integration.ts:652",
+        "packages/omnia-host/src/lifecycle.ts:1410",
+        "packages/omnia-host/src/config.ts:195",
+        "packages/omnia/src/channel.ts:659"
+      ],
+      "fix": "Pass the value explicitly from lifecycle or a logged config field, and delete the env fallback inside the integration."
+    },
+    {
+      "id": "R3-HOST-2",
+      "severity": "high",
+      "package": "omnia-host",
+      "title": "settlementInclusion confirms any provider body at the settlement txid and never checks the settlement outputs",
+      "status": "open",
+      "probe": "probes/host-2-inclusion-body-not-settlement.cjs",
+      "invariant": "EXIT-3",
+      "mechanism": "With request.txpowId set, settlementInclusion calls getTransaction and uses only typeof transaction.block === 'number' plus confirmationDepth. It never compares transaction.txpowid with request.txpowId and never reads request.outputs, so the body that proves inclusion need not be the transaction asked about and need not pay the split. Every settlement caller passes both fields, so the address+amount fallback is unreachable there. closeChannel then writes closed, deletes the pending settlement and stops watching.",
+      "evidence": [
+        "packages/omnia-host/src/api/methods.ts:322",
+        "packages/omnia-host/src/api/methods.ts:325",
+        "packages/omnia-host/src/api/methods.ts:346",
+        "packages/omnia-host/src/api/methods.ts:4734",
+        "packages/omnia-host/src/api/methods.ts:4765"
+      ],
+      "fix": "Reject a body whose txpowid is not the requested id, and when outputs are supplied require the body to cover them."
+    },
+    {
+      "id": "R3-HOST-3",
+      "severity": "high",
+      "package": "omnia-host",
+      "title": "Allocation recovery accepts a body it never bound to evidenceRef, and one payout can release every later allocation",
+      "status": "open",
+      "probe": "probes/host-3-allocation-evidence-unbound.cjs",
+      "mechanism": "createChainAllocationRecoveryVerifier verifies address, token, depth and amount, but never compares transaction.txpowid with claim.evidenceRef and never reads claim.allocationId; nothing records that evidence was consumed. releasePoolAllocation only clears the stored allocation after a successful check, so after the LP re-allocates the same capital the identical evidenceRef passes again and restores availableAmount with no new chain capital. One real payout can repeatedly re-inflate withdrawable liquidity; a lying provider can satisfy any evidenceRef with one old payout body.",
+      "evidence": [
+        "packages/omnia-host/src/verifiers.ts:110",
+        "packages/omnia-host/src/verifiers.ts:132",
+        "packages/omnia-host/src/verifiers.ts:149",
+        "packages/omnia-host/src/api/methods.ts:3490",
+        "packages/omnia-host/src/api/methods.ts:3520"
+      ],
+      "fix": "Compare transaction.txpowid with evidenceRef and consume the evidence on success so a second release for the same transaction is refused."
+    },
+    {
+      "id": "R3-HOST-4",
+      "severity": "high",
+      "package": "omnia-host",
+      "title": "The default chain adapter drops verifyDeposit, so the host's deposit gate never reads a coin proof",
+      "status": "open",
+      "probe": "probes/host-4-default-adapter-drops-verifydeposit.cjs",
+      "invariant": "WIRING-1",
+      "mechanism": "createTotemNodeAdapter forwards getCoins, getAddressInfo, exportCoin, getTransaction, getProof, getTip and broadcastTxPoW but not verifyDeposit, although the MinimaRpcProvider it wraps implements it. lifecycle builds this adapter for any deployment that does not inject a provider, so omnia/depositToPool always takes the getCoin fallback: mmrentry, created, a provider tip, address, token and amount, with no coinproof and no root. The probe resolves a deposit to an active LP position backed by nothing. Host-side half of R3-DEP-7 on the path a real host takes.",
+      "evidence": [
+        "packages/omnia-host/src/chain/totem-node-adapter.ts:91",
+        "packages/omnia-host/src/chain/totem-node-adapter.ts:102",
+        "packages/omnia-host/src/lifecycle.ts:560",
+        "packages/omnia-host/src/api/methods.ts:3272",
+        "packages/omnia-host/src/api/methods.ts:3288"
+      ],
+      "fix": "Forward verifyDeposit from the wrapped provider, and refuse (do not fall back to getCoin) when a deposit verifier reports not-found or unconfirmed."
+    },
+    {
+      "id": "R3-HOST-5",
+      "severity": "medium",
+      "package": "omnia-host",
+      "title": "The canonical VTXO claim preimage names no payee, so one signed claim authorises any destination",
+      "status": "open",
+      "probe": "probes/host-5-claim-preimage-no-payee.cjs",
+      "mechanism": "computeVtxoClaimPreimage binds pool, vtxo, token, amount, owner, signer, block, claimAmount, path, scope, htlc and preimage but no recipient, nonce or single-use marker. The host verifier correctly proves the signature belongs to signer (publicKey is only a hint, a 32-byte signer must verify against itself), but the signature says 'this VTXO may be claimed', not 'pay X'. A relayer or operator holding the owner's signed claim can attach it to its own payout address, and the same bytes are valid for any number of payouts in the same block/amount/scope. Latent: no payee consumer in the host yet.",
+      "evidence": [
+        "packages/vtxo/src/claim-policy.ts:101",
+        "packages/vtxo/src/claim-policy.ts:110",
+        "packages/omnia-host/src/verifiers.ts:186",
+        "packages/omnia-host/src/verifiers.ts:205",
+        "packages/omnia-host/src/verifiers.ts:210"
+      ],
+      "fix": "Add the payout destination and a claim id/nonce to the canonical preimage and record a redeemed claim id."
+    },
+    {
+      "id": "R3-HOST-6",
+      "severity": "high",
+      "package": "omnia-host",
+      "title": "completeVtxoExit takes the required confirmation depth from the request, so a zero-confirmation exit becomes final",
+      "status": "open",
+      "probe": "probes/host-6-vtxo-exit-caller-depth.cjs",
+      "invariant": "EVIDENCE-1",
+      "mechanism": "completeVtxoExit sets requiredDepth from params.confirmations in the same RPC message as the evidence, compares the verifier's evidence.confirmations to it, then writes evidence:{confirmed:true} and calls markExited, whose exitState is terminal. A caller passing confirmations:0 accepts a depth-0 verdict (mempool or just-observed) and the VTXO is recorded settled. A deployment that supplies the verifier still cannot rely on its depth policy because the request can lower it.",
+      "evidence": [
+        "packages/omnia-host/src/api/methods.ts:3056",
+        "packages/omnia-host/src/api/methods.ts:3060",
+        "packages/omnia-host/src/api/methods.ts:3075",
+        "packages/omnia-host/src/api/methods.ts:3081",
+        "packages/vtxo/src/exit.ts:224"
+      ],
+      "fix": "Take required depth from host policy, require >= 1, and refuse to record exitState until the verifier reports that depth."
+    },
+    {
+      "id": "R3-HOST-7",
+      "severity": "high",
+      "package": "omnia-host",
+      "title": "The host builds a SignerPort for the RPC surface but never gives it to the peer handlers, so peer-driven signatures bypass custody/policy",
+      "status": "open",
+      "probe": "probes/life-7-signer-port-not-wired.cjs",
+      "invariant": "AUTH-8",
+      "mechanism": "AUTH-8 is proven at the omnia unit level, but createOmniaIntegration is called without signerPort (lifecycle.ts:1410-1452) while createHostMethods receives it (lifecycle.ts:1554) and the CLI constructs one. The integration therefore calls signSettlementRequest/signState with an undefined port and signDigestWithCustody falls through to options.signer.sign, and the factory/VC/splice peer paths sign with the raw signer directly. On a hosted-custody host whose port refuses (no disclosure, over limit, MFA missing), a peer SETTLEMENT_PROPOSAL{signRequest:true} is signed with the channel key and ACKed; nothing logs and nothing fails.",
+      "evidence": [
+        "packages/omnia-host/src/lifecycle.ts:1410",
+        "packages/omnia-host/src/lifecycle.ts:1434",
+        "packages/omnia-host/src/lifecycle.ts:1554",
+        "packages/omnia/src/integration.ts:1130",
+        "packages/omnia/src/integration.ts:815",
+        "packages/omnia/src/sign.ts:69"
+      ],
+      "fix": "Pass signerPort into createOmniaIntegration and thread it through every peer-driven sign, or fail closed when custodyMode !== 'self' and no port is applied."
+    },
+    {
+      "id": "R3-HOST-8",
+      "severity": "medium",
+      "package": "omnia-host",
+      "title": "SETTLEMENT_PROPOSAL is co-signed without binding the sending peer to a party of the channel it names",
+      "status": "open",
+      "probe": "probes/life-8-settlement-no-peer-binding.cjs",
+      "mechanism": "The handler only requires that the channel exists (store.get(msg.channelId)), then signs. No peer.pubkey is compared with channel.parties. Every sibling path is bound (SPLICE_PROPOSAL isChannelPeer, FACTORY_FUNDING_REQUEST digest→participant, FACTORY_FINALIZED peer→participant, CHANNEL_PROPOSAL proposer signature). Any admitted peer can name any channel id in the host store with a settlement rebuilt from public terms and receive a valid WOTS co-signature and partial state; two-party eltoo still needs the counterparty's half, but the host discloses a bearer co-signature for a relationship it cannot authenticate.",
+      "evidence": [
+        "packages/omnia/src/integration.ts:1017",
+        "packages/omnia/src/integration.ts:1085",
+        "packages/omnia/src/integration.ts:1123",
+        "packages/omnia-host/src/lifecycle.ts:685",
+        "packages/omnia-host/src/lifecycle.ts:862"
+      ],
+      "fix": "Require isChannelPeer at the head of _handleSettlementProposalLocked and _handleStateUpdateSerialized, and before ACKing."
+    },
+    {
+      "id": "R3-HOST-9",
+      "severity": "high",
+      "package": "omnia-host",
+      "title": "Factory/VC proposal idempotency is keyed by the peer-chosen nonce, so re-delivery signs again and burns another WOTS leaf",
+      "status": "open",
+      "probe": "probes/life-9-nonce-keyed-factory-replay.cjs",
+      "invariant": "CONC-2",
+      "mechanism": "The only duplicate guard for FACTORY_* and VC_* proposals is factoryReplies/vcReplies keyed [peer, type, kind, channelId, nonce], and the nonce is inbound. The same proposal at nonce+1 is a cache miss and the handler rebuilds, authorizes and signs a fresh leaf. Nothing remembers the settlement was signed; the guard is process-local so a restart erases it. A peer looping with increasing nonces spends the single global WOTS cursor until reservations fail, blocking co-signing, settlement and close.",
+      "evidence": [
+        "packages/omnia-host/src/lifecycle.ts:856",
+        "packages/omnia-host/src/lifecycle.ts:1294",
+        "packages/omnia-host/src/reply-cache.ts:48",
+        "packages/omnia-host/src/lifecycle.ts:864",
+        "packages/omnia-factory/src/settlement.ts:127",
+        "packages/omnia-host/src/signing.ts:250"
+      ],
+      "fix": "Deduplicate on the signed artifact (factoryId + settlement digest / vcId + commitment) in the durable store, not on the envelope nonce, and replay the recorded reply."
     }
   ]
 }
