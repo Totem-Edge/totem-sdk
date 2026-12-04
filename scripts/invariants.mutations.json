@@ -1,0 +1,110 @@
+{
+  "schemaVersion": 1,
+  "mutations": {
+    "AUTH-1": {
+      "file": "packages/omnia/src/channel.ts",
+      "find": "  } else if (options?.requireProposerSignature) {",
+      "replace": "  } else if (false) {",
+      "test": "tests/unit/omnia/src/__tests__/proposal-signature-main-path.test.ts",
+      "config": "tests/jest/omnia.cjs"
+    },
+    "AUTH-7": {
+      "file": "packages/omnia-factory/src/factory.ts",
+      "find": "  if (actual === expected) return;",
+      "replace": "  if (true) return;",
+      "test": "tests/unit/omnia-factory/src/__tests__/factory.test.ts",
+      "config": "tests/jest/omnia-factory.cjs"
+    },
+    "AUTH-9": {
+      "file": "packages/omnia-splice/src/coordination.ts",
+      "find": "    const reducesLocalBalance = localAfter < localBefore;",
+      "replace": "    const reducesLocalBalance = false;",
+      "test": "tests/unit/omnia-splice/src/__tests__/coordination.test.ts",
+      "config": "tests/jest/omnia-splice.cjs"
+    },
+    "STATE-2": {
+      "file": "packages/omnia/src/guards.ts",
+      "find": "    if (watermark.sequence > newSequence) {",
+      "replace": "    if (false) {",
+      "test": "tests/unit/omnia/src/__tests__/channel-transition-fuzz.test.ts",
+      "config": "tests/jest/omnia.cjs"
+    },
+    "STATE-6": {
+      "file": "packages/omnia-factory/src/checkpoint.ts",
+      "find": "  if (after.sequence !== before.sequence + 1n) {",
+      "replace": "  if (false) {",
+      "test": "tests/unit/omnia-factory/src/__tests__/checkpoint.test.ts",
+      "config": "tests/jest/omnia-factory.cjs"
+    },
+    "EXIT-3": {
+      "file": "packages/omnia/src/settlement.ts",
+      "find": "  if (outputsMismatch) {",
+      "replace": "  if (false) {",
+      "test": "tests/unit/omnia/src/__tests__/omnia.test.ts",
+      "config": "tests/jest/omnia.cjs"
+    },
+    "EVIDENCE-8": {
+      "file": "packages/omnia-host/src/api/methods.ts",
+      "find": "      await sendHtlcState(\n        fulfilled.channel,\n        fulfilled.partialState,\n        requiredString(params, 'preimage'),\n      );",
+      "replace": "      await sendHtlcState(\n        fulfilled.channel,\n        fulfilled.partialState,\n      );",
+      "test": "tests/unit/omnia-host/src/__tests__/evidence-transport.test.ts",
+      "config": "tests/jest/omnia-host.cjs"
+    },
+    "EVIDENCE-9": {
+      "file": "packages/omnia-host/src/lifecycle.ts",
+      "find": "        // EVIDENCE-9 / R2-CH-2: the receiver judges an inbound timeout against\n        // the tip at message time. A captured number is stale within minutes;\n        // when no provider is available the callback returns undefined and the\n        // verification fails closed instead of guessing.\n        chainHeight: async () => {\n          const provider = dependencies.chainProvider ?? chainAdapter;\n          if (!provider?.getTip) return undefined;\n          return Number((await provider.getTip()).block);\n        },",
+      "replace": "        chainHeight: undefined,",
+      "test": "tests/unit/omnia-host/src/__tests__/evidence-transport.test.ts",
+      "config": "tests/jest/omnia-host.cjs"
+    },
+    "PORT-1": {
+      "file": "packages/omnia-factory/src/script.ts",
+      "find": "  if (participants.length > FACTORY_MAX_PARTICIPANTS) {",
+      "replace": "  if (participants.length > FACTORY_MAX_PARTICIPANTS + 1) {",
+      "test": "tests/unit/omnia-factory/src/__tests__/state-ports.test.ts",
+      "config": "tests/jest/omnia-factory.cjs"
+    },
+    "PORT-3": {
+      "file": "packages/omnia-factory/src/script.ts",
+      "find": "export const FACTORY_BALANCE_PORT_BASE = 128;",
+      "replace": "export const FACTORY_BALANCE_PORT_BASE = 129;",
+      "test": "tests/unit/omnia-factory/src/__tests__/state-ports.test.ts",
+      "config": "tests/jest/omnia-factory.cjs"
+    },
+    "CONC-7": {
+      "file": "packages/omnia-factory/src/durable-factory-store.ts",
+      "find": "        assertFactoryWriteAllowed(state.factories[factory.factoryId], factory);",
+      "replace": "        void 0;",
+      "test": "tests/unit/omnia-factory/src/__tests__/durable-factory-store.test.ts",
+      "config": "tests/jest/omnia-factory.cjs"
+    },
+    "CONC-8": {
+      "file": "packages/omnia-factory/src/virtual.ts",
+      "find": "  if (plan.newSequence !== factory.currentSequence + 1\n    || rebuilt.newSequence !== plan.newSequence\n    || Buffer.from(rebuilt.commitment).toString('hex') !== Buffer.from(plan.commitment).toString('hex')) {",
+      "replace": "  if (false) {",
+      "test": "tests/unit/omnia-factory/src/__tests__/vc-final-concurrency.test.ts",
+      "config": "tests/jest/omnia-factory.cjs"
+    },
+    "CONC-9": {
+      "file": "packages/omnia-splice/src/coordination.ts",
+      "find": "    if (inFlight) {\n      throw new Error(\n        `splice ${inFlight.spliceId} is already in flight for channel ${proposal.channelId}; `\n        + `refusing concurrent splice proposal ${proposal.spliceId} (R2-SPL-7)`,\n      );\n    }",
+      "replace": "    void inFlight;",
+      "test": "tests/unit/omnia-splice/src/__tests__/coordination.test.ts",
+      "config": "tests/jest/omnia-splice.cjs"
+    },
+    "CONC-10": {
+      "file": "packages/omnia/src/relay-client.ts",
+      "find": "        // Roll back the optimistic local write \u2014 but not the sequence: nothing\n        // was co-signed, and the signed sequence can never be re-signed.\n        channels.set(channelId, advancePastFailedUpdate(channel, result.channel.currentSequence));",
+      "replace": "        channels.set(channelId, channel);",
+      "test": "tests/unit/omnia/src/__tests__/relay-client.test.ts",
+      "config": "tests/jest/omnia.cjs"
+    },
+    "WIRING-1": {
+      "file": "packages/omnia-factory/src/factory-write-guard.ts",
+      "find": "  assertFactoryWriteAllowed(existing, next);",
+      "replace": "  void existing;\n  void next;",
+      "test": "tests/unit/omnia-factory/src/__tests__/durable-factory-store.test.ts",
+      "config": "tests/jest/omnia-factory.cjs"
+    }
+  }
+}

@@ -93,7 +93,10 @@
     "validate:invariants": "node scripts/verify-invariants.mjs --strict",
     "validate:audit-ledger": "node scripts/audit-ledger.mjs",
     "validate:types": "tsc --noEmit -p tests/typecheck/tsconfig.json",
-    "gate:proof-anchor": "node scripts/proof-anchor-f1-gate.mjs"
+    "gate:proof-anchor": "node scripts/proof-anchor-f1-gate.mjs",
+    "audit:mutations": "node scripts/mutate-invariants.mjs",
+    "audit:mutations:report": "node scripts/mutate-invariants.mjs --report",
+    "audit:mutations:strict": "node scripts/mutate-invariants.mjs --strict"
   },
   "devDependencies": {
     "@types/jest": "^30.0.0",

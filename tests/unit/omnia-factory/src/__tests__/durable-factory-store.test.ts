@@ -21,6 +21,7 @@ import { FileStore } from '@totemsdk/storage/fs';
 import { StorageError } from '@totemsdk/storage/errors';
 import { createDurableFactoryStore } from '../durable-factory-store.js';
 import { createFactory, acceptFactory, reallocate, enforceConservation } from '../factory.js';
+import { persistFactoryTransition, type FactoryTransitionStore } from '../factory-write-guard.js';
 import type { ChannelFactory, FactoryParticipant, WotsLeaseBundle } from '../types.js';
 
 const VOLATILE = { requireAckMode: 'volatile' as const };
@@ -268,6 +269,27 @@ describe('createDurableFactoryStore', () => {
       expect(persisted?.status).toBe('active');
       expect(persisted?.currentSequence).toBe(1);
       expect(persisted?.allocations.alice).toBe(1000n);
+    });
+
+    it('refuses the conflict before delegating to an unguarded store', async () => {
+      // This store implements only the two methods the write path needs and
+      // applies no rule of its own. If `persistFactoryTransition` relied on the
+      // store, this conflicting write would land and replace a closed factory.
+      const records = new Map<string, ChannelFactory>();
+      const unguarded: FactoryTransitionStore = {
+        getFactory: async (factoryId) => records.get(factoryId),
+        saveFactory: async (next) => { records.set(next.factoryId, next); },
+      };
+      const factory = await factoryMidSigningRound();
+      await unguarded.saveFactory({ ...factory, currentSequence: 1, status: 'closed' });
+
+      await expect(persistFactoryTransition(unguarded, {
+        ...factory,
+        currentSequence: 1,
+        status: 'active',
+      })).rejects.toMatchObject({ code: 'write-failed' });
+
+      expect(records.get(factory.factoryId)?.status).toBe('closed');
     });
 
     it('refuses acceptFactory when the store holds a conflicting record at the same sequence', async () => {
