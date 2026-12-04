@@ -62,8 +62,9 @@ through the same CSS variables and the same six palettes.
 
 Both wallets read the same archive-backed routes:
 
-- `GET /v1/wallet/transactions/:address` — one row per (transaction, token),
-  net movement, `decimals` per row.
+- `GET /v1/portfolio/:address/activity` — one row per (transaction, token),
+  net movement, `decimals` per row. (Canonical. `GET /v1/wallet/transactions/:address`
+  remains as a delegating alias until all clients migrate.)
 - `GET /v1/wallet/transaction/:txpowid` — inputs/outputs with `decimals`.
 - `GET /v1/portfolio/:address` — balances with `name`, `ticker`, `decimals`,
   artwork and `webvalidate`.

@@ -1824,7 +1824,7 @@ async function handleMessage(request: any, sender: chrome.runtime.MessageSender)
         const txResults = await Promise.all(
           txAddresses.map(async (addr: string) => {
             try {
-              const res = await fetch(`${txBaseUrl}/v1/wallet/transactions/${addr}?limit=${txLimit}`, {
+              const res = await fetch(`${txBaseUrl}/v1/portfolio/${addr}/activity?limit=${txLimit}`, {
                 headers: { 'x-api-key': txProjectId },
               });
               if (!res.ok) return [];

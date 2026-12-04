@@ -160,7 +160,7 @@ export interface TxDetail {
 export async function fetchActivity(address: string, limit = 200): Promise<ActivityEvent[]> {
   try {
     const res = await fetch(
-      `${API_BASE}/v1/wallet/transactions/${encodeURIComponent(address)}?limit=${limit}`,
+      `${API_BASE}/v1/portfolio/${encodeURIComponent(address)}/activity?limit=${limit}`,
       { headers: { 'x-api-key': PROJECT_ID } }
     );
     if (!res.ok) return [];
@@ -198,7 +198,7 @@ export async function fetchActivityForAddresses(
     unique.map(async (address) => {
       try {
         const res = await fetch(
-          `${API_BASE}/v1/wallet/transactions/${encodeURIComponent(address)}?limit=${limit}`,
+          `${API_BASE}/v1/portfolio/${encodeURIComponent(address)}/activity?limit=${limit}`,
           { headers: { 'x-api-key': PROJECT_ID } }
         );
         if (!res.ok) return { address, events: [] as ActivityEvent[], ok: false };
