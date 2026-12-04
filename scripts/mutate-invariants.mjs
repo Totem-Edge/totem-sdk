@@ -107,20 +107,26 @@ if (!registry.mutations || typeof registry.mutations !== 'object') registryError
 
 for (const [id, entry] of Object.entries(registry.mutations ?? {})) {
   if (!byId.has(id)) { registryErrors.push(`${id}: not a row in the catalog`); continue; }
-  if (typeof entry.file !== 'string' || !existsSync(join(ROOT, entry.file))) {
-    registryErrors.push(`${id}: "file" does not exist (${String(entry.file)})`);
-  }
-  if (typeof entry.find !== 'string' || entry.find.length < 8) {
-    registryErrors.push(`${id}: "find" must be a concrete string (at least 8 characters)`);
-  }
-  if (typeof entry.replace !== 'string' || entry.find === entry.replace) {
-    registryErrors.push(`${id}: "replace" must differ from "find"`);
-  }
   if (typeof entry.test !== 'string' || !existsSync(join(ROOT, entry.test))) {
     registryErrors.push(`${id}: "test" does not exist (${String(entry.test)})`);
   }
   if (typeof entry.config !== 'string' || !existsSync(join(ROOT, entry.config))) {
     registryErrors.push(`${id}: "config" does not exist (${String(entry.config)})`);
+  }
+  const edits = Array.isArray(entry.edits)
+    ? entry.edits
+    : [{ file: entry.file, find: entry.find, replace: entry.replace }];
+  for (const [index, edit] of edits.entries()) {
+    const where = edits.length > 1 ? `${id} edit ${index}` : id;
+    if (typeof edit.file !== 'string' || !existsSync(join(ROOT, edit.file))) {
+      registryErrors.push(`${where}: "file" does not exist (${String(edit.file)})`);
+    }
+    if (typeof edit.find !== 'string' || edit.find.length < 8) {
+      registryErrors.push(`${where}: "find" must be a concrete string (at least 8 characters)`);
+    }
+    if (typeof edit.replace !== 'string' || edit.find === edit.replace) {
+      registryErrors.push(`${where}: "replace" must differ from "find"`);
+    }
   }
 }
 if (registryErrors.length) {
@@ -185,6 +191,14 @@ function runTest(entry, pattern) {
 }
 
 const results = [];
+
+/** A row may need more than one edit when the property is enforced twice. */
+function editsOf(entry) {
+  return Array.isArray(entry.edits)
+    ? entry.edits
+    : [{ file: entry.file, find: entry.find, replace: entry.replace }];
+}
+
 for (const row of selected) {
   const entry = registry.mutations?.[row.id];
   if (!entry) {
@@ -192,21 +206,9 @@ for (const row of selected) {
     continue;
   }
 
-  // Registry entries are validated against the catalog, but a caller can point
-  // at a different test; run what the entry says and record both.
-  const absolute = join(ROOT, entry.file);
-  const original = readFileSync(absolute);
-  const before = sha256(original);
-  const text = original.toString('utf8');
-  const first = text.indexOf(entry.find);
-  const second = first < 0 ? -1 : text.indexOf(entry.find, first + entry.find.length);
-  if (first < 0 || second >= 0) {
-    results.push({ id: row.id, outcome: first < 0 ? 'no-match' : 'ambiguous-match' });
-    continue;
-  }
-
   const pattern = escapeRegExp(patternFor(row, entry));
-  const backup = `${absolute}${BACKUP_SUFFIX}`;
+  const applied = [];
+  let editError = null;
 
   try {
     if (THOROUGH) {
@@ -217,9 +219,32 @@ for (const row of selected) {
       }
     }
 
-    copyFileSync(absolute, backup);
-    const mutated = text.slice(0, first) + entry.replace + text.slice(first + entry.find.length);
-    writeFileSync(absolute, mutated);
+    for (const edit of editsOf(entry)) {
+      const absolute = join(ROOT, edit.file);
+      const original = readFileSync(absolute);
+      const text = original.toString('utf8');
+      const first = text.indexOf(edit.find);
+      const second = first < 0 ? -1 : text.indexOf(edit.find, first + edit.find.length);
+      if (first < 0 || second >= 0) {
+        editError = {
+          outcome: first < 0 ? 'no-match' : 'ambiguous-match',
+          detail: `${edit.file}${first < 0 ? '' : ' (find is not unique)'}`,
+        };
+        break;
+      }
+      const backup = `${absolute}${BACKUP_SUFFIX}`;
+      copyFileSync(absolute, backup);
+      applied.push({ absolute, backup, hash: sha256(original) });
+      writeFileSync(
+        absolute,
+        text.slice(0, first) + edit.replace + text.slice(first + edit.find.length),
+      );
+    }
+
+    if (editError) {
+      results.push({ id: row.id, ...editError });
+      continue;
+    }
 
     const red = runTest(entry, pattern);
     if (!red.ranSuite) {
@@ -234,12 +259,15 @@ for (const row of selected) {
       results.push({ id: row.id, outcome: 'paper', detail: 'test still passed under the mutation' });
     }
   } finally {
-    copyFileSync(backup, absolute);
-    unlinkSync(backup);
-    const after = sha256(readFileSync(absolute));
-    if (after !== before) {
-      results.push({ id: row.id, outcome: 'restore-mismatch', detail: `${before} -> ${after}` });
+    let mismatch = null;
+    for (const item of applied.reverse()) {
+      copyFileSync(item.backup, item.absolute);
+      unlinkSync(item.backup);
+      if (sha256(readFileSync(item.absolute)) !== item.hash) {
+        mismatch = `${item.absolute} did not restore byte-identically`;
+      }
     }
+    if (mismatch) results.push({ id: row.id, outcome: 'restore-mismatch', detail: mismatch });
   }
 }
 

@@ -8,12 +8,60 @@
       "test": "tests/unit/omnia/src/__tests__/proposal-signature-main-path.test.ts",
       "config": "tests/jest/omnia.cjs"
     },
+    "AUTH-2": {
+      "file": "packages/omnia/src/sign.ts",
+      "find": "      if (prior.status === 'pending' && h.status !== 'pending') {\n        if (htlcTermsChanged(prior, h)) {",
+      "replace": "      if (prior.status === 'pending' && h.status !== 'pending') {\n        if (false) {",
+      "test": "tests/unit/omnia/src/__tests__/omnia.test.ts",
+      "config": "tests/jest/omnia.cjs",
+      "pattern": "rejects a fulfilment whose locked amount was shrunk"
+    },
+    "AUTH-3": {
+      "file": "packages/omnia/src/channel.ts",
+      "find": "    if (expectedDomain !== undefined) {",
+      "replace": "    if (expectedDomain !== undefined && false) {",
+      "test": "tests/unit/omnia/src/__tests__/audit-r2-signing.test.ts",
+      "config": "tests/jest/omnia.cjs",
+      "pattern": "rejects a v2 funding coin with no domain state"
+    },
+    "AUTH-4": {
+      "file": "packages/omnia/src/sign.ts",
+      "find": "  if (programVerdict && !programVerdict.valid) {\n    throw new Error(`program validation failed: ${programVerdict.error ?? 'invalid transition'}`);\n  }",
+      "replace": "  if (programVerdict && programVerdict.valid) {\n    throw new Error(`program validation failed: ${programVerdict.error ?? 'invalid transition'}`);\n  }",
+      "test": "tests/unit/omnia/src/__tests__/audit-r2-signing.test.ts",
+      "config": "tests/jest/omnia.cjs",
+      "pattern": "refuses a transition the active program rejects before signing"
+    },
+    "AUTH-5": {
+      "file": "packages/omnia-lsp-provider/src/provider.ts",
+      "find": "    const verified = await verifyOpenQuote(quote, config.manifest, {\n      now: currentTime,\n      ...(config.verifyQuoteSignature\n        ? { verifySignature: config.verifyQuoteSignature }\n        : {}),",
+      "replace": "    const verified = await verifyOpenQuote(quote, config.manifest, {\n      now: currentTime,\n      ...(config.verifyQuoteSignature\n        ? { verifySignature: config.verifyQuoteSignature }\n        : { verifySignature: async () => true }),",
+      "test": "tests/unit/omnia-lsp-provider/src/__tests__/provider.test.ts",
+      "config": "tests/jest/omnia-lsp-provider.cjs",
+      "pattern": "rejects an unsigned quote and does not reach the host"
+    },
+    "AUTH-6": {
+      "file": "packages/omnia/src/funding-witness.ts",
+      "find": "  if (channelOutputs.length !== 1) {\n    throw new Error('funding draft must create exactly one channel output');\n  }",
+      "replace": "  if (channelOutputs.length > 1) {\n    throw new Error('funding draft must create exactly one channel output');\n  }",
+      "test": "tests/unit/omnia/src/__tests__/funding-witness.test.ts",
+      "config": "tests/jest/omnia.cjs",
+      "pattern": "refuses a plan that pays the funding coin to a third party"
+    },
     "AUTH-7": {
       "file": "packages/omnia-factory/src/factory.ts",
       "find": "  if (actual === expected) return;",
       "replace": "  if (true) return;",
       "test": "tests/unit/omnia-factory/src/__tests__/factory.test.ts",
       "config": "tests/jest/omnia-factory.cjs"
+    },
+    "AUTH-8": {
+      "file": "packages/omnia/src/settlement.ts",
+      "find": "    { domain: 'settlement', amount: channel.totalValue, ...(signerPort ? { signerPort } : {}) },",
+      "replace": "    { domain: 'settlement', amount: channel.totalValue },",
+      "test": "tests/unit/omnia/src/__tests__/audit-r2-channel-hardening.test.ts",
+      "config": "tests/jest/omnia.cjs",
+      "pattern": "routes the signature through the port and refuses when policy denies"
     },
     "AUTH-9": {
       "file": "packages/omnia-splice/src/coordination.ts",
@@ -22,54 +70,69 @@
       "test": "tests/unit/omnia-splice/src/__tests__/coordination.test.ts",
       "config": "tests/jest/omnia-splice.cjs"
     },
-    "STATE-2": {
-      "file": "packages/omnia/src/guards.ts",
-      "find": "    if (watermark.sequence > newSequence) {",
-      "replace": "    if (false) {",
-      "test": "tests/unit/omnia/src/__tests__/channel-transition-fuzz.test.ts",
+    "CONC-1": {
+      "file": "packages/omnia/src/integration.ts",
+      "find": "      case 'STATE_UPDATE':\n        (config.withChannelLock\n          ? config.withChannelLock(msg.channelId, () => _handleStateUpdate(peer, msg, store, config))\n          : _handleStateUpdate(peer, msg, store, config)).catch(() => {",
+      "replace": "      case 'STATE_UPDATE':\n        _handleStateUpdate(peer, msg, store, config).catch(() => {",
+      "test": "tests/unit/omnia/src/__tests__/omnia-messaging.test.ts",
+      "config": "tests/jest/omnia.cjs",
+      "pattern": "wraps a STATE_UPDATE in the supplied lock"
+    },
+    "CONC-10": {
+      "file": "packages/omnia/src/relay-client.ts",
+      "find": "        // Roll back the optimistic local write — but not the sequence: nothing\n        // was co-signed, and the signed sequence can never be re-signed.\n        channels.set(channelId, advancePastFailedUpdate(channel, result.channel.currentSequence));",
+      "replace": "        channels.set(channelId, channel);",
+      "test": "tests/unit/omnia/src/__tests__/relay-client.test.ts",
       "config": "tests/jest/omnia.cjs"
     },
-    "STATE-6": {
-      "file": "packages/omnia-factory/src/checkpoint.ts",
-      "find": "  if (after.sequence !== before.sequence + 1n) {",
-      "replace": "  if (false) {",
-      "test": "tests/unit/omnia-factory/src/__tests__/checkpoint.test.ts",
-      "config": "tests/jest/omnia-factory.cjs"
+    "CONC-2": {
+      "file": "packages/omnia/src/integration.ts",
+      "find": "  const cachedReply = stateReplyCache(config).get(requestKey);",
+      "replace": "  const cachedReply = stateReplyCache(config).get(requestKey + ':mutant');",
+      "test": "tests/unit/omnia/src/__tests__/audit-r2-integration.test.ts",
+      "config": "tests/jest/omnia.cjs",
+      "pattern": "co-signs an identical duplicate once, even when both arrive together"
     },
-    "EXIT-3": {
-      "file": "packages/omnia/src/settlement.ts",
-      "find": "  if (outputsMismatch) {",
-      "replace": "  if (false) {",
-      "test": "tests/unit/omnia/src/__tests__/omnia.test.ts",
-      "config": "tests/jest/omnia.cjs"
+    "CONC-3": {
+      "edits": [
+        {
+          "file": "packages/omnia-host/src/api/methods.ts",
+          "find": "      if (leafKey(updateIndices) === leafKey(settlementIndices)) {\n        throw new Error('update and settlement signatures must use different WOTS leaves');\n      }",
+          "replace": "      if (leafKey(updateIndices) === leafKey(settlementIndices) && false) {\n        throw new Error('update and settlement signatures must use different WOTS leaves');\n      }"
+        },
+        {
+          "file": "packages/omnia/src/sign.ts",
+          "find": "  if (leafKey(updateIndices) === leafKey(settlementIndices)) {\n    throw new Error('update and settlement signatures must use different WOTS leaves');\n  }",
+          "replace": "  if (leafKey(updateIndices) === leafKey(settlementIndices) && false) {\n    throw new Error('update and settlement signatures must use different WOTS leaves');\n  }"
+        }
+      ],
+      "test": "tests/unit/omnia-host/src/__tests__/prepare-submit-pay.test.ts",
+      "config": "tests/jest/omnia-host.cjs",
+      "pattern": "OMN-049: rejects one leaf signing both the update and the settlement"
     },
-    "EVIDENCE-8": {
+    "CONC-4": {
       "file": "packages/omnia-host/src/api/methods.ts",
-      "find": "      await sendHtlcState(\n        fulfilled.channel,\n        fulfilled.partialState,\n        requiredString(params, 'preimage'),\n      );",
-      "replace": "      await sendHtlcState(\n        fulfilled.channel,\n        fulfilled.partialState,\n      );",
-      "test": "tests/unit/omnia-host/src/__tests__/evidence-transport.test.ts",
-      "config": "tests/jest/omnia-host.cjs"
+      "find": "        const used = [\n          { indices: updateIndices, digest: entry.unsigned.updateDigest },\n          { indices: settlementIndices, digest: entry.unsigned.settlementDigest },\n        ];\n        for (const leaf of used) {\n          const prior = consumedLeaves.get(leafKey(leaf.indices));\n          const digestHex = Buffer.from(leaf.digest).toString('hex');\n          if (prior !== undefined && prior !== digestHex) {",
+      "replace": "        const used = [\n          { indices: updateIndices, digest: entry.unsigned.updateDigest },\n          { indices: settlementIndices, digest: entry.unsigned.settlementDigest },\n        ];\n        for (const leaf of used) {\n          const prior = consumedLeaves.get(leafKey(leaf.indices));\n          const digestHex = Buffer.from(leaf.digest).toString('hex');\n          if (prior !== undefined && prior !== digestHex && false) {",
+      "test": "tests/unit/omnia-host/src/__tests__/r2-con-durability.test.ts",
+      "config": "tests/jest/omnia-host.cjs",
+      "pattern": "refuses a leaf used for a different digest"
     },
-    "EVIDENCE-9": {
-      "file": "packages/omnia-host/src/lifecycle.ts",
-      "find": "        // EVIDENCE-9 / R2-CH-2: the receiver judges an inbound timeout against\n        // the tip at message time. A captured number is stale within minutes;\n        // when no provider is available the callback returns undefined and the\n        // verification fails closed instead of guessing.\n        chainHeight: async () => {\n          const provider = dependencies.chainProvider ?? chainAdapter;\n          if (!provider?.getTip) return undefined;\n          return Number((await provider.getTip()).block);\n        },",
-      "replace": "        chainHeight: undefined,",
-      "test": "tests/unit/omnia-host/src/__tests__/evidence-transport.test.ts",
-      "config": "tests/jest/omnia-host.cjs"
+    "CONC-5": {
+      "file": "packages/omnia/src/integration.ts",
+      "find": "  const proposedId = (msg.payload as { channelId?: unknown } | undefined)?.channelId;\n  const lockKey = typeof proposedId === 'string' && proposedId.length > 0 ? proposedId : msg.channelId;\n  return withChannelSerialization(config, lockKey, () => _handleChannelProposalLocked(peer, msg, store, config, bindPeer));",
+      "replace": "  const proposedId = (msg.payload as { channelId?: unknown } | undefined)?.channelId;\n  void proposedId;\n  return _handleChannelProposalLocked(peer, msg, store, config, bindPeer);",
+      "test": "tests/unit/omnia/src/__tests__/audit-r2-integration.test.ts",
+      "config": "tests/jest/omnia.cjs",
+      "pattern": "opens the channel once; the second proposal is a duplicate, not an overwrite"
     },
-    "PORT-1": {
-      "file": "packages/omnia-factory/src/script.ts",
-      "find": "  if (participants.length > FACTORY_MAX_PARTICIPANTS) {",
-      "replace": "  if (participants.length > FACTORY_MAX_PARTICIPANTS + 1) {",
-      "test": "tests/unit/omnia-factory/src/__tests__/state-ports.test.ts",
-      "config": "tests/jest/omnia-factory.cjs"
-    },
-    "PORT-3": {
-      "file": "packages/omnia-factory/src/script.ts",
-      "find": "export const FACTORY_BALANCE_PORT_BASE = 128;",
-      "replace": "export const FACTORY_BALANCE_PORT_BASE = 129;",
-      "test": "tests/unit/omnia-factory/src/__tests__/state-ports.test.ts",
-      "config": "tests/jest/omnia-factory.cjs"
+    "CONC-6": {
+      "file": "packages/omnia/src/integration.ts",
+      "find": "function canonicalSettlementDigest(value: unknown): string {\n  return '0x' + String(value ?? '').replace(/^0x/i, '').toLowerCase();\n}",
+      "replace": "function canonicalSettlementDigest(value: unknown): string {\n  return '0x';\n}",
+      "test": "tests/unit/omnia/src/__tests__/audit-r2-integration.test.ts",
+      "config": "tests/jest/omnia.cjs",
+      "pattern": "refuses to co-sign a second, conflicting settlement at one sequence"
     },
     "CONC-7": {
       "file": "packages/omnia-factory/src/durable-factory-store.ts",
@@ -92,12 +155,206 @@
       "test": "tests/unit/omnia-splice/src/__tests__/coordination.test.ts",
       "config": "tests/jest/omnia-splice.cjs"
     },
-    "CONC-10": {
-      "file": "packages/omnia/src/relay-client.ts",
-      "find": "        // Roll back the optimistic local write \u2014 but not the sequence: nothing\n        // was co-signed, and the signed sequence can never be re-signed.\n        channels.set(channelId, advancePastFailedUpdate(channel, result.channel.currentSequence));",
-      "replace": "        channels.set(channelId, channel);",
-      "test": "tests/unit/omnia/src/__tests__/relay-client.test.ts",
+    "EVIDENCE-1": {
+      "file": "packages/omnia-host/src/api/methods.ts",
+      "find": "      if (!inclusion.confirmed) {",
+      "replace": "      if (!inclusion.confirmed && false) {",
+      "test": "tests/unit/omnia-host/src/__tests__/r2-host-regressions.test.ts",
+      "config": "tests/jest/omnia-host.cjs",
+      "pattern": "leaves an unproven close closing and closes only at confirmation depth"
+    },
+    "EVIDENCE-2": {
+      "file": "packages/omnia/src/channel.ts",
+      "find": "  if (Number(onChainSequence) !== latest.sequence) {",
+      "replace": "  if (Number(onChainSequence) === latest.sequence) {",
+      "test": "tests/unit/omnia/src/__tests__/omnia.test.ts",
+      "config": "tests/jest/omnia.cjs",
+      "pattern": "confirmUpdateBroadcast rejects a coin that does not carry the latest state"
+    },
+    "EVIDENCE-3": {
+      "file": "packages/omnia-host/src/api/methods.ts",
+      "find": "      return { confirmed: false, included: false, depth: null, reason: 'transaction is not included in a block' };",
+      "replace": "      return { confirmed: false, included: true, depth: null, reason: 'transaction is not included in a block' };",
+      "test": "tests/unit/omnia-host/src/__tests__/methods.test.ts",
+      "config": "tests/jest/omnia-host.cjs",
+      "pattern": "does not treat an unmined settlement as included"
+    },
+    "EVIDENCE-4": {
+      "file": "packages/omnia-factory/src/factory.ts",
+      "find": "  if (evidence.amount !== expected) {\n    throw new Error(\n      `FACTORY_FINALIZED funding coin carries ${evidence.amount} atoms, not the factory total ${expected}`,",
+      "replace": "  if (false) {\n    throw new Error(\n      `FACTORY_FINALIZED funding coin carries ${evidence.amount} atoms, not the factory total ${expected}`,",
+      "test": "tests/unit/omnia-factory/src/__tests__/activation-gate.test.ts",
+      "config": "tests/jest/omnia-factory.cjs",
+      "pattern": "stays opening when the funding coin does not match the factory"
+    },
+    "EVIDENCE-5": {
+      "file": "packages/omnia-splice/src/successor.ts",
+      "find": "  if (matches.length !== 1) {\n    throw new SpliceSuccessorLineageError(",
+      "replace": "  if (false) {\n    throw new SpliceSuccessorLineageError(",
+      "test": "tests/unit/omnia-splice/src/__tests__/omnia-splice.test.ts",
+      "config": "tests/jest/omnia-splice.cjs",
+      "pattern": "is not an output of the splice transaction"
+    },
+    "EVIDENCE-6": {
+      "file": "packages/omnia-lsp-provider/src/provider.ts",
+      "find": "      const settlement = evidence ?? result.settlement;\n      if (!settlement) {",
+      "replace": "      const settlement = evidence ?? result.settlement ?? { channelId, settlementTxId: 'local-status-flip', confirmations: minCloseConfirmations };\n      if (!settlement) {",
+      "test": "tests/unit/omnia-lsp-provider/src/__tests__/capacity.test.ts",
+      "config": "tests/jest/omnia-lsp-provider.cjs",
+      "pattern": "a host success flip without evidence keeps the reservation"
+    },
+    "EVIDENCE-7": {
+      "file": "packages/omnia-host/src/api/methods.ts",
+      "find": "            txId: payload.txpowId,\n            settlementTxHex: payload.settlementTxHex,",
+      "replace": "            txId: payload.txpowId,",
+      "test": "tests/unit/omnia-host/src/__tests__/evidence-transport.test.ts",
+      "config": "tests/jest/omnia-host.cjs",
+      "pattern": "carries the assembled settlement transaction the acceptor co-signed"
+    },
+    "EVIDENCE-8": {
+      "file": "packages/omnia-host/src/api/methods.ts",
+      "find": "      await sendHtlcState(\n        fulfilled.channel,\n        fulfilled.partialState,\n        requiredString(params, 'preimage'),\n      );",
+      "replace": "      await sendHtlcState(\n        fulfilled.channel,\n        fulfilled.partialState,\n      );",
+      "test": "tests/unit/omnia-host/src/__tests__/evidence-transport.test.ts",
+      "config": "tests/jest/omnia-host.cjs"
+    },
+    "EVIDENCE-9": {
+      "file": "packages/omnia-host/src/lifecycle.ts",
+      "find": "        // EVIDENCE-9 / R2-CH-2: the receiver judges an inbound timeout against\n        // the tip at message time. A captured number is stale within minutes;\n        // when no provider is available the callback returns undefined and the\n        // verification fails closed instead of guessing.\n        chainHeight: async () => {\n          const provider = dependencies.chainProvider ?? chainAdapter;\n          if (!provider?.getTip) return undefined;\n          return Number((await provider.getTip()).block);\n        },",
+      "replace": "        chainHeight: undefined,",
+      "test": "tests/unit/omnia-host/src/__tests__/evidence-transport.test.ts",
+      "config": "tests/jest/omnia-host.cjs"
+    },
+    "EXIT-1": {
+      "file": "packages/omnia-host/src/api/methods.ts",
+      "find": "      if (inclusion.confirmed) {\n        context.channels.set(channelId, {\n          ...markChannelClosed(closing),",
+      "replace": "      if (inclusion.confirmed || !inclusion.confirmed) {\n        context.channels.set(channelId, {\n          ...markChannelClosed(closing),",
+      "test": "tests/unit/omnia-host/src/__tests__/settle.test.ts",
+      "config": "tests/jest/omnia-host.cjs",
+      "pattern": "does not close a channel on broadcast"
+    },
+    "EXIT-2": {
+      "file": "packages/omnia-host/src/watch.ts",
+      "find": "            await options.onCloseProgress!(current, finding);\n          }));",
+      "replace": "            await options.onCloseProgress!(current, finding);\n            options.channels.set(finding.channelId, { ...current, status: 'closed' });\n          }));",
+      "test": "tests/unit/omnia-host/src/__tests__/watch.test.ts",
+      "config": "tests/jest/omnia-host.cjs",
+      "pattern": "keeps driving the close instead of marking it closed after one pass"
+    },
+    "EXIT-3": {
+      "file": "packages/omnia/src/settlement.ts",
+      "find": "  if (outputsMismatch) {",
+      "replace": "  if (false) {",
+      "test": "tests/unit/omnia/src/__tests__/omnia.test.ts",
       "config": "tests/jest/omnia.cjs"
+    },
+    "EXIT-4": {
+      "file": "packages/kissvm/src/invariants.ts",
+      "find": "  const { script } = input;\n  const violations: InvariantViolation[] = [];",
+      "replace": "  const { script } = input;\n  input = { ...input, permissionless: true };\n  const violations: InvariantViolation[] = [];",
+      "test": "tests/unit/kissvm/src/__tests__/invariants.test.ts",
+      "config": "tests/jest/kissvm.cjs",
+      "pattern": "flags statechain-style authority substitution"
+    },
+    "EXIT-5": {
+      "file": "packages/omnia-factory/src/script.ts",
+      "find": "    lines.push(`  ASSERT VERIFYOUT(${k} ${payouts[k]} PREVSTATE(${FACTORY_BALANCE_PORT_BASE + k}) @TOKENID FALSE)`);",
+      "replace": "    lines.push(`  ASSERT VERIFYOUT(${k} ${payouts[k]} -1 @TOKENID FALSE)`);",
+      "test": "tests/unit/omnia-factory/src/__tests__/distribution.test.ts",
+      "config": "tests/jest/omnia-factory.cjs",
+      "pattern": "pays every committed share from PREVSTATE"
+    },
+    "PORT-1": {
+      "file": "packages/omnia-factory/src/script.ts",
+      "find": "  if (participants.length > FACTORY_MAX_PARTICIPANTS) {",
+      "replace": "  if (participants.length > FACTORY_MAX_PARTICIPANTS + 1) {",
+      "test": "tests/unit/omnia-factory/src/__tests__/state-ports.test.ts",
+      "config": "tests/jest/omnia-factory.cjs"
+    },
+    "PORT-2": {
+      "file": "packages/omnia/src/registry-anchor.ts",
+      "find": "export const REGISTRY_ROOT_STATE_PORT = 145;",
+      "replace": "export const REGISTRY_ROOT_STATE_PORT = 140;",
+      "test": "tests/unit/omnia/src/__tests__/audit-r2-witness-low.test.ts",
+      "config": "tests/jest/omnia.cjs",
+      "pattern": "the registry root does not share a port with the HTLC hashlock"
+    },
+    "PORT-3": {
+      "file": "packages/omnia-factory/src/script.ts",
+      "find": "export const FACTORY_BALANCE_PORT_BASE = 128;",
+      "replace": "export const FACTORY_BALANCE_PORT_BASE = 129;",
+      "test": "tests/unit/omnia-factory/src/__tests__/state-ports.test.ts",
+      "config": "tests/jest/omnia-factory.cjs"
+    },
+    "PORT-4": {
+      "file": "packages/vtxo/src/pool-script.ts",
+      "find": "    lines.push('      ASSERT STATE(100) EQ PREVSTATE(100)');",
+      "replace": "    lines.push('      ASSERT STATE(100) EQ STATE(100)');",
+      "test": "tests/unit/vtxo/src/__tests__/pool-script.test.ts",
+      "config": "tests/jest/vtxo.cjs",
+      "pattern": "preserves the commitment root and epoch in every holder exit"
+    },
+    "STATE-1": {
+      "file": "packages/omnia/src/sign.ts",
+      "find": "    newBalances,\n    pendingHTLCs: channel.pendingHTLCs,\n    stateVariables: draft.stateVariables,\n    programTransition,\n    transactionHex: serializeTxDraft(draft),",
+      "replace": "    newBalances,\n    pendingHTLCs: pendingHTLCs,\n    stateVariables: draft.stateVariables,\n    programTransition,\n    transactionHex: serializeTxDraft(draft),",
+      "test": "tests/unit/omnia/src/__tests__/omnia.test.ts",
+      "config": "tests/jest/omnia.cjs",
+      "pattern": "keeps terminal HTLC history in the next update"
+    },
+    "STATE-2": {
+      "file": "packages/omnia/src/guards.ts",
+      "find": "    if (watermark.sequence > newSequence) {",
+      "replace": "    if (false) {",
+      "test": "tests/unit/omnia/src/__tests__/channel-transition-fuzz.test.ts",
+      "config": "tests/jest/omnia.cjs"
+    },
+    "STATE-3": {
+      "file": "packages/omnia/src/sign.ts",
+      "find": "  if (Number.isFinite(advance) && advance > MAX_SEQUENCE_ADVANCE) {",
+      "replace": "  if (Number.isFinite(advance) && advance > Number.MAX_SAFE_INTEGER) {",
+      "test": "tests/unit/omnia/src/__tests__/audit-r2-signing.test.ts",
+      "config": "tests/jest/omnia.cjs",
+      "pattern": "refuses to sign a state that jumps to the capacity ceiling"
+    },
+    "STATE-4": {
+      "file": "packages/omnia/src/settlement.ts",
+      "find": "    .filter((id) => id.length > 0 && id !== eltooPlaceholder);",
+      "replace": "    .filter((id) => id.length > 0);",
+      "test": "tests/unit/omnia/src/__tests__/omnia.test.ts",
+      "config": "tests/jest/omnia.cjs",
+      "pattern": "accepts a real body"
+    },
+    "STATE-5": {
+      "file": "packages/omnia-splice/src/finalize.ts",
+      "find": "      ? {\n          latestCoinId: spliceFundingCoinId,\n          onChainSequence: proposal.spliceTxDraft.nextSequence,\n        }",
+      "replace": "      ? {\n          onChainSequence: proposal.spliceTxDraft.nextSequence,\n        }",
+      "test": "tests/unit/omnia-splice/src/__tests__/finalize.test.ts",
+      "config": "tests/jest/omnia-splice.cjs",
+      "pattern": "R2-SPL-3: advances latestCoinId and onChainSequence to the successor"
+    },
+    "STATE-6": {
+      "file": "packages/omnia-factory/src/checkpoint.ts",
+      "find": "  if (after.sequence !== before.sequence + 1n) {",
+      "replace": "  if (false) {",
+      "test": "tests/unit/omnia-factory/src/__tests__/checkpoint.test.ts",
+      "config": "tests/jest/omnia-factory.cjs"
+    },
+    "STATE-7": {
+      "file": "packages/omnia/src/transactions.ts",
+      "find": "      ...(sv.type === 'number' ? { scale: sv.scale ?? 0 } : {}),",
+      "replace": "      ...(sv.type === 'number' ? { scale: 0 } : {}),",
+      "test": "tests/unit/omnia/src/__tests__/audit-r2-witness-low.test.ts",
+      "config": "tests/jest/omnia.cjs",
+      "pattern": "two number variables with different MiniNumber scales"
+    },
+    "STATE-8": {
+      "file": "packages/omnia/src/sign.ts",
+      "find": "    if (!stateVariablesEqual(state.stateVariables, draft.stateVariables)) return false;",
+      "replace": "    if (stateVariablesEqual(state.stateVariables, draft.stateVariables)) return false;",
+      "test": "tests/unit/omnia/src/__tests__/omnia.test.ts",
+      "config": "tests/jest/omnia.cjs",
+      "pattern": "binds carried stateVariables to the signed payload"
     },
     "WIRING-1": {
       "file": "packages/omnia-factory/src/factory-write-guard.ts",
@@ -105,6 +362,14 @@
       "replace": "  void existing;\n  void next;",
       "test": "tests/unit/omnia-factory/src/__tests__/durable-factory-store.test.ts",
       "config": "tests/jest/omnia-factory.cjs"
+    },
+    "WIRING-2": {
+      "file": "packages/omnia-splice/src/successor.ts",
+      "find": "        await recoveryOptions?.persistSuccessor?.(record, observed);\n        await store.clear(record.spliceId);",
+      "replace": "        await store.clear(record.spliceId);\n        await recoveryOptions?.persistSuccessor?.(record, observed);",
+      "test": "tests/unit/omnia-host/src/__tests__/r2-con-durability.test.ts",
+      "config": "tests/jest/omnia-host.cjs",
+      "pattern": "keeps the journal when the successor cannot be recorded locally"
     }
   }
 }

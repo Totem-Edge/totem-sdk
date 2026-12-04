@@ -40,9 +40,15 @@ Two or three paper rows would calibrate every later judgement against fiction.
 Do not start Wave 1 until the mutation report exists, or the kickoff explicitly
 records why it was waived.
 
-Wave 0 creates `scripts/invariants.mutations.json`. It does not exist yet; each
-entry is a reviewed, uniquely-matching source edit plus the test that must go
-red under it. A row without an entry is not `proven`.
+Wave 0 creates `scripts/invariants.mutations.json`. Each entry is a reviewed,
+uniquely-matching source edit plus the test that must go red under it. A row
+without an entry is not `proven`.
+
+**Status: complete 2026-12-04 — 47/47 rows red.** Report and findings:
+[`docs/audit/MUTATIONS.md`](../../audit/MUTATIONS.md). Four rows needed work
+before they could be proven: two cited the wrong test (`EVIDENCE-5`, `WIRING-2`),
+one proved the store rather than the write path (`WIRING-1`), and one is enforced
+twice with the same message (`CONC-3`, now a two-edit mutation).
 
 ## 3. Threat model
 
