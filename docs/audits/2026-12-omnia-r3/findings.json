@@ -452,7 +452,7 @@
       "severity": "medium",
       "package": "omnia-host",
       "title": "The factory-lock key is taken from the peer's channelId, so messages for one factory never share a critical section",
-      "status": "open",
+      "status": "fixed",
       "probe": "probes/life-10-factory-lock-key-peer-chosen.cjs",
       "invariant": "CONC-8",
       "mechanism": "onFactoryMessage locks factory:${channelLockKey(msg)}, which prefers msg.channelId, then mutates the factory named by payload.factoryId. The VC path and every RPC factory path lock factory:${factoryId}, so one record has three keys and the peer chooses which one it joins. SPLICE_FINALIZED has the same shape (lock on msg.channelId, record on payload.channelId) with no equality check. Two close proposals for one factory labelled with different channel ids run concurrently and each spends a leaf; a peer message also never excludes a concurrent RPC open/close, so the one-writer-per-factory property is not in force inbound.",
@@ -464,7 +464,8 @@
         "packages/omnia-host/src/api/methods.ts:2621",
         "packages/omnia-host/src/lifecycle.ts:664"
       ],
-      "fix": "Lock the entity the handler mutates (payload.factoryId ?? channelLockKey) and reject a message whose channelId disagrees with the payload id."
+      "fix": "Lock the entity the handler mutates (payload.factoryId ?? channelLockKey) and reject a message whose channelId disagrees with the payload id.",
+      "commit": "d12b4a0a"
     },
     {
       "id": "R3-HOST-11",

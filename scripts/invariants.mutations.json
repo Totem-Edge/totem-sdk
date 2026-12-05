@@ -572,6 +572,14 @@
       "test": "tests/unit/omnia-splice/src/__tests__/coordination.test.ts",
       "config": "tests/jest/omnia-splice.cjs",
       "pattern": "refuses a second splice when the quiesced channel carries a live splice id"
+    },
+    "CONC-17": {
+      "file": "packages/omnia-host/src/channel-lock.ts",
+      "find": "  const id = typeof factoryId === 'string' && factoryId.length > 0\n    ? factoryId\n    : channelLockKey(msg);\n  return `factory:${id}`;",
+      "replace": "  void factoryId;\n  return `factory:${channelLockKey(msg)}`;",
+      "test": "tests/unit/omnia-host/src/__tests__/channel-lock.test.ts",
+      "config": "tests/jest/omnia-host.cjs",
+      "pattern": "keys a factory message by the factory, not the peer channel"
     }
   }
 }
