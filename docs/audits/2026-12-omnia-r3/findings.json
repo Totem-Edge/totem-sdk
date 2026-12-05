@@ -317,7 +317,7 @@
       "severity": "high",
       "package": "chain-provider",
       "title": "getAddressInfo never binds the returned WOTS key to the address, so any key can speak for any address",
-      "status": "open",
+      "status": "fixed",
       "probe": "probes/dep-2-addressinfo-key-unbound.cjs",
       "mechanism": "MinimaRpcProvider.getAddressInfo returns the caller's address with the node's publickey and script, and never recomputes makeMxAddress(sha3(script)) or checks the key against it. createChainVtxoClaimVerifier resolves an address-shaped signer through this call and verifies the claim signature against the returned key. A provider can answer with the attacker's key for the victim's address, so the host accepts 'the victim's address signed this claim'.",
       "evidence": [
@@ -327,7 +327,8 @@
         "packages/core/src/minima32.ts:46",
         "packages/vtxo/src/claim-policy.ts:163"
       ],
-      "fix": "Recompute the address root from the returned script and key; refuse when it does not equal the requested address."
+      "fix": "Recompute the address root from the returned script and key; refuse when it does not equal the requested address.",
+      "commit": "b73ebd9f"
     },
     {
       "id": "R3-DEP-3",
@@ -388,7 +389,7 @@
       "severity": "medium",
       "package": "chain-provider",
       "title": "The deposit gate uses a prefix-tolerant amount parser: '1e6' passes and a negative claim disables the gate",
-      "status": "open",
+      "status": "fixed",
       "probe": "probes/dep-6-amount-parser-split.cjs",
       "mechanism": "core.amountToAtoms is strict, but verify-deposit's compareAmounts takes the leading numeric prefix: '1e6' and '1abc' equal 1, '1.5:uuid' equals 1.5, '-1' equals 0. evaluateDeposit uses it for amountSufficient, so a coin whose amount Omnia cannot parse verifies as a deposit, and a negative claimedAmount makes the comparison true for every coin, disabling the gate.",
       "evidence": [
@@ -398,7 +399,8 @@
         "packages/core/src/amount.ts:35",
         "packages/omnia-host/src/api/methods.ts:3274"
       ],
-      "fix": "Delete compareAmounts; compare with amountToAtoms on both sides and reject non-canonical or negative values."
+      "fix": "Delete compareAmounts; compare with amountToAtoms on both sides and reject non-canonical or negative values.",
+      "commit": "b73ebd9f"
     },
     {
       "id": "R3-DEP-7",

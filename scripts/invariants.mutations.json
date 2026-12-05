@@ -484,6 +484,22 @@
       "test": "tests/unit/omnia-host/src/__tests__/chain-adapter.test.ts",
       "config": "tests/jest/omnia-host.cjs",
       "pattern": "delegates verifyDeposit to the wrapped provider"
+    },
+    "EVIDENCE-16": {
+      "file": "packages/chain-provider/src/providers/minima-rpc.ts",
+      "find": "    if (!res.script.toLowerCase().includes(key)) return null;",
+      "replace": "    void key;",
+      "test": "tests/unit/chain-provider/src/__tests__/r3-provider-binding.test.ts",
+      "config": "tests/jest/chain-provider.cjs",
+      "pattern": "refuses a foreign key paired with the address script"
+    },
+    "EVIDENCE-17": {
+      "file": "packages/chain-provider/src/verify-deposit.ts",
+      "find": "  // R3-DEP-6: the amount gate uses the same strict parser as the rest of the\n  // SDK. A prefix-tolerant comparison accepted '1e6' as 1 and a negative claim\n  // as 0, which made every coin sufficient.\n  const amountAtoms = (value: string): bigint | null => {\n    try {\n      return amountToAtoms(value);\n    } catch {\n      return null;\n    }\n  };\n  let amountSufficient = true;\n  if (params.claimedAmount !== undefined) {\n    const have = amountAtoms(coin.amount);\n    const want = amountAtoms(params.claimedAmount);\n    amountSufficient = have !== null && want !== null && have >= want;\n  }",
+      "replace": "  const amountSufficient = params.claimedAmount === undefined || compareAmounts(coin.amount, params.claimedAmount) >= 0;",
+      "test": "tests/unit/chain-provider/src/__tests__/verify-deposit.test.ts",
+      "config": "tests/jest/chain-provider.cjs",
+      "pattern": "rejects a non-canonical coin amount instead of reading its prefix"
     }
   }
 }
