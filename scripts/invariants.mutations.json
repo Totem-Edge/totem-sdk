@@ -516,6 +516,14 @@
       "test": "tests/unit/omnia/src/__tests__/omnia.test.ts",
       "config": "tests/jest/omnia.cjs",
       "pattern": "refuses a settlement at block 0 or above the tip"
+    },
+    "EVIDENCE-20": {
+      "file": "packages/minima-rpc/src/transport.ts",
+      "find": "      } catch {\n        // R3-DEP-4: a 200 with a non-JSON body (a proxy error page, a captive\n        // portal, a restarting node) is a failed command, not data.\n        throw new MinimaRpcError(\n          'non-JSON response (expected a Minima RPC envelope)',\n          commandString,\n          text.slice(0, 200),\n        );\n      }",
+      "replace": "      } catch {\n        return text;\n      }",
+      "test": "tests/unit/minima-rpc/src/__tests__/client.test.ts",
+      "config": "tests/jest/minima-rpc.cjs",
+      "pattern": "rejects instead of returning the body as data"
     }
   }
 }

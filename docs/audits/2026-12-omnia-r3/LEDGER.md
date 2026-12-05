@@ -7,15 +7,14 @@ Source of truth: [`findings.json`](findings.json).
 
 | Severity | Count | | Status | Count |
 |---|---:|---|---|---:|
-| critical | 2 | | fixed | 21 |
-| high | 22 | | open | 14 |
+| critical | 2 | | fixed | 22 |
+| high | 22 | | open | 13 |
 | medium | 10 | | | |
 | low | 1 | | | |
 | **total** | **35** | | | |
 
-Wave 3: `48fdf87e` (12), `df70d466` (HOST-1/2), `8274d618` (HOST-4),
-`5670f31b` (AUTH-1), `b66db11b` (HOST-6), `b73ebd9f` (DEP-2/6), `44a4199f`
-(DEP-3), `53182fc2` (DEP-5). Both criticals fixed.
+Wave 3: `48fdf87e`, `df70d466`, `8274d618`, `5670f31b`, `b66db11b`, `b73ebd9f`,
+`44a4199f`, `53182fc2`, `959608ee`. Both criticals fixed.
 
 ## T1 — Anchoring
 
@@ -72,7 +71,7 @@ What a provider may lie about, and which call sites trust it.
 | `R3-DEP-1` | medium | open | `chain-provider` | Provider adapters synthesise identity fields callers compare, making response binding unprovable | `probes/dep-1-request-echo-identity.cjs` |
 | `R3-DEP-2` | high | fixed `b73ebd9f` | `chain-provider` | getAddressInfo never binds the returned WOTS key to the address, so any key can speak for any address | `probes/dep-2-addressinfo-key-unbound.cjs` |
 | `R3-DEP-3` | high | fixed `44a4199f` | `chain-provider` | Transport failures are erased to null, so a 500/timeout is reported as a reorged anchor | `probes/dep-3-rpc-error-is-reorged.cjs` |
-| `R3-DEP-4` | medium | open | `minima-rpc` | A 200 with a non-JSON body is returned as data: string-as-coin-list and a false broadcast success | `probes/dep-4-nonjson-is-data.cjs` |
+| `R3-DEP-4` | medium | fixed `959608ee` | `minima-rpc` | A 200 with a non-JSON body is returned as data: string-as-coin-list and a false broadcast success | `probes/dep-4-nonjson-is-data.cjs` |
 | `R3-DEP-5` | high | fixed `53182fc2` | `chain-provider` | Confirmation depth is a bare provider integer: a future or zero block becomes a confirmation | `probes/dep-5-future-block-confirmed.cjs` |
 | `R3-DEP-6` | medium | fixed `b73ebd9f` | `chain-provider` | The deposit gate uses a prefix-tolerant amount parser: '1e6' passes and a negative claim disables the gate | `probes/dep-6-amount-parser-split.cjs` |
 | `R3-DEP-7` | high | open | `chain-provider` | Deposit verification reads coinproof.coin and discards coinproof.proof, so a fabricated coin is reported chain-confirmed | `probes/dep-7-deposit-ignores-coinproof.cjs` |
@@ -82,4 +81,4 @@ What a provider may lie about, and which call sites trust it.
 - `R3-HOST-4` is the host half of `R3-DEP-7`; the provider-side MMR proof check
   is still open.
 - `R3-HOST-7` is AUTH-8 unwired.
-- Remaining: HOST-3/5/7/8/9/10/11/12, AUTH-2/3, DEP-1/4/7, ANC-11.
+- Remaining: HOST-3/5/7/8/9/10/11/12, AUTH-2/3, DEP-1/7, ANC-11.

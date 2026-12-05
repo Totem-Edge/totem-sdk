@@ -353,7 +353,7 @@
       "severity": "medium",
       "package": "minima-rpc",
       "title": "A 200 with a non-JSON body is returned as data: string-as-coin-list and a false broadcast success",
-      "status": "open",
+      "status": "fixed",
       "probe": "probes/dep-4-nonjson-is-data.cjs",
       "mechanism": "postCommand returns the raw body text when JSON.parse fails. The typed client casts it to Coin[], so getCoins resolves with a string, getCoin's wallet fallback returns coins[0] (the first character) as a truthy coin, and broadcastTxPoW reads txpowid off a string, yielding undefined while returning {success:true}. channel.ts only fails on success === false, so a broadcast that never happened can be recorded as funded.",
       "evidence": [
@@ -364,7 +364,8 @@
         "packages/chain-provider/src/providers/minima-rpc.ts:240",
         "packages/omnia/src/channel.ts:357"
       ],
-      "fix": "Throw on a non-JSON 200 unless the command declares text; validate arrays; a broadcast with no txpowid is success:false."
+      "fix": "Throw on a non-JSON 200 unless the command declares text; validate arrays; a broadcast with no txpowid is success:false.",
+      "commit": "959608ee"
     },
     {
       "id": "R3-DEP-5",
