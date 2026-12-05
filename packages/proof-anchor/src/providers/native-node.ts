@@ -109,7 +109,18 @@ export function createNativeNodeAnchorProvider(config: NativeNodeAnchorConfig): 
       if (!config.provider.getTransaction) {
         return { status: 'pending', error: { code: 'NO_TRANSACTION_LOOKUP', message: 'chain provider cannot read transactions' } };
       }
-      const tx = await config.provider.getTransaction(record.txId);
+      // R3-DEP-3: an unreadable chain response is not a missing transaction
+      // and not a reorg. Keep the record as it is.
+      let tx: Awaited<ReturnType<NonNullable<typeof config.provider.getTransaction>>>;
+      try {
+        tx = await config.provider.getTransaction(record.txId);
+      } catch {
+        return {
+          status: 'pending',
+          txId: record.txId,
+          error: { code: 'CHAIN_UNAVAILABLE', message: 'chain provider could not be read' },
+        };
+      }
       if (!tx) {
         // R3-ANC-5: one missing lookup is not a reorg. Only a positive
         // observation (the block no longer contains the transaction) may move
@@ -120,7 +131,16 @@ export function createNativeNodeAnchorProvider(config: NativeNodeAnchorConfig): 
           error: { code: 'TX_NOT_VISIBLE', message: 'transaction is not visible to the provider' },
         };
       }
-      const tip = await config.provider.getTip();
+      let tip: { block: number };
+      try {
+        tip = await config.provider.getTip();
+      } catch {
+        return {
+          status: 'pending',
+          txId: record.txId,
+          error: { code: 'CHAIN_UNAVAILABLE', message: 'chain tip could not be read' },
+        };
+      }
       const confirmations = tx.block ? Math.max(1, tip.block - tx.block + 1) : 0;
       const carriesCommitment = Array.isArray(tx.outputs)
         && tx.outputs.some((output) => stateMatches(output, record.port, record.commitment));

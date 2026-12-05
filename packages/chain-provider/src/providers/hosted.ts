@@ -11,6 +11,7 @@
  */
 
 import { mapMinimaTransaction } from './transaction.js';
+import { ChainUnavailableError } from '../errors.js';
 import type {
   ChainStateProvider,
   ChainTransaction,
@@ -206,13 +207,14 @@ export class HostedProvider implements ChainStateProvider {
    * specific coin was created by a specific transaction.
    */
   async getTransaction(txpowid: string): Promise<ChainTransaction | null> {
+    let raw: unknown;
     try {
       const clean = sanitizeRpcParam(txpowid, 'txpowid');
-      const raw = await this.rpc<unknown>(`txpow txpowid:${clean}`);
-      return mapMinimaTransaction(clean, raw);
-    } catch {
-      return null;
+      raw = await this.rpc<unknown>(`txpow txpowid:${clean}`);
+    } catch (error) {
+      throw new ChainUnavailableError('transaction lookup', { cause: error });
     }
+    return mapMinimaTransaction(txpowid, raw);
   }
 
   /**

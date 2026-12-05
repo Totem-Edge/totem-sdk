@@ -9,6 +9,7 @@
  */
 
 import { scriptToAddress } from '@totemsdk/core';
+import { ChainUnavailableError } from '../errors.js';
 import type { MinimaRpcClient } from '@totemsdk/minima-rpc';
 import { mapMinimaTransaction } from './transaction.js';
 import type {
@@ -74,14 +75,16 @@ export class MinimaRpcProvider implements ChainStateProvider, DepositVerifier {
     // `coins` only returns wallet-relevant coins, so it never sees coins locked
     // to an app/channel script. `coinexport` is the chain-level primitive and is
     // the only reliable way to resolve an arbitrary coinid (see verifyDeposit).
+    let exported: { coinproof?: { coin?: unknown } } | null | undefined;
     try {
-      const exported = await this.client.coinExport(coinId);
-      const coin = exported?.coinproof?.coin as unknown as Coin | undefined;
-      if (coin) {
-        return { ...coin, spent: (coin as { spent?: boolean }).spent === true };
-      }
-    } catch {
-      // fall through to the wallet query
+      exported = await this.client.coinExport(coinId);
+    } catch (error) {
+      // R3-DEP-3: a transport/parse failure is not "the coin is absent".
+      throw new ChainUnavailableError('coin export', { cause: error });
+    }
+    const coin = exported?.coinproof?.coin as unknown as Coin | undefined;
+    if (coin) {
+      return { ...coin, spent: (coin as { spent?: boolean }).spent === true };
     }
     try {
       const coins = await this.getCoins({ coinId });
@@ -100,12 +103,15 @@ export class MinimaRpcProvider implements ChainStateProvider, DepositVerifier {
    * caller fails closed rather than trusting an unattributed coin.
    */
   async getTransaction(txpowid: string): Promise<ChainTransaction | null> {
+    let raw: unknown;
     try {
-      const raw = await this.client.runCommand('txpow', { txpowid });
-      return mapMinimaTransaction(txpowid, raw);
-    } catch {
-      return null;
+      raw = await this.client.runCommand('txpow', { txpowid });
+    } catch (error) {
+      // Only a successful response with no body means "not found". A failure
+      // to ask must reach the caller as unreadable (R3-DEP-3).
+      throw new ChainUnavailableError('transaction lookup', { cause: error });
     }
+    return mapMinimaTransaction(txpowid, raw);
   }
 
   /**

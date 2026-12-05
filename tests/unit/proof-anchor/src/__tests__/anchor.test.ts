@@ -411,6 +411,24 @@ describe('native node anchor adapter', () => {
     expect(verified.commitmentMatches).toBe(true);
   });
 
+  it('R3-DEP-3 keeps a record pending when the chain read throws', async () => {
+    const throwing = createNativeNodeAnchorProvider({
+      provider: {
+        getTransaction: async () => { throw new Error('HTTP 500'); },
+        getTip: async () => ({ block: 110 }),
+        getCoins: async () => [],
+        submitTransaction: async () => ({ success: true, txpowid: base.txId }),
+      } as never,
+      ownerAddresses: ['MxOwner'],
+      ownerPublicKey: '0x' + '11'.repeat(32),
+      signer: { sign: async () => ({ wotsData: { proofs: [] } as never }) },
+    });
+
+    const check = await throwing.check({ ...base, status: 'confirmed' });
+    expect(check.status).toBe('pending');
+    expect(check.error?.code).toBe('CHAIN_UNAVAILABLE');
+  });
+
   it('does not read a single missing lookup as a reorg (R3-ANC-5)', async () => {
     const gone = { ...chain, getTransaction: async () => null };
     const reorgProvider = createNativeNodeAnchorProvider({
