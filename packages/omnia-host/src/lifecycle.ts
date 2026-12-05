@@ -261,6 +261,45 @@ function peerCacheId(peer: unknown): string {
 }
 
 /**
+ * R3-HOST-9: identify the artifact a factory/VC proposal asks us to sign.
+ *
+ * The replay cache used to be keyed by the envelope nonce, which the peer
+ * chooses: the same proposal at nonce+1 was a cache miss and signed again,
+ * burning another WOTS leaf. The artifact is the stable identity.
+ */
+export function replayArtifactId(payload: Record<string, any> | undefined): string | undefined {
+  if (!payload) return undefined;
+  const candidate = payload['settlementTxHex']
+    ?? payload['txHex']
+    ?? payload['txDigest']
+    ?? payload['digest']
+    ?? payload['commitment'];
+  if (typeof candidate === 'string' && candidate.length > 0) {
+    return candidate.replace(/^0x/i, '').toLowerCase();
+  }
+  const vcId = payload['vcId'];
+  if (typeof vcId === 'string' && vcId.length > 0) {
+    return `${String(payload['kind'] ?? 'vc')}:${vcId}:${String(payload['baseSequence'] ?? '')}`;
+  }
+  return undefined;
+}
+
+export function replayKey(
+  cache: ReplyCache,
+  peer: string,
+  type: string,
+  channelId: string,
+  nonce: number,
+  payload: Record<string, any> | undefined,
+  kind?: string,
+): string {
+  const artifact = replayArtifactId(payload);
+  // A known artifact is the key; only an unidentifiable proposal falls back to
+  // the peer-chosen nonce.
+  return cache.key(peer, type, channelId, artifact ? 0 : nonce, artifact ?? kind);
+}
+
+/**
  * Phase-1 lifecycle shell. Subsystems will be attached in later phases while
  * preserving idempotent startup and shutdown for the CLI and embedding users.
  */
@@ -853,7 +892,7 @@ export function createOmniaHost(
         if (process.env.OMNIA_DEBUG) {
           console.error('[factory] recv', msg.type, 'hasFactory', !!payload.factory, 'bundles', !!localBundle);
         }
-        const key = factoryReplies.key(peerCacheId(peer), msg.type, msg.channelId, msg.nonce);
+        const key = replayKey(factoryReplies, peerCacheId(peer), msg.type, msg.channelId, msg.nonce, payload);
         const reply = await factoryReplies.run(key, async () => {
           try {
             if (msg.type === 'FACTORY_FUNDING_REQUEST' && typeof payload.digest === 'string') {
@@ -1292,7 +1331,7 @@ export function createOmniaHost(
           return;
         }
         if (msg?.type !== 'VC_PROPOSAL') return;
-        const key = vcReplies.key(peerCacheId(peer), msg.type, msg.channelId, msg.nonce, payload.kind);
+        const key = replayKey(vcReplies, peerCacheId(peer), msg.type, msg.channelId, msg.nonce, payload, payload.kind);
         const reply = await vcReplies.run(key, async () => {
           try {
             const factory = factories.get(payload.factoryId);
@@ -1411,6 +1450,9 @@ export function createOmniaHost(
       unsubscribe = createOmniaIntegration(swarm, channelStore, {
         signer: dependencies.signer,
         leaseProvider: dependencies.leaseProvider,
+        // R3-HOST-7: the port was built for the RPC surface but never reached
+        // the peer handlers, so inbound signing bypassed custody/policy.
+        signerPort: dependencies.signerPort,
         chainProvider: dependencies.chainProvider ?? chainAdapter,
         // EVIDENCE-9 / R2-CH-2: the receiver judges an inbound timeout against
         // the tip at message time. A captured number is stale within minutes;
