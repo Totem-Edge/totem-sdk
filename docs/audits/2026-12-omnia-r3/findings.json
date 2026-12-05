@@ -223,7 +223,7 @@
       "severity": "high",
       "package": "omnia-splice",
       "title": "The reservation-TTL burn abandons a splice but leaves the channel quiesced with no local way out",
-      "status": "open",
+      "status": "fixed",
       "probe": "probes/spl-1-ttl-burn-strands-channel.cjs",
       "mechanism": "A peer sends a proposal that does not reduce the local balance (auto-accepted), receives SPLICE_ACCEPT and stays silent. When the acceptor TTL fires, burnPending deletes pendingAcceptances/acceptedExpectations and burns the reservation but never restores the channel, unlike the two pre-record failure paths. The channel stays status 'quiesced', which refuses state updates, HTLCs, cooperative settlement, unilateral close and even re-quiesce, so the victim's own key cannot move it; only the peer can unfreeze it. The burn is not a revocation either: a replayed proposal re-sends the recorded acceptance, but the expectation was deleted, so the acceptor later refuses its own FINALIZED and never adopts the on-chain successor.",
       "evidence": [
@@ -235,7 +235,8 @@
         "packages/omnia/src/settlement.ts:501",
         "packages/omnia-splice/src/quiesce.ts:66"
       ],
-      "fix": "Make burnPending a state transition that re-opens the channel on its signed quiesce state, keeps the acceptance the peer may still publish, and persists the attempt expiry."
+      "fix": "Make burnPending a state transition that re-opens the channel on its signed quiesce state, keeps the acceptance the peer may still publish, and persists the attempt expiry.",
+      "commit": "5670f31b"
     },
     {
       "id": "R3-AUTH-2",
@@ -570,7 +571,7 @@
       "severity": "high",
       "package": "omnia-host",
       "title": "completeVtxoExit takes the required confirmation depth from the request, so a zero-confirmation exit becomes final",
-      "status": "open",
+      "status": "fixed",
       "probe": "probes/host-6-vtxo-exit-caller-depth.cjs",
       "invariant": "EVIDENCE-1",
       "mechanism": "completeVtxoExit sets requiredDepth from params.confirmations in the same RPC message as the evidence, compares the verifier's evidence.confirmations to it, then writes evidence:{confirmed:true} and calls markExited, whose exitState is terminal. A caller passing confirmations:0 accepts a depth-0 verdict (mempool or just-observed) and the VTXO is recorded settled. A deployment that supplies the verifier still cannot rely on its depth policy because the request can lower it.",
@@ -581,7 +582,8 @@
         "packages/omnia-host/src/api/methods.ts:3081",
         "packages/vtxo/src/exit.ts:224"
       ],
-      "fix": "Take required depth from host policy, require >= 1, and refuse to record exitState until the verifier reports that depth."
+      "fix": "Take required depth from host policy, require >= 1, and refuse to record exitState until the verifier reports that depth.",
+      "commit": "b66db11b"
     },
     {
       "id": "R3-HOST-7",

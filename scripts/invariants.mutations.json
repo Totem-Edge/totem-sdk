@@ -118,6 +118,14 @@
       "config": "tests/jest/proof-anchor.cjs",
       "pattern": "does not turn a concurrently submitted anchor into ambiguous"
     },
+    "CONC-13": {
+      "file": "packages/omnia-splice/src/coordination.ts",
+      "find": "    const restore = attemptRestores.get(spliceId);\n    attemptRestores.delete(spliceId);\n    restore?.();",
+      "replace": "    const restore = attemptRestores.get(spliceId);\n    attemptRestores.delete(spliceId);\n    void restore;",
+      "test": "tests/unit/omnia-splice/src/__tests__/coordination.test.ts",
+      "config": "tests/jest/omnia-splice.cjs",
+      "pattern": "restores the quiesced channel when the attempt is abandoned"
+    },
     "CONC-2": {
       "file": "packages/omnia/src/integration.ts",
       "find": "  const cachedReply = stateReplyCache(config).get(requestKey);",
@@ -244,6 +252,14 @@
       "test": "tests/unit/proof-anchor/src/__tests__/r3-anchoring.test.ts",
       "config": "tests/jest/proof-anchor.cjs",
       "pattern": "does not confirm a transaction that does not carry the commitment"
+    },
+    "EVIDENCE-15": {
+      "file": "packages/omnia-host/src/api/methods.ts",
+      "find": "    const requiredDepth = Math.max(1, context.settlementMinConfirmations ?? 1);",
+      "replace": "    const requiredDepth = typeof params.confirmations === 'number' ? params.confirmations : 1;",
+      "test": "tests/unit/omnia-host/src/__tests__/vtxo-backing.test.ts",
+      "config": "tests/jest/omnia-host.cjs",
+      "pattern": "does not take the required depth from the request"
     },
     "EVIDENCE-2": {
       "file": "packages/omnia/src/channel.ts",

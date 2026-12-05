@@ -7,15 +7,15 @@ Source of truth: [`findings.json`](findings.json).
 
 | Severity | Count | | Status | Count |
 |---|---:|---|---|---:|
-| critical | 2 | | fixed | 15 |
-| high | 22 | | open | 20 |
+| critical | 2 | | fixed | 17 |
+| high | 22 | | open | 18 |
 | medium | 10 | | | |
 | low | 1 | | | |
 | **total** | **35** | | | |
 
 Wave 3 batches: `48fdf87e` (12), `df70d466` (HOST-1, HOST-2), `8274d618`
-(HOST-4). Both criticals (ANC-10, HOST-1) are fixed. Each fix has a regression
-test observed red before restore.
+(HOST-4), `5670f31b` (AUTH-1), `b66db11b` (HOST-6). Both criticals are fixed.
+Each fix has a regression test observed red before restore.
 
 ## T1 — Anchoring
 
@@ -41,7 +41,7 @@ Splice acceptance and relay forwarding.
 
 | Id | Sev | Status | Package | Finding | Probe |
 |---|---|---|---|---|---|
-| `R3-AUTH-1` | high | open | `omnia-splice` | The reservation-TTL burn abandons a splice but leaves the channel quiesced with no local way out | `probes/spl-1-ttl-burn-strands-channel.cjs` |
+| `R3-AUTH-1` | high | fixed `5670f31b` | `omnia-splice` | The reservation-TTL burn abandons a splice but leaves the channel quiesced with no local way out | `probes/spl-1-ttl-burn-strands-channel.cjs` |
 | `R3-AUTH-2` | high | open | `omnia-splice` | CONC-9 in-flight guard is memory-only: a restart re-admits a second splice that spends the same coin at the same sequence | `probes/spl-2-restart-second-splice.cjs` |
 | `R3-AUTH-3` | high | open | `omnia-relay` | A forward instruction is honoured from an unsigned STATE_UPDATE whose only identity is the relay's unauthenticated env.from header | `probes/spl-3-unsigned-forward-instruction.cjs` |
 | `R3-AUTH-4` | high | fixed `48fdf87e` | `omnia-relay` | The ACK-timeout rollback writes back a stale snapshot, regressing the sequence below a signed one and sealing the channel | `probes/spl-4-payrollback-regression.cjs` |
@@ -59,7 +59,7 @@ Which verifier is supplied, which peer is bound, which lock a peer can choose.
 | `R3-HOST-3` | high | open | `omnia-host` | Allocation recovery accepts a body it never bound to evidenceRef, and one payout can release every later allocation | `probes/host-3-allocation-evidence-unbound.cjs` |
 | `R3-HOST-4` | high | fixed `8274d618` | `omnia-host` | The default chain adapter drops verifyDeposit, so the host's deposit gate never reads a coin proof | `probes/host-4-default-adapter-drops-verifydeposit.cjs` |
 | `R3-HOST-5` | medium | open | `omnia-host` | The canonical VTXO claim preimage names no payee, so one signed claim authorises any destination | `probes/host-5-claim-preimage-no-payee.cjs` |
-| `R3-HOST-6` | high | open | `omnia-host` | completeVtxoExit takes the required confirmation depth from the request, so a zero-confirmation exit becomes final | `probes/host-6-vtxo-exit-caller-depth.cjs` |
+| `R3-HOST-6` | high | fixed `b66db11b` | `omnia-host` | completeVtxoExit takes the required confirmation depth from the request, so a zero-confirmation exit becomes final | `probes/host-6-vtxo-exit-caller-depth.cjs` |
 | `R3-HOST-7` | high | open | `omnia-host` | The host builds a SignerPort for the RPC surface but never gives it to the peer handlers, so peer-driven signatures bypass custody/policy | `probes/life-7-signer-port-not-wired.cjs` |
 | `R3-HOST-8` | medium | open | `omnia-host` | SETTLEMENT_PROPOSAL is co-signed without binding the sending peer to a party of the channel it names | `probes/life-8-settlement-no-peer-binding.cjs` |
 | `R3-HOST-9` | high | open | `omnia-host` | Factory/VC proposal idempotency is keyed by the peer-chosen nonce, so re-delivery signs again and burns another WOTS leaf | `probes/life-9-nonce-keyed-factory-replay.cjs` |
@@ -83,4 +83,4 @@ What a provider may lie about, and which call sites trust it.
   still open.
 - `R3-HOST-7` is AUTH-8 unwired (the port reaches the RPC surface, not the
   integration).
-- Remaining: HOST-3/5/6/7/8/9/10/11, AUTH-1/2/3, DEP-1..7, ANC-11.
+- Remaining: HOST-3/5/7/8/9/10/11, AUTH-2/3, DEP-1..7, ANC-11.
