@@ -8,7 +8,7 @@
  * re-validate a deposit without reaching the node.
  */
 
-import { bytesToHex, decodeMx, hexToBytes, sha3_256, toHex, verifyMMRProof } from '@totemsdk/core';
+import { amountToAtoms, bytesToHex, decodeMx, hexToBytes, sha3_256, toHex, verifyMMRProof } from '@totemsdk/core';
 import { confirmationDepth } from './chain-confirmation.js';
 import type {
   ChainStateProvider,
@@ -70,7 +70,22 @@ export function evaluateDeposit(coin: Coin, spent: boolean, params: VerifyDeposi
   const unspent = spent !== true && coin.spent !== true;
   const ownedByOwner = addressesEqual(coin.address, params.ownerAddress) || addressesEqual(coin.miniaddress ?? coin.address, params.ownerAddress);
   const tokenMatches = params.tokenId ? coin.tokenid === params.tokenId : coin.tokenid === '0x00' || coin.tokenid === '0x01';
-  const amountSufficient = params.claimedAmount === undefined || compareAmounts(coin.amount, params.claimedAmount) >= 0;
+  // R3-DEP-6: the amount gate uses the same strict parser as the rest of the
+  // SDK. A prefix-tolerant comparison accepted '1e6' as 1 and a negative claim
+  // as 0, which made every coin sufficient.
+  const amountAtoms = (value: string): bigint | null => {
+    try {
+      return amountToAtoms(value);
+    } catch {
+      return null;
+    }
+  };
+  let amountSufficient = true;
+  if (params.claimedAmount !== undefined) {
+    const have = amountAtoms(coin.amount);
+    const want = amountAtoms(params.claimedAmount);
+    amountSufficient = have !== null && want !== null && have >= want;
+  }
   // OMN-054/OMN-124: depth comes from the shared definition. When a tip is
   // supplied it is authoritative — a positive `mmrentry` alone cannot confirm a
   // coin. Without a tip, fall back to the node's chain-presence flag.

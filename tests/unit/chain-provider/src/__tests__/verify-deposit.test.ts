@@ -1,6 +1,7 @@
 import { MMRTree } from '@totemsdk/core';
 import {
   depositAddressFor,
+  evaluateDeposit,
   verifyDeposit,
   verifyDepositMmrProof,
   withDepositVerifier,
@@ -22,6 +23,36 @@ const baseCoin = {
 function providerWith(coin: unknown): Pick<ChainStateProvider, 'getCoin'> {
   return { getCoin: jest.fn().mockResolvedValue(coin) };
 }
+
+describe('R3-DEP-6 the amount gate uses the strict parser', () => {
+  it('rejects a non-canonical coin amount instead of reading its prefix', () => {
+    const result = evaluateDeposit(
+      { ...baseCoin, amount: '1e6' } as never,
+      false,
+      { ownerAddress: baseCoin.address, claimedAmount: '1' },
+    );
+    expect(result.amountSufficient).toBe(false);
+    expect(result.valid).toBe(false);
+  });
+
+  it('rejects a negative claimed amount instead of treating it as zero', () => {
+    const result = evaluateDeposit(
+      { ...baseCoin, amount: '1' } as never,
+      false,
+      { ownerAddress: baseCoin.address, claimedAmount: '-1' },
+    );
+    expect(result.amountSufficient).toBe(false);
+  });
+
+  it('still accepts a canonical amount at or above the claim', () => {
+    const result = evaluateDeposit(
+      { ...baseCoin, amount: '2.5' } as never,
+      false,
+      { ownerAddress: baseCoin.address, claimedAmount: '2.5' },
+    );
+    expect(result.amountSufficient).toBe(true);
+  });
+});
 
 describe('confirmationDepth (OMN-124 shared definition)', () => {
   it('is zero in the creation block and n at created + n', () => {

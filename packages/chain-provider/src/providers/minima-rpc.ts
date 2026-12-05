@@ -8,6 +8,7 @@
  * `amountToAtoms()` from `@totemsdk/core`.
  */
 
+import { scriptToAddress } from '@totemsdk/core';
 import type { MinimaRpcClient } from '@totemsdk/minima-rpc';
 import { mapMinimaTransaction } from './transaction.js';
 import type {
@@ -47,6 +48,19 @@ export class MinimaRpcProvider implements ChainStateProvider, DepositVerifier {
   async getAddressInfo(address: string): Promise<AddressInfo | null> {
     const res = await this.client.addressInfo(address);
     if (!res?.publickey || !res?.script) return null;
+    // R3-DEP-2: the provider answers for the address it was asked about, not
+    // whatever it chooses to return. Re-derive the address from the script and
+    // require the key to be the one that script names; otherwise a provider
+    // could let any key speak for any address.
+    let derived: string;
+    try {
+      derived = scriptToAddress(res.script);
+    } catch {
+      return null;
+    }
+    if (derived !== address) return null;
+    const key = res.publickey.replace(/^0x/i, '').toLowerCase();
+    if (!res.script.toLowerCase().includes(key)) return null;
     return { address, publickey: res.publickey, script: res.script };
   }
 
