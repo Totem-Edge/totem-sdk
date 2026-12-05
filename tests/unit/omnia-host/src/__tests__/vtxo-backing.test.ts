@@ -170,6 +170,36 @@ describe('OMN-042 VTXO exit evidence', () => {
     })).rejects.toThrow(/not the VTXO owner/);
   });
 
+  it('R3-HOST-6 does not take the required depth from the request', async () => {
+    const { methods, vtxo } = await exitingVtxo(async (request) => ({
+      valid: true,
+      owner: request.vtxo.owner,
+      amount: request.vtxo.amount,
+      tokenId: request.vtxo.tokenId,
+      confirmations: 0,
+    }));
+    await expect(methods.get('omnia/completeVtxoExit')!({
+      vtxoId: vtxo.vtxoId,
+      txpowId: '0x' + 'ef'.repeat(32),
+      confirmations: 0,
+    })).rejects.toThrow(/need 1/);
+  });
+
+  it('R3-HOST-6 uses the host policy when it is stricter', async () => {
+    const { context, vtxo } = await exitingVtxo(async (request) => ({
+      valid: true,
+      owner: request.vtxo.owner,
+      amount: request.vtxo.amount,
+      tokenId: request.vtxo.tokenId,
+      confirmations: 2,
+    }));
+    const strict = createHostMethods({ ...context, settlementMinConfirmations: 3 } as unknown as HostApiContext);
+    await expect(strict.get('omnia/completeVtxoExit')!({
+      vtxoId: vtxo.vtxoId,
+      txpowId: '0x' + 'ef'.repeat(32),
+    })).rejects.toThrow(/need 3/);
+  });
+
   it('finalizes only a verified, sufficiently confirmed exit', async () => {
     const { methods, vtxo } = await exitingVtxo(async (request) => ({
       valid: true, owner: request.vtxo.owner, amount: request.vtxo.amount, tokenId: request.vtxo.tokenId, confirmations: 2,

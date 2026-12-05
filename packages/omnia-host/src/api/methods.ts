@@ -3094,7 +3094,9 @@ function registerPreparedPayMethods(
     if (!verifier) {
       throw new Error('completeVtxoExit requires a configured exit verifier');
     }
-    const requiredDepth = typeof params.confirmations === 'number' ? params.confirmations : 1;
+    // R3-HOST-6: the required depth is host policy, never the request. A caller
+    // that says 0 must not be able to make a mempool exit terminal.
+    const requiredDepth = Math.max(1, context.settlementMinConfirmations ?? 1);
     const evidence = await verifier({ vtxo, txpowId });
     if (!evidence.valid) {
       throw new Error(`VTXO exit ${txpowId} is not verified: ${evidence.reason ?? 'unverified'}`);
