@@ -10,6 +10,7 @@
  */
 
 import type { StateValue } from '@totemsdk/core/scripts';
+import { confirmationDepth } from '@totemsdk/chain-provider';
 import type { ChainStateProvider, ChainTransaction } from '@totemsdk/chain-provider';
 import {
   buildFundedPayment,
@@ -141,7 +142,8 @@ export function createNativeNodeAnchorProvider(config: NativeNodeAnchorConfig): 
           error: { code: 'CHAIN_UNAVAILABLE', message: 'chain tip could not be read' },
         };
       }
-      const confirmations = tx.block ? Math.max(1, tip.block - tx.block + 1) : 0;
+      // R3-DEP-5: shared depth definition; a future/zero block is not a confirmation.
+      const confirmations = confirmationDepth(tx.block, tip.block) ?? 0;
       const carriesCommitment = Array.isArray(tx.outputs)
         && tx.outputs.some((output) => stateMatches(output, record.port, record.commitment));
       if (confirmations >= finality.minConfirmations && carriesCommitment) {

@@ -3334,7 +3334,10 @@ function registerPreparedPayMethods(
         // OMN-054: require a real confirmation depth, not just a positive MMR entry.
         const created = Number(coin.created ?? 0);
         const tip = typeof chain.getTip === 'function' ? (await chain.getTip()).block : undefined;
-        if (tip === undefined || created <= 0 || tip - created + 1 < 1) {
+        // R3-DEP-5: a coin in the tip block is not a confirmation, and a
+        // future/missing height is not either.
+        const depth = tip === undefined ? null : confirmationDepth(created, tip);
+        if (depth === null || depth < 1) {
           return { valid: false, reason: 'coin confirmation depth cannot be established' };
         }
         if (request.tokenId && coin.tokenid !== request.tokenId) return { valid: false, reason: 'token mismatch' };

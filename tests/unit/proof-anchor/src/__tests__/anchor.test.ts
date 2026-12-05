@@ -360,7 +360,8 @@ describe('Integritas anchor adapter', () => {
 describe('native node anchor adapter', () => {
   const chain = {
     getCoins: async () => [],
-    getTip: async () => ({ block: 12, hash: 'tip' }),
+    // depth 3 under the shared definition (tip - block), not tip - block + 1
+    getTip: async () => ({ block: 13, hash: 'tip' }),
     getTransaction: async (txId: string) => ({
       txpowid: txId,
       block: 10,

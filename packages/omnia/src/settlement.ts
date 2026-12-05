@@ -1,4 +1,4 @@
-import { coinAmountAtoms, concatBytes } from '@totemsdk/core';
+import { coinAmountAtoms, concatBytes, confirmationDepth } from '@totemsdk/core';
 import { mineTxPoW, resolveTxPowTarget, serializeTxBody } from '@totemsdk/txpow';
 import type { ChainStateProvider } from '@totemsdk/chain-provider';
 import type { WotsLeaseProvider, SigningIndices } from '@totemsdk/wots-lease';
@@ -881,10 +881,12 @@ export async function confirmUnilateralSettlement(
       throw new Error('Cannot confirm settlement: the node reports no block for the transaction');
     }
     const tip = await chainProvider.getTip();
-    const confirmations = tip.block - transaction.block;
-    if (confirmations < minConfirmations) {
+    // R3-DEP-5: one depth definition. `block: 0` (mempool) and a height above
+    // the tip are not confirmations, and `tip - block` alone accepted both.
+    const confirmations = confirmationDepth(transaction.block, tip.block);
+    if (confirmations === null || confirmations < minConfirmations) {
       throw new Error(
-        `Settlement ${closeState.settlementTxpowId} has ${confirmations} confirmation(s); ${minConfirmations} required`,
+        `Settlement ${closeState.settlementTxpowId} has ${confirmations ?? 0} confirmation(s); ${minConfirmations} required`,
       );
     }
   }
@@ -1045,7 +1047,8 @@ export async function advanceUnilateralClose(
   if (minConfirmations > 0) {
     if (settlement.block === undefined) return { channel, step: 'none' };
     const tip = await chainProvider.getTip();
-    if (tip.block - settlement.block < minConfirmations) return { channel, step: 'none' };
+    const depth = confirmationDepth(settlement.block, tip.block);
+    if (depth === null || depth < minConfirmations) return { channel, step: 'none' };
   }
   const confirmed = await confirmUnilateralSettlement(channel, chainProvider, minConfirmations);
   return { channel: confirmed, step: 'confirm' };

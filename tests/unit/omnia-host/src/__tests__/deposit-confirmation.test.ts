@@ -79,7 +79,8 @@ describe('OMN-054 deposit confirmation', () => {
 
   it('accepts a confirmed coin with a real depth', async () => {
     const deposit = await seeded({
-      getCoin: async () => coin({ created: '10' }),
+      // A coin in the tip block is depth 0, not a confirmation.
+      getCoin: async () => coin({ created: '9' }),
       getTip: async () => ({ block: 10, hash: '0x01' }),
     });
     await expect(deposit('0x' + '11'.repeat(32))).resolves.toMatchObject({ success: true });

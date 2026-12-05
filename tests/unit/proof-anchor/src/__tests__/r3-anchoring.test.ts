@@ -359,6 +359,29 @@ describe('R3-ANC-5 native check requires state evidence', () => {
     expect(checked.status === 'confirmed').toBe(verification.valid);
   });
 
+  it('R3-DEP-5 does not confirm a transaction reported in a future block', async () => {
+    const chain = chainStub({ carriesCommitment: true });
+    const original = chain.provider.getTransaction;
+    chain.provider.getTransaction = async (txId: string) => ({
+      ...(await original(txId)),
+      block: 1_000,
+    });
+    const provider = nativeProvider(chain);
+    const commitment = 'a'.repeat(64);
+    const { shared, anchorId } = await seededNativeAnchor(provider, commitment);
+    // With minConfirmations 1, the old `Math.max(1, tip - block + 1)` reported
+    // one confirmation for a block above the tip; the shared rule reports none.
+    const service = new AnchorService({
+      provider,
+      journal: shared,
+      finality: { minConfirmations: 1, timeoutMs: 60_000, reorgWindowBlocks: 20 },
+    });
+
+    const checked = await service.check(anchorId);
+    expect(checked.status).toBe('submitted');
+    expect(checked.confirmedAt).toBeUndefined();
+  });
+
   it('does not read a single missing lookup as a reorg', async () => {
     const chain = chainStub({ missing: true });
     const provider = nativeProvider(chain);

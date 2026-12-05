@@ -2917,6 +2917,42 @@ describe('@totemsdk/omnia — unilateral close lifecycle', () => {
       .rejects.toThrow(/does not match the signed settlement/);
   });
 
+  it('R3-DEP-5 refuses a settlement at block 0 or above the tip', async () => {
+    const { channel: updatedChannel, signedState } = await makeCompleteSignedState(
+      makeTestChannel(),
+      { alice: 500n, bob: 500n },
+    );
+    const chainProvider = makeUnilateralProvider(updatedChannel.fundingAddress, signedState);
+    const started = await startUnilateralClose(
+      { ...updatedChannel, latestState: signedState },
+      chainProvider as any,
+      MOCK_BROADCAST_PROOFS,
+    );
+    chainProvider.getTip.mockResolvedValueOnce({ block: 101, hash: '0x65' });
+    const recorded = await recordUnilateralUpdateCoin(started.channel, UPDATE_COIN, chainProvider as any);
+    chainProvider.getTip.mockResolvedValueOnce({ block: started.contestDeadlineBlock, hash: '0xready' });
+    const broadcast = await finalizeUnilateralClose(recorded, chainProvider as any, MOCK_BROADCAST_PROOFS);
+
+    const signed = signedState.closePackage!.settlement.txHex;
+    const outputs = deserializeTxDraft(signed).outputs.map((output) => ({
+      address: output.address,
+      amount: atomsToAmount(output.amount),
+      tokenId: output.tokenId,
+    }));
+    chainProvider.getTip.mockResolvedValue({ block: started.contestDeadlineBlock + 2, hash: '0xconf' });
+
+    for (const block of [0, started.contestDeadlineBlock + 100]) {
+      chainProvider.getTransaction.mockResolvedValue({
+        txpowid: '0xsettle',
+        block,
+        inputs: [{ coinId: UPDATE_COIN }],
+        outputs,
+      });
+      await expect(confirmUnilateralSettlement(broadcast.channel, chainProvider as any, 1))
+        .rejects.toThrow(/confirmation/);
+    }
+  });
+
   it('rejects an update coin whose transaction does not spend the channel coin (OMN-100)', async () => {
     const { channel: updatedChannel, signedState } = await makeCompleteSignedState(
       makeTestChannel(),
