@@ -102,6 +102,15 @@ export function createTotemNodeAdapter(options: TotemNodeAdapterOptions): TotemN
     ...(provider.getTransaction
       ? { getTransaction: (txpowId: string) => provider.getTransaction!(txpowId) }
       : {}),
+    // R3-HOST-4: the deposit gate prefers a real `verifyDeposit` (a coin proof)
+    // over observing a coin object. Dropping it here silently downgraded every
+    // default host to the provider-asserted fallback.
+    ...(typeof (provider as unknown as { verifyDeposit?: unknown }).verifyDeposit === 'function'
+      ? {
+          verifyDeposit: (params: unknown) =>
+            (provider as unknown as { verifyDeposit: (p: unknown) => Promise<unknown> }).verifyDeposit(params),
+        }
+      : {}),
     getCoin: async (coinId) => {
       const coin = await provider.getCoin(coinId);
       if (!coin) return null;

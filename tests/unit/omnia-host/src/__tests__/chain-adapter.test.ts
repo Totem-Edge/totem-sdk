@@ -36,6 +36,22 @@ function provider(overrides: Partial<ChainStateProvider> = {}): ChainStateProvid
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+describe('R3-HOST-4 default adapter forwards the deposit verifier', () => {
+  it('delegates verifyDeposit to the wrapped provider', async () => {
+    const verifyDeposit = jest.fn(async () => ({ valid: true, exists: true }));
+    const adapter = createTotemNodeAdapter({
+      host: '127.0.0.1',
+      port: 1,
+      provider: provider({ verifyDeposit } as never),
+    } as never);
+
+    const forwarded = (adapter as unknown as { verifyDeposit?: (p: unknown) => Promise<unknown> }).verifyDeposit;
+    expect(typeof forwarded).toBe('function');
+    await expect(forwarded!({ coinId: 'c1' })).resolves.toMatchObject({ valid: true, exists: true });
+    expect(verifyDeposit).toHaveBeenCalledWith({ coinId: 'c1' });
+  });
+});
+
 describe('OMN-180 chain adapter polling', () => {
   it('survives a rejecting getTip and keeps polling', async () => {
     let calls = 0;
