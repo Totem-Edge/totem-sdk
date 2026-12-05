@@ -89,6 +89,13 @@ export interface AnchorRecord {
   confirmedAt?: number;
   lastCheckedAt?: number;
   error?: AnchorError;
+  /**
+   * Journal-assigned monotonic revision, incremented on every persisted
+   * record write. Read-modify-write callers pass it back through
+   * `saveRecord(record, { expectedRevision })` so an observation computed from
+   * a stale snapshot cannot overwrite a newer transition.
+   */
+  revision?: number;
 }
 
 export interface AnchorSubmission {
@@ -140,6 +147,15 @@ export interface AnchorProvider {
   checkIntent?(intent: AnchorIntent): Promise<AnchorCheck | null>;
 }
 
+export interface AnchorSaveOptions {
+  /**
+   * Abort (without writing) unless the stored record still carries this
+   * revision. Used by `check()`/`reconcile()`: their provider answer describes
+   * the record they read, and a newer transition must win.
+   */
+  expectedRevision?: number;
+}
+
 /**
  * Durable journal contract. The first adapter implements this over
  * @totemsdk/storage; a memory implementation exists for tests and previews.
@@ -147,7 +163,12 @@ export interface AnchorProvider {
 export interface AnchorJournal {
   saveIntent(intent: AnchorIntent): Promise<void>;
   getIntent(anchorId: string): Promise<AnchorIntent | null>;
-  saveRecord(record: AnchorRecord): Promise<void>;
+  /**
+   * Persist a whole record. Resolves `true` when the record was written and
+   * `false` when `expectedRevision` no longer matches (a newer write won).
+   * Storage failures reject.
+   */
+  saveRecord(record: AnchorRecord, options?: AnchorSaveOptions): Promise<boolean>;
   getRecord(anchorId: string): Promise<AnchorRecord | null>;
   getByProofId(proofId: string): Promise<AnchorRecord | null>;
   getByIdempotencyKey(idempotencyKey: string): Promise<AnchorRecord | null>;

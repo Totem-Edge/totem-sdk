@@ -111,13 +111,20 @@ export function createNativeNodeAnchorProvider(config: NativeNodeAnchorConfig): 
       }
       const tx = await config.provider.getTransaction(record.txId);
       if (!tx) {
-        return record.status === 'confirmed'
-          ? { status: 'reorged', txId: record.txId, confirmations: 0 }
-          : { status: 'pending', txId: record.txId };
+        // R3-ANC-5: one missing lookup is not a reorg. Only a positive
+        // observation (the block no longer contains the transaction) may move
+        // a confirmed anchor to `reorged`; an unreadable lookup is unknown.
+        return {
+          status: 'pending',
+          txId: record.txId,
+          error: { code: 'TX_NOT_VISIBLE', message: 'transaction is not visible to the provider' },
+        };
       }
       const tip = await config.provider.getTip();
       const confirmations = tx.block ? Math.max(1, tip.block - tx.block + 1) : 0;
-      if (confirmations >= finality.minConfirmations) {
+      const carriesCommitment = Array.isArray(tx.outputs)
+        && tx.outputs.some((output) => stateMatches(output, record.port, record.commitment));
+      if (confirmations >= finality.minConfirmations && carriesCommitment) {
         return {
           status: 'confirmed',
           txId: record.txId,

@@ -479,8 +479,9 @@ async function _handleChannelOpenCosign(
         : {}),
       requireProposerSignature: config.requireProposerSignature ?? true,
       remoteTransportPubkey: peer.pubkey,
-      allowShortContestDelay: config.allowShortContestDelay
-        ?? process.env.OMNIA_ALLOW_SHORT_CONTEST_DELAY === '1',
+      // R3-HOST-12: the opt-in is a config decision, never an ambient
+      // environment read. A host that wants it passes the field explicitly.
+      allowShortContestDelay: config.allowShortContestDelay === true,
       ...(config.allowLegacyV1Proposal !== undefined
         ? { allowLegacyV1Proposal: config.allowLegacyV1Proposal }
         : {}),
@@ -649,8 +650,9 @@ async function _handleChannelProposalLocked(
       // `requireProposerSignature: false` is the only way to opt out, and
       // `allowUnverifiedChannelProposal` deliberately does not weaken this.
       requireProposerSignature: config.requireProposerSignature ?? true,
-      allowShortContestDelay: config.allowShortContestDelay
-        ?? process.env.OMNIA_ALLOW_SHORT_CONTEST_DELAY === '1',
+      // R3-HOST-12: the opt-in is a config decision, never an ambient
+      // environment read. A host that wants it passes the field explicitly.
+      allowShortContestDelay: config.allowShortContestDelay === true,
       // R2-CH-10: OMN-165's legacy opt-in must be reachable from the inbound
       // integration, not only from a direct `acceptChannel` call.
       ...(config.allowLegacyV1Proposal !== undefined

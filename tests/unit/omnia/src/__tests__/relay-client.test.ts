@@ -295,5 +295,66 @@ describe('R2-SIGN-2 relay-client ACK-timeout rollback (CONC-10)', () => {
 
     await client.close();
   });
+
+  it('rolls back from the live entry, never behind a sequence signed while the ACK waited (R3-AUTH-4)', async () => {
+    const channelId = liveChannel().channelId;
+    const channels = new Map<string, OmniaChannel>([[channelId, liveChannel()]]);
+    const leaseProvider = leasePort();
+    const signer = localSigner();
+    const swarm = {
+      connectToPeer: async () => ({
+        pubkey: 'bob',
+        channelId,
+        // A concurrent co-signed update lands after this payment signed but
+        // before the ACK: the map is at sequence 3 while pay() still holds the
+        // sequence-1 snapshot it read before the await.
+        sendMessage: async () => {
+          channels.set(channelId, {
+            ...channels.get(channelId)!,
+            currentSequence: 3,
+            balances: { alice: 300n, bob: 700n },
+          });
+        },
+        onMessage: () => () => undefined,
+        disconnect: async () => undefined,
+        isConnected: () => true,
+      }),
+      close: async () => undefined,
+    } as never;
+
+    const client = createRelayOmniaClient({
+      swarm,
+      channels,
+      localParticipant: alice,
+      signer,
+      leaseProvider,
+      chainProvider: {} as never,
+      autoAccept: false,
+    });
+
+    jest.useFakeTimers();
+    const payment = client.pay({ channelId, amount: '100' }) as Promise<{ success: boolean; errorCode?: string }>;
+    await jest.advanceTimersByTimeAsync(30_000);
+    const outcome = await payment;
+
+    expect(outcome.success).toBe(false);
+    expect(outcome.errorCode).toBe('PEER_NOT_COSIGNED');
+
+    // The live update wins: the rollback must not move the channel back to the
+    // snapshot it read before the ACK wait.
+    const live = channels.get(channelId)!;
+    expect(live.currentSequence).toBe(3);
+    expect(live.balances).toEqual({ alice: 300n, bob: 700n });
+
+    const next = await updateState(
+      live,
+      { newBalances: { alice: 200n, bob: 800n } },
+      leaseProvider,
+      signer,
+    );
+    expect(next.signedState.sequence).toBe(4);
+
+    await client.close();
+  });
 });
 

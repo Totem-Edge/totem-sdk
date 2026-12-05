@@ -10,13 +10,40 @@
 
 import * as proofModule from '@totemsdk/proof';
 import type { SignedProof } from '@totemsdk/proof';
+import { addAnchor } from './graph.js';
 import type {
   AnchorVerificationInput,
   AnchorVerifier,
   ProofGraph,
   ProofGraphAnchorVerifyResult,
+  ProofGraphNode,
   ProofGraphVerifyResult,
 } from './types.js';
+
+const ANCHOR_STATUSES: ReadonlySet<string> = new Set([
+  'unconfirmed',
+  'pending',
+  'confirmed',
+  'failed',
+  'reorged',
+  'ambiguous',
+]);
+
+/**
+ * True when a non-anchor node carries an anchor claim (status + chain
+ * observation). Such a claim has no anchor identity and must not be ignored.
+ */
+function carriesAnchorClaim(node: ProofGraphNode): boolean {
+  const data = node.data;
+  if (!data) return false;
+  const status = data['status'];
+  if (typeof status !== 'string' || !ANCHOR_STATUSES.has(status)) return false;
+  return (
+    typeof data['txId'] === 'string' ||
+    typeof data['provider'] === 'string' ||
+    typeof data['confirmations'] === 'number'
+  );
+}
 
 /**
  * Verify every proof node stored in the graph.
@@ -67,13 +94,28 @@ export async function verifyProofGraphAnchors(
   options: { requireTxId?: boolean } = {},
 ): Promise<ProofGraphAnchorVerifyResult> {
   const invalidAnchors: string[] = [];
+  const skippedAnchors: string[] = [];
   let checked = 0;
   let skipped = 0;
   for (const node of graph.nodes) {
-    if (node.type !== 'anchor') continue;
-    const data = { hash: node.refId, ...(node.data ?? {}) } as AnchorVerificationInput;
+    if (node.type !== 'anchor') {
+      // An anchor claim must be carried by an 'anchor' node. Silently ignoring
+      // the same fields on another node type would let a peer smuggle an
+      // unverified confirmation past the verifier.
+      if (carriesAnchorClaim(node)) invalidAnchors.push(node.refId);
+      continue;
+    }
+    const dataHash = node.data?.['hash'];
+    if (dataHash !== undefined && dataHash !== node.refId) {
+      // A data.hash that disagrees with the node identity is a hostile
+      // substitution: never let it stand in for the hash the node reports.
+      invalidAnchors.push(node.refId);
+      continue;
+    }
+    const data = { ...(node.data ?? {}), hash: node.refId } as AnchorVerificationInput;
     if (options.requireTxId !== false && !data.txId) {
       skipped += 1;
+      skippedAnchors.push(node.refId);
       continue;
     }
     checked += 1;
@@ -84,7 +126,15 @@ export async function verifyProofGraphAnchors(
       invalidAnchors.push(node.refId);
     }
   }
-  return { checked, valid: invalidAnchors.length === 0, invalidAnchors, skipped };
+  return {
+    checked,
+    // A skipped anchor was never checked: it is a refusal to accept the
+    // claim, not an acceptance.
+    valid: invalidAnchors.length === 0 && (skipped === 0 || options.requireTxId === false),
+    invalidAnchors,
+    skipped,
+    skippedAnchors,
+  };
 }
 
 export async function verifyProofGraphWithAnchors(
@@ -94,9 +144,29 @@ export async function verifyProofGraphWithAnchors(
 ): Promise<ProofGraphVerifyResult> {
   const proofs = verifyProofGraph(graph);
   const anchors = await verifyProofGraphAnchors(graph, verifier, options);
+
+  // R3-ANC-7: the verdict is an observation, so it belongs on the anchor. The
+  // caller's graph is untouched; the updated graph is returned alongside the
+  // result. A rejected anchor becomes `failed`, an accepted one `confirmed`
+  // only if its own observation carries a txId and depth.
+  let updated = graph;
+  for (const node of graph.nodes) {
+    if (node.type !== 'anchor') continue;
+    if (anchors.invalidAnchors.includes(node.refId)) {
+      updated = addAnchor(updated, {
+        hash: node.refId,
+        status: 'failed',
+        error: { code: 'ANCHOR_UNVERIFIED', message: 'verifier rejected the anchor' },
+      });
+    } else if (!anchors.skippedAnchors.includes(node.refId)) {
+      updated = addAnchor(updated, { hash: node.refId, status: 'confirmed' });
+    }
+  }
+
   return {
     ...proofs,
     valid: proofs.valid && anchors.valid,
     anchors,
+    graph: updated,
   };
 }

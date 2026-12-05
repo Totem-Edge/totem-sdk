@@ -21,12 +21,18 @@ import type {
 } from './types.js';
 import { computeNodeId, computeEdgeId, computeProofGraphId } from './canonical.js';
 import { normalizeEvidenceHash } from './evidence.js';
+import { carriesAnchorState, deriveAnchorStatus } from './anchor.js';
 
 function makeNode(
   type: ProofGraphNodeType,
   refId: string,
   data?: Record<string, unknown>,
 ): ProofGraphNode {
+  if (type === 'anchor' && data?.['hash'] !== undefined && data['hash'] !== refId) {
+    throw new Error(
+      `proofgraph: anchor data.hash "${String(data['hash'])}" does not match refId "${refId}"`,
+    );
+  }
   return {
     id: computeNodeId(type, refId),
     type,
@@ -56,8 +62,18 @@ function makeEdge(
 function mergeNodes(existing: ProofGraphNode[], incoming: ProofGraphNode[]): ProofGraphNode[] {
   const byId = new Map<string, ProofGraphNode>(existing.map((n) => [n.id, n]));
   for (const node of incoming) {
-    if (!byId.has(node.id)) {
+    const current = byId.get(node.id);
+    if (!current) {
       byId.set(node.id, node);
+    } else if (node.type === 'anchor') {
+      // R3-ANC-8: an anchor observation is the latest state of one chain
+      // claim. Keep the first node for other types, but let a later anchor
+      // observation replace the earlier one (including a reorg correction).
+      byId.set(node.id, {
+        ...current,
+        ...node,
+        data: { ...(current.data ?? {}), ...(node.data ?? {}) },
+      });
     }
   }
   return Array.from(byId.values());
@@ -349,12 +365,28 @@ export function addAnchor(
   graph: ProofGraph,
   anchor: AnchorInput,
 ): ProofGraph {
-  const { hash, proofId, status, subjectKind, subjectId, ...rest } = anchor;
+  const { hash, proofId, subjectKind, subjectId, ...rest } = anchor;
+  const existing = graph.nodes.find((node) => node.type === 'anchor' && node.refId === hash);
+  // `hash` is the node identity, never part of its data. Drop a stale one so a
+  // poisoned observation cannot fail the identity check when it is replaced.
+  const { hash: _ignoredHash, ...base } = existing?.data ?? {};
+  void _ignoredHash;
+  // R3-ANC-7: status is derived from the observation, not typed in. A bare
+  // re-add (hash only) keeps the previous observation instead of wiping it.
+  const observation = carriesAnchorState(anchor) || anchor.txId !== undefined
+    ? { ...base, ...rest }
+    : { ...base };
+  const status = deriveAnchorStatus({
+    status: observation.status as never,
+    txId: observation.txId as string | undefined,
+    confirmations: observation.confirmations as number | undefined,
+  });
   const nodeData: Record<string, unknown> = {
-    status: status ?? 'unconfirmed',
+    ...base,
     ...(subjectKind ? { subjectKind } : {}),
     ...(subjectId ? { subjectId } : {}),
     ...rest,
+    status,
   };
   const anchorNode = makeNode('anchor', hash, Object.keys(nodeData).length > 0 ? nodeData : undefined);
   const newNodes: ProofGraphNode[] = [anchorNode];

@@ -129,23 +129,38 @@ export function createDurableAnchorJournal(
     async getIntent(anchorId) {
       return adapter.get<AnchorIntent>(intentKey(anchorId));
     },
-    async saveRecord(record) {
+    async saveRecord(record, options) {
       const previous = await readRecord(record.anchorId);
+      let stale = false;
       const result = await cas<AnchorRecord>(recordKey(record.anchorId), (current) => {
-        if (current) {
-          const existing = validateRecord(current, recordKey(record.anchorId));
-          if (existing.status === 'confirmed' && record.status !== 'confirmed' && record.status !== 'reorged') {
-            return { abort: 'confirmed anchor cannot be downgraded' };
+        const existing = current ? validateRecord(current, recordKey(record.anchorId)) : null;
+        // Revision guard: a write derived from a snapshot that has since been
+        // advanced must not land. This is what keeps a stale check() from
+        // resurrecting `reorged` (or overwriting a `submitted` txId).
+        if (options?.expectedRevision !== undefined) {
+          if (!existing) {
+            stale = true;
+            return { abort: 'missing' };
+          }
+          if ((existing.revision ?? 0) !== options.expectedRevision) {
+            stale = true;
+            return { abort: 'stale revision' };
           }
         }
-        return { next: record };
+        if (existing && existing.status === 'confirmed' && record.status !== 'confirmed' && record.status !== 'reorged') {
+          return { abort: 'confirmed anchor cannot be downgraded' };
+        }
+        return { next: { ...record, revision: (existing?.revision ?? 0) + 1 } };
       });
       if (!result.applied) {
+        if (stale) return false;
         throw new StorageError(`anchor ${record.anchorId}: ${result.value ? 'write aborted' : 'write failed'}`, 'write-failed', {
           key: recordKey(record.anchorId),
         });
       }
-      await writeIndexes(record, previous);
+      const persisted = result.value ?? record;
+      await writeIndexes(persisted, previous);
+      return true;
     },
     async getRecord(anchorId) {
       return readRecord(anchorId);
@@ -185,22 +200,25 @@ export function createDurableAnchorJournal(
       if (previous.status === 'submitted' && previous.txId) return null;
       if (previous.status === 'submitting' || previous.status === 'ambiguous') return null;
       if ((previous.submissionLeaseUntil ?? 0) > now) return null;
-      const next: AnchorRecord = {
-        ...previous,
-        status: 'submitting',
-        submissionWorker: workerId,
-        submissionLeaseUntil: now + leaseMs,
-        attempts: previous.attempts + 1,
-        error: undefined,
-      };
       const result = await cas<AnchorRecord>(recordKey(anchorId), (current) => {
         if (!current) return { abort: 'missing' };
         const existing = validateRecord(current, recordKey(anchorId));
         if (existing.status === 'submitting' || existing.status === 'ambiguous') return { abort: 'in-flight' };
         if ((existing.submissionLeaseUntil ?? 0) > now) return { abort: 'leased' };
-        return { next };
+        return {
+          next: {
+            ...existing,
+            status: 'submitting',
+            submissionWorker: workerId,
+            submissionLeaseUntil: now + leaseMs,
+            attempts: existing.attempts + 1,
+            error: undefined,
+            revision: (existing.revision ?? 0) + 1,
+          },
+        };
       });
       if (!result.applied) return null;
+      const next = result.value ?? previous;
       await writeIndexes(next, previous);
       return next;
     },
@@ -219,15 +237,33 @@ export function createDurableAnchorJournal(
         let record = validateRecord(raw, key);
         records += 1;
         if (record.status === 'submitting' && (record.submissionLeaseUntil ?? 0) <= now) {
-          const next: AnchorRecord = {
-            ...record,
-            status: 'ambiguous',
-            error: { code: 'AMBIGUOUS_SUBMIT', message: 'submission lease expired before a tx was recorded' },
-          };
-          await cas<AnchorRecord>(recordKey(record.anchorId), () => ({ next }));
-          await writeIndexes(next, record);
-          record = next;
-          ambiguous += 1;
+          // Escalate only the lease this pass actually observed: a worker may
+          // have completed the submission between the read above and this CAS.
+          const escalated = await cas<AnchorRecord>(recordKey(record.anchorId), (current) => {
+            if (!current) return { abort: 'missing' };
+            const existing = validateRecord(current, recordKey(record.anchorId));
+            if (existing.status !== 'submitting') return { abort: 'advanced' };
+            if ((existing.submissionLeaseUntil ?? 0) > now) return { abort: 'leased' };
+            return {
+              next: {
+                ...existing,
+                status: 'ambiguous',
+                error: { code: 'AMBIGUOUS_SUBMIT', message: 'submission lease expired before a tx was recorded' },
+                revision: (existing.revision ?? 0) + 1,
+              },
+            };
+          });
+          if (escalated.applied && escalated.value) {
+            await writeIndexes(escalated.value, record);
+            record = escalated.value;
+            ambiguous += 1;
+          } else {
+            // Another writer advanced the record. Re-read so the index repair
+            // below uses the durable value instead of the stale snapshot.
+            const current = await readRecord(record.anchorId);
+            if (!current) continue;
+            record = current;
+          }
         }
         const before = await adapter.get<string>(idemKey(record.idempotencyKey));
         if (!before) repairedIndexes += 1;

@@ -10,7 +10,7 @@
  */
 
 import type { ProofGraph, ProofGraphNode, ProofGraphEdge, ProofGraphNodeType, ProofGraphEdgeType } from './types.js';
-import { recomputeGraphId } from './canonical.js';
+import { recomputeGraphId, computeNodeId } from './canonical.js';
 
 const VALID_NODE_TYPES: ReadonlySet<string> = new Set([
   'proof', 'identity', 'identity-claim', 'manifest', 'address',
@@ -54,6 +54,33 @@ function validateNode(node: unknown, index: number): asserts node is ProofGraphN
   }
   if (!VALID_NODE_TYPES.has(String(n.type))) {
     throw new Error(`importProofGraph: nodes[${index}] invalid type "${String(n.type)}"`);
+  }
+  const expectedId = computeNodeId(String(n.type), n.refId);
+  if (n.id !== expectedId) {
+    throw new Error(
+      `importProofGraph: nodes[${index}] id "${n.id}" is not the derived id "${expectedId}" for type/refId`,
+    );
+  }
+  if (String(n.type) === 'anchor' && n.data !== undefined && n.data !== null) {
+    const data = n.data as Record<string, unknown>;
+    const hash = data['hash'];
+    if (hash !== undefined && hash !== n.refId) {
+      throw new Error(
+        `importProofGraph: nodes[${index}] anchor data.hash "${String(hash)}" does not match refId "${n.refId}"`,
+      );
+    }
+    // R3-ANC-7: `confirmed` is an observation, not a label. An imported graph
+    // cannot assert confirmation without naming the transaction and depth.
+    if (data['status'] === 'confirmed') {
+      const txId = data['txId'];
+      const confirmations = data['confirmations'];
+      if (typeof txId !== 'string' || txId.length === 0
+        || typeof confirmations !== 'number' || !Number.isFinite(confirmations) || confirmations < 1) {
+        throw new Error(
+          `importProofGraph: nodes[${index}] anchor is confirmed without a txId and confirmation depth`,
+        );
+      }
+    }
   }
   if (typeof n.createdAt !== 'number' || n.createdAt < 0 || !Number.isFinite(n.createdAt)) {
     throw new Error(`importProofGraph: nodes[${index}] invalid or negative createdAt`);
@@ -166,6 +193,14 @@ export function importProofGraph(json: string): ProofGraph {
   // Validate every node and edge
   for (let i = 0; i < graph.nodes.length; i++) {
     validateNode(graph.nodes[i], i);
+  }
+  const seenNodeIds = new Set<string>();
+  for (let i = 0; i < graph.nodes.length; i++) {
+    const id = graph.nodes[i].id;
+    if (seenNodeIds.has(id)) {
+      throw new Error(`importProofGraph: duplicate node id "${id}" at nodes[${i}]`);
+    }
+    seenNodeIds.add(id);
   }
   for (let i = 0; i < graph.edges.length; i++) {
     validateEdge(graph.edges[i], i);

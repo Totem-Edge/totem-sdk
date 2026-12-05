@@ -73,7 +73,10 @@ describe('proofgraph anchor status', () => {
     const result = await verifyProofGraphAnchors(graph, verifier);
     expect(result.checked).toBe(1);
     expect(result.skipped).toBe(1);
-    expect(result.valid).toBe(true);
+    // R3-ANC-9: a skipped anchor was never checked, so it cannot make the
+    // result valid.
+    expect(result.valid).toBe(false);
+    expect(result.skippedAnchors).toEqual(['hash-pending']);
     expect(seen).toEqual(['hash-confirmed']);
   });
 

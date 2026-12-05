@@ -17,8 +17,13 @@ export function createMemoryAnchorJournal(now: () => number = Date.now): AnchorJ
     async getIntent(anchorId) {
       return intents.get(anchorId) ?? null;
     },
-    async saveRecord(record) {
-      records.set(record.anchorId, record);
+    async saveRecord(record, options) {
+      const current = records.get(record.anchorId) ?? null;
+      if (options?.expectedRevision !== undefined && (current?.revision ?? 0) !== options.expectedRevision) {
+        return false;
+      }
+      records.set(record.anchorId, { ...record, revision: (current?.revision ?? 0) + 1 });
+      return true;
     },
     async getRecord(anchorId) {
       return records.get(anchorId) ?? null;
@@ -57,6 +62,7 @@ export function createMemoryAnchorJournal(now: () => number = Date.now): AnchorJ
         submissionWorker: workerId,
         submissionLeaseUntil: at + leaseMs,
         attempts: record.attempts + 1,
+        revision: (record.revision ?? 0) + 1,
       };
       records.set(anchorId, next);
       leases.set(anchorId, at + leaseMs);
@@ -75,6 +81,7 @@ export function createMemoryAnchorJournal(now: () => number = Date.now): AnchorJ
             ...record,
             status: 'ambiguous',
             error: { code: 'AMBIGUOUS_SUBMIT', message: 'submission lease expired before a tx was recorded' },
+            revision: (record.revision ?? 0) + 1,
           });
           ambiguous += 1;
         }

@@ -109,6 +109,47 @@ function advancePastFailedUpdate(channel: OmniaChannel, signedSequence: number):
   };
 }
 
+/**
+ * R3-AUTH-4 / CONC-10: roll a failed update back from the **live** registry
+ * entry, never from the snapshot read before the ACK await.
+ *
+ * While this payment waited, another writer — an inbound co-signed
+ * STATE_UPDATE, or another local operation — may have advanced the channel. The
+ * old code wrote `advancePastFailedUpdate(snapshot, signedSequence)`, which put
+ * the channel back behind a sequence this process had already signed and made
+ * every later update fail the watermark as a double sign. Keep a later live
+ * state; otherwise keep the pre-update balances (nothing was co-signed) but
+ * still advance past the sequence we sealed. Either way the result is
+ * `Math.max(liveSequence, signedSequence)`.
+ */
+function rollbackFailedUpdate(
+  channels: Map<string, OmniaChannel>,
+  channelId: string,
+  snapshot: OmniaChannel,
+  signedSequence: number,
+): OmniaChannel {
+  const live = channels.get(channelId);
+  const base = live && live.currentSequence > signedSequence ? live : snapshot;
+  const rolled = advancePastFailedUpdate(base, Math.max(live?.currentSequence ?? 0, signedSequence));
+  channels.set(channelId, rolled);
+  return rolled;
+}
+
+/**
+ * Commit a channel without ever moving the sequence backwards. A later live
+ * entry (e.g. an inbound co-sign that landed while an ACK was in flight) wins.
+ */
+function writeChannel(
+  channels: Map<string, OmniaChannel>,
+  channelId: string,
+  next: OmniaChannel,
+): OmniaChannel {
+  const live = channels.get(channelId);
+  if (live && live.currentSequence > next.currentSequence) return live;
+  channels.set(channelId, next);
+  return next;
+}
+
 function reqString(params: Record<string, unknown>, key: string): string {
   const value = params[key];
   if (typeof value !== 'string' || value.length === 0) {
@@ -273,8 +314,9 @@ export function createRelayOmniaOperations(
       const remoteIndices = partial?.signingIndices?.[remote.partyId];
       if (!ack.ok || !partial || !remoteSignature || !remoteIndices) {
         // Roll back the optimistic local write — but not the sequence: nothing
-        // was co-signed, and the signed sequence can never be re-signed.
-        channels.set(channelId, advancePastFailedUpdate(channel, result.channel.currentSequence));
+        // was co-signed, and the signed sequence can never be re-signed. Roll
+        // back from the LIVE entry, not the pre-await snapshot (R3-AUTH-4).
+        rollbackFailedUpdate(channels, channelId, channel, result.channel.currentSequence);
         return {
           success: false,
           channelId,
@@ -294,7 +336,7 @@ export function createRelayOmniaOperations(
           partial.closePackage,
         ).channel;
       } catch (error) {
-        channels.set(channelId, advancePastFailedUpdate(channel, result.channel.currentSequence));
+        rollbackFailedUpdate(channels, channelId, channel, result.channel.currentSequence);
         return {
           success: false,
           channelId,
@@ -302,7 +344,7 @@ export function createRelayOmniaOperations(
           errorCode: 'PEER_NOT_COSIGNED',
         };
       }
-      channels.set(channelId, mergedChannel);
+      writeChannel(channels, channelId, mergedChannel);
       return {
         success: true,
         channelId,

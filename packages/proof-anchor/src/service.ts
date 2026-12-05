@@ -5,6 +5,7 @@ import { AnchorProviderError } from './resilience.js';
 import {
   DEFAULT_FINALITY,
   type AnchorBatch,
+  type AnchorCheck,
   type AnchorCounts,
   type AnchorCreateOptions,
   type AnchorIntent,
@@ -135,22 +136,12 @@ export class AnchorService {
       throw new Error(`proof-anchor: submission could not be claimed for ${anchorId}`);
     }
 
+    // Only provider.submit() has an unknown outcome. A storage failure while
+    // recording the accepted submission is a durability problem, not provider
+    // ambiguity, and must never be retried blindly.
+    let submission;
     try {
-      const submission = await this.provider.submit(intent);
-      const submitted: AnchorRecord = {
-        ...claimed,
-        status: 'submitted',
-        txId: submission.txId,
-        submittedAt: submission.submittedAt,
-        submissionLeaseUntil: undefined,
-        submissionWorker: undefined,
-        ...(submission.explorerUrl ? { explorerUrl: submission.explorerUrl } : {}),
-        ...(submission.anchorRef ? { anchorRef: submission.anchorRef } : {}),
-        error: undefined,
-      };
-      await this.journal.saveRecord(submitted);
-      await this.journal.release(anchorId);
-      return submitted;
+      submission = await this.provider.submit(intent);
     } catch (error) {
       // A circuit-open rejection happens before provider I/O: the submission
       // definitely did not happen, so it is retryable, not ambiguous.
@@ -178,6 +169,31 @@ export class AnchorService {
       await this.journal.release(anchorId);
       return ambiguous;
     }
+
+    const submitted: AnchorRecord = {
+      ...claimed,
+      status: 'submitted',
+      txId: submission.txId,
+      submittedAt: submission.submittedAt,
+      submissionLeaseUntil: undefined,
+      submissionWorker: undefined,
+      ...(submission.explorerUrl ? { explorerUrl: submission.explorerUrl } : {}),
+      ...(submission.anchorRef ? { anchorRef: submission.anchorRef } : {}),
+      error: undefined,
+    };
+    // The record CAS is the durability point. If it landed and only a derived
+    // index write failed, the anchor is submitted and its txId is durable;
+    // recover() repairs the indexes. Do not lose the txId.
+    let persisted = submitted;
+    try {
+      await this.journal.saveRecord(submitted);
+    } catch (error) {
+      const current = await this.journal.getRecord(anchorId);
+      if (!current || current.status !== 'submitted' || current.txId !== submitted.txId) throw error;
+      persisted = current;
+    }
+    await this.journal.release(anchorId);
+    return persisted;
   }
 
   /**
@@ -229,21 +245,44 @@ export class AnchorService {
     const check = await this.provider.check(record, this.finality);
     // A confirmed anchor only moves back for an explicit reorg observation.
     if (record.status === 'confirmed' && check.status !== 'reorged') return record;
+
+    // R3-ANC-3: finality is a service policy, not a per-adapter courtesy. A
+    // provider that reports `confirmed` without the configured depth is only a
+    // pending observation.
+    const confirmedEnough = check.status === 'confirmed'
+      && typeof check.confirmations === 'number'
+      && check.confirmations >= this.finality.minConfirmations;
+    const status = check.status === 'reorged'
+      ? 'reorged'
+      : check.status === 'failed'
+        ? 'failed'
+        : confirmedEnough
+          ? 'confirmed'
+          : 'submitted';
+
+    // R3-ANC-4: the transaction the provider was paid for is immutable. A
+    // confirmation for another txId is evidence about something else, not a
+    // replacement identity.
+    const observedTxId = record.txId;
+
     const next: AnchorRecord = {
       ...record,
-      status: check.status === 'confirmed' ? 'confirmed' : check.status === 'reorged' ? 'reorged' : check.status === 'failed' ? 'failed' : 'submitted',
+      status,
       lastCheckedAt: this.now(),
-      ...(check.txId ? { txId: check.txId } : {}),
+      txId: observedTxId,
       ...(check.block !== undefined ? { block: check.block } : {}),
       ...(check.confirmations !== undefined ? { confirmations: check.confirmations } : {}),
-      ...(check.status === 'confirmed'
+      ...(status === 'confirmed'
         ? { confirmedAt: check.confirmedAt ?? record.confirmedAt ?? this.now() }
         : {}),
       ...(check.explorerUrl ? { explorerUrl: check.explorerUrl } : {}),
       ...(check.error ? { error: check.error } : { error: undefined }),
     };
-    await this.journal.saveRecord(next);
-    return next;
+
+    // R3-ANC-2: the record was read before the await. If another observation
+    // advanced it meanwhile, this one is stale and must not land.
+    const saved = await this.journal.saveRecord(next, { expectedRevision: record.revision ?? 0 });
+    return saved ? next : this.requireRecord(anchorId);
   }
 
   /**
@@ -321,7 +360,20 @@ export class AnchorService {
   async verify(anchorId: string): Promise<AnchorVerification> {
     const record = await this.requireRecord(anchorId);
     const verification = await this.provider.verify(record);
-    if (!record.batchId) return verification;
+    if (!record.batchId) {
+      // R3-ANC-4: judge the answer instead of echoing it. `valid` alone is not
+      // a verdict: the commitment must match and the provider must have looked
+      // at the transaction this record names.
+      const sameTx = verification.txId === undefined || verification.txId === record.txId;
+      const valid = verification.valid && verification.commitmentMatches === true && sameTx;
+      return {
+        ...verification,
+        valid,
+        ...(valid === verification.valid
+          ? {}
+          : { reason: verification.reason ?? (sameTx ? 'provider did not confirm the commitment' : 'provider verified a different transaction') }),
+      };
+    }
 
     // A batch anchor commits one Merkle root on chain. The provider can only
     // confirm that the root was posted; it cannot tell whether this journal's

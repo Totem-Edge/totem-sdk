@@ -70,6 +70,11 @@ export interface ProofGraphVerifyResult {
   reason?: string;
   /** Anchor verification is only reported when an AnchorVerifier is supplied. */
   anchors?: ProofGraphAnchorVerifyResult;
+  /**
+   * R3-ANC-7: the input graph with verified anchor observations applied. The
+   * caller's graph is never mutated; a failed verdict lands here as `failed`.
+   */
+  graph?: ProofGraph;
 }
 
 export type ProofGraphAnchorStatus =
@@ -85,6 +90,8 @@ export interface ProofGraphAnchorVerifyResult {
   valid: boolean;
   invalidAnchors: string[];
   skipped: number;
+  /** refIds of anchor nodes that were skipped because they had no txId. */
+  skippedAnchors: string[];
 };
 
 export interface AnchorVerificationInput {

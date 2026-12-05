@@ -411,7 +411,7 @@ describe('native node anchor adapter', () => {
     expect(verified.commitmentMatches).toBe(true);
   });
 
-  it('reports a reorg when a confirmed transaction disappears', async () => {
+  it('does not read a single missing lookup as a reorg (R3-ANC-5)', async () => {
     const gone = { ...chain, getTransaction: async () => null };
     const reorgProvider = createNativeNodeAnchorProvider({
       provider: gone as never,
@@ -420,7 +420,9 @@ describe('native node anchor adapter', () => {
       signer: { sign: async () => ({ wotsData: { proofs: [] } as never }) },
     });
     const check = await reorgProvider.check({ ...base, status: 'confirmed' });
-    expect(check.status).toBe('reorged');
+    // A lookup miss is unknown, not positive evidence of a reorg.
+    expect(check.status).toBe('pending');
+    expect(check.error?.code).toBe('TX_NOT_VISIBLE');
   });
 });
 
