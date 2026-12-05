@@ -7,13 +7,13 @@ Source of truth: [`findings.json`](findings.json).
 
 | Severity | Count | | Status | Count |
 |---|---:|---|---|---:|
-| critical | 2 | | fixed | 24 |
-| high | 22 | | open | 11 |
+| critical | 2 | | fixed | 26 |
+| high | 22 | | open | 9 |
 | medium | 10 | | | |
 | low | 1 | | | |
 | **total** | **35** | | | |
 
-Both criticals are fixed; every fix has a regression test observed red before
+Both criticals fixed; every fix has a regression test observed red before
 restore.
 
 ## T1 — Anchoring
@@ -59,9 +59,9 @@ Which verifier is supplied, which peer is bound, which lock a peer can choose.
 | `R3-HOST-4` | high | fixed `8274d618` | `omnia-host` | The default chain adapter drops verifyDeposit, so the host's deposit gate never reads a coin proof | `probes/host-4-default-adapter-drops-verifydeposit.cjs` |
 | `R3-HOST-5` | medium | open | `omnia-host` | The canonical VTXO claim preimage names no payee, so one signed claim authorises any destination | `probes/host-5-claim-preimage-no-payee.cjs` |
 | `R3-HOST-6` | high | fixed `b66db11b` | `omnia-host` | completeVtxoExit takes the required confirmation depth from the request, so a zero-confirmation exit becomes final | `probes/host-6-vtxo-exit-caller-depth.cjs` |
-| `R3-HOST-7` | high | open | `omnia-host` | The host builds a SignerPort for the RPC surface but never gives it to the peer handlers, so peer-driven signatures bypass custody/policy | `probes/life-7-signer-port-not-wired.cjs` |
+| `R3-HOST-7` | high | fixed `74bb0a61` | `omnia-host` | The host builds a SignerPort for the RPC surface but never gives it to the peer handlers, so peer-driven signatures bypass custody/policy | `probes/life-7-signer-port-not-wired.cjs` |
 | `R3-HOST-8` | medium | open | `omnia-host` | SETTLEMENT_PROPOSAL is co-signed without binding the sending peer to a party of the channel it names | `probes/life-8-settlement-no-peer-binding.cjs` |
-| `R3-HOST-9` | high | open | `omnia-host` | Factory/VC proposal idempotency is keyed by the peer-chosen nonce, so re-delivery signs again and burns another WOTS leaf | `probes/life-9-nonce-keyed-factory-replay.cjs` |
+| `R3-HOST-9` | high | fixed `74bb0a61` | `omnia-host` | Factory/VC proposal idempotency is keyed by the peer-chosen nonce, so re-delivery signs again and burns another WOTS leaf | `probes/life-9-nonce-keyed-factory-replay.cjs` |
 ## T4 — Dependency boundary
 
 What a provider may lie about, and which call sites trust it.
@@ -80,5 +80,4 @@ What a provider may lie about, and which call sites trust it.
 
 - `R3-HOST-4` is the host half of `R3-DEP-7`; the provider-side MMR proof check
   is still open.
-- `R3-HOST-7` is AUTH-8 unwired.
-- Remaining: HOST-5/7/8/9/10/12, AUTH-2/3, DEP-1/7, ANC-11.
+- Remaining: HOST-5/8/10/12, AUTH-2/3, DEP-1/7, ANC-11.

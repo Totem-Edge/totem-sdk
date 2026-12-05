@@ -548,6 +548,22 @@
       "test": "tests/unit/omnia-host/src/__tests__/pool.test.ts",
       "config": "tests/jest/omnia-host.cjs",
       "pattern": "runs the full liquidity lifecycle and roots the payout"
+    },
+    "WIRING-4": {
+      "file": "packages/omnia-host/src/lifecycle.ts",
+      "find": "        // R3-HOST-7: the port was built for the RPC surface but never reached\n        // the peer handlers, so inbound signing bypassed custody/policy.\n        signerPort: dependencies.signerPort,\n        chainProvider: dependencies.chainProvider ?? chainAdapter,",
+      "replace": "        // port not passed (regression)\n        chainProvider: dependencies.chainProvider ?? chainAdapter,",
+      "test": "tests/unit/omnia-host/src/__tests__/r3-host-wiring.test.ts",
+      "config": "tests/jest/omnia-host.cjs",
+      "pattern": "passes the configured port into createOmniaIntegration"
+    },
+    "CONC-15": {
+      "file": "packages/omnia-host/src/lifecycle.ts",
+      "find": "  return cache.key(peer, type, channelId, artifact ? 0 : nonce, artifact ?? kind);",
+      "replace": "  return cache.key(peer, type, channelId, nonce, artifact ?? kind);",
+      "test": "tests/unit/omnia-host/src/__tests__/r3-host-wiring.test.ts",
+      "config": "tests/jest/omnia-host.cjs",
+      "pattern": "ignores the peer-chosen nonce for an identical proposal"
     }
   }
 }

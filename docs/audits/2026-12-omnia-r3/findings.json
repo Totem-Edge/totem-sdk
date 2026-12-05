@@ -597,7 +597,7 @@
       "severity": "high",
       "package": "omnia-host",
       "title": "The host builds a SignerPort for the RPC surface but never gives it to the peer handlers, so peer-driven signatures bypass custody/policy",
-      "status": "open",
+      "status": "fixed",
       "probe": "probes/life-7-signer-port-not-wired.cjs",
       "invariant": "AUTH-8",
       "mechanism": "AUTH-8 is proven at the omnia unit level, but createOmniaIntegration is called without signerPort (lifecycle.ts:1410-1452) while createHostMethods receives it (lifecycle.ts:1554) and the CLI constructs one. The integration therefore calls signSettlementRequest/signState with an undefined port and signDigestWithCustody falls through to options.signer.sign, and the factory/VC/splice peer paths sign with the raw signer directly. On a hosted-custody host whose port refuses (no disclosure, over limit, MFA missing), a peer SETTLEMENT_PROPOSAL{signRequest:true} is signed with the channel key and ACKed; nothing logs and nothing fails.",
@@ -609,7 +609,8 @@
         "packages/omnia/src/integration.ts:815",
         "packages/omnia/src/sign.ts:69"
       ],
-      "fix": "Pass signerPort into createOmniaIntegration and thread it through every peer-driven sign, or fail closed when custodyMode !== 'self' and no port is applied."
+      "fix": "Pass signerPort into createOmniaIntegration and thread it through every peer-driven sign, or fail closed when custodyMode !== 'self' and no port is applied.",
+      "commit": "74bb0a61"
     },
     {
       "id": "R3-HOST-8",
@@ -633,7 +634,7 @@
       "severity": "high",
       "package": "omnia-host",
       "title": "Factory/VC proposal idempotency is keyed by the peer-chosen nonce, so re-delivery signs again and burns another WOTS leaf",
-      "status": "open",
+      "status": "fixed",
       "probe": "probes/life-9-nonce-keyed-factory-replay.cjs",
       "invariant": "CONC-2",
       "mechanism": "The only duplicate guard for FACTORY_* and VC_* proposals is factoryReplies/vcReplies keyed [peer, type, kind, channelId, nonce], and the nonce is inbound. The same proposal at nonce+1 is a cache miss and the handler rebuilds, authorizes and signs a fresh leaf. Nothing remembers the settlement was signed; the guard is process-local so a restart erases it. A peer looping with increasing nonces spends the single global WOTS cursor until reservations fail, blocking co-signing, settlement and close.",
@@ -645,7 +646,8 @@
         "packages/omnia-factory/src/settlement.ts:127",
         "packages/omnia-host/src/signing.ts:250"
       ],
-      "fix": "Deduplicate on the signed artifact (factoryId + settlement digest / vcId + commitment) in the durable store, not on the envelope nonce, and replay the recorded reply."
+      "fix": "Deduplicate on the signed artifact (factoryId + settlement digest / vcId + commitment) in the durable store, not on the envelope nonce, and replay the recorded reply.",
+      "commit": "74bb0a61"
     }
   ]
 }
