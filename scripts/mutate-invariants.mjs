@@ -219,10 +219,12 @@ for (const row of selected) {
       }
     }
 
+    // Group by file: several edits may target one file, and each file gets
+    // exactly one backup so the restore cannot race itself.
+    const byFile = new Map();
     for (const edit of editsOf(entry)) {
       const absolute = join(ROOT, edit.file);
-      const original = readFileSync(absolute);
-      const text = original.toString('utf8');
+      const text = readFileSync(absolute, 'utf8');
       const first = text.indexOf(edit.find);
       const second = first < 0 ? -1 : text.indexOf(edit.find, first + edit.find.length);
       if (first < 0 || second >= 0) {
@@ -232,9 +234,13 @@ for (const row of selected) {
         };
         break;
       }
-      const backup = `${absolute}${BACKUP_SUFFIX}`;
-      copyFileSync(absolute, backup);
-      applied.push({ absolute, backup, hash: sha256(original) });
+      if (!byFile.has(absolute)) {
+        const original = readFileSync(absolute);
+        const backup = `${absolute}${BACKUP_SUFFIX}`;
+        copyFileSync(absolute, backup);
+        byFile.set(absolute, { absolute, backup, hash: sha256(original) });
+        applied.push(byFile.get(absolute));
+      }
       writeFileSync(
         absolute,
         text.slice(0, first) + edit.replace + text.slice(first + edit.find.length),

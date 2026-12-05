@@ -8,7 +8,7 @@
       "severity": "high",
       "package": "proof-anchor",
       "title": "recover() blind-writes 'ambiguous' over a concurrent submission and drops its txId",
-      "status": "open",
+      "status": "fixed",
       "probe": "probes/anc-1-recover-clobbers-submitted.cjs",
       "mechanism": "recover() reads the record, then calls cas(recordKey, () => ({ next })) with an updater that ignores `current`. A worker whose lease expired but whose submit() returned writes {status:'submitted', txId}; if that lands in the read/write window, recover() overwrites it with `ambiguous` and no txId. submit() then refuses `ambiguous` and the native provider's checkIntent() never yields a txId, so the paid anchor is stranded and a resubmit pays twice.",
       "evidence": [
@@ -18,16 +18,17 @@
         "packages/proof-anchor/src/service.ts:140",
         "packages/proof-anchor/src/providers/native-node.ts:170"
       ],
-      "fix": "Make the escalator a real CAS on the record it read (status still `submitting`, lease still expired) and abort silently when it advanced."
+      "fix": "Make the escalator a real CAS on the record it read (status still `submitting`, lease still expired) and abort silently when it advanced.",
+      "commit": "48fdf87e"
     },
     {
       "id": "R3-ANC-10",
       "severity": "critical",
       "package": "proofgraph",
-      "title": "The hash that is verified comes from node.data, not refId — one root is validated by another transaction",
-      "status": "open",
+      "title": "The hash that is verified comes from node.data, not refId \u2014 one root is validated by another transaction",
+      "status": "fixed",
       "probe": "probes/pg-9-verified-hash-not-refid.cjs",
-      "mechanism": "verify.ts builds the verifier input as { hash: node.refId, ...(node.data ?? {}) }, so data.hash overrides the node's identity. importProofGraph validates shape only — no id === computeNodeId(type, refId), no data.hash === refId, no duplicate-id check — and the graph is unauthenticated. A peer supplies {refId: R_claimed, data: {hash: R_other}}; the verifier validates R_other, the graph reports R_claimed confirmed and verifyProofGraphWithAnchors returns valid:true. Latent: no Omnia/VTXO consumer yet.",
+      "mechanism": "verify.ts builds the verifier input as { hash: node.refId, ...(node.data ?? {}) }, so data.hash overrides the node's identity. importProofGraph validates shape only \u2014 no id === computeNodeId(type, refId), no data.hash === refId, no duplicate-id check \u2014 and the graph is unauthenticated. A peer supplies {refId: R_claimed, data: {hash: R_other}}; the verifier validates R_other, the graph reports R_claimed confirmed and verifyProofGraphWithAnchors returns valid:true. Latent: no Omnia/VTXO consumer yet.",
       "evidence": [
         "packages/proofgraph/src/verify.ts:74",
         "packages/proofgraph/src/io.ts:38",
@@ -35,7 +36,8 @@
         "packages/proofgraph/src/query.ts:231",
         "packages/proofgraph/src/durable-store.ts:129"
       ],
-      "fix": "Verify node.refId, reject data.hash that differs, require id === computeNodeId(type, refId) and reject duplicate ids on import."
+      "fix": "Verify node.refId, reject data.hash that differs, require id === computeNodeId(type, refId) and reject duplicate ids on import.",
+      "commit": "48fdf87e"
     },
     {
       "id": "R3-ANC-11",
@@ -60,7 +62,7 @@
       "severity": "medium",
       "package": "proofgraph",
       "title": "Imported graphs may carry duplicate ids/refIds and contradicting anchor records; queries disagree",
-      "status": "open",
+      "status": "fixed",
       "probe": "probes/pg-11-import-identity.cjs",
       "mechanism": "importProofGraph validates shape only. Two anchor nodes with the same refId and status failed/confirmed both survive import; getAnchorStatus uses .find (first wins) while findAnchorsByStatus uses .filter (reports the other), so the same bytes answer 'is it confirmed?' inconsistently. Duplicate node ids and edges with absent endpoints also survive, and durable-store's reverse index is keyed by node id alone.",
       "evidence": [
@@ -71,14 +73,15 @@
         "packages/proofgraph/src/graph.ts:56",
         "packages/proofgraph/src/durable-store.ts:167"
       ],
-      "fix": "Make import the inverse of export: derived ids, unique node ids, edges with endpoints, one status per (hash, provider, txId)."
+      "fix": "Make import the inverse of export: derived ids, unique node ids, edges with endpoints, one status per (hash, provider, txId).",
+      "commit": "48fdf87e"
     },
     {
       "id": "R3-ANC-2",
       "severity": "high",
       "package": "proof-anchor",
       "title": "A check() computed before a reorg overwrites 'reorged' back to 'confirmed'",
-      "status": "open",
+      "status": "fixed",
       "probe": "probes/anc-2-stale-check-resurrects-reorg.cjs",
       "mechanism": "check() snapshots the record, awaits the provider, then writes a whole-record update derived from the pre-await snapshot. saveRecord only refuses to downgrade `confirmed`; `reorged` has no guard. Two concurrent checks are last-writer-wins, so a root that is no longer on chain is reported final and verify() returns valid:true.",
       "evidence": [
@@ -87,14 +90,15 @@
         "packages/proof-anchor/src/service.ts:245",
         "packages/proof-anchor/src/durable-journal.ts:137"
       ],
-      "fix": "Carry an observed revision into saveRecord and abort unless the stored record still matches it."
+      "fix": "Carry an observed revision into saveRecord and abort unless the stored record still matches it.",
+      "commit": "48fdf87e"
     },
     {
       "id": "R3-ANC-3",
       "severity": "high",
       "package": "proof-anchor",
       "title": "FinalityPolicy.minConfirmations is enforced only inside the native adapter",
-      "status": "open",
+      "status": "fixed",
       "probe": "probes/anc-3-integritas-confirms-without-depth.cjs",
       "mechanism": "AnchorService.check() persists `confirmed` from check.status without comparing check.confirmations to the configured policy. The Integritas adapter accepts `finality`, never reads it, and turns a hash-existence call with no transaction or height into status:'confirmed' even at confirmations:0; verify() then reports it valid.",
       "evidence": [
@@ -104,14 +108,15 @@
         "packages/proof-anchor/src/providers/integritas.ts:66",
         "packages/proof-anchor/src/providers/integritas.ts:80"
       ],
-      "fix": "Enforce the policy at the service boundary and have integritas return `pending` when it cannot report depth."
+      "fix": "Enforce the policy at the service boundary and have integritas return `pending` when it cannot report depth.",
+      "commit": "48fdf87e"
     },
     {
       "id": "R3-ANC-4",
       "severity": "medium",
       "package": "proof-anchor",
       "title": "The recorded txId can be replaced by check(), and non-batch verify() echoes an unjudged verdict",
-      "status": "open",
+      "status": "fixed",
       "probe": "probes/anc-4-txid-equivocation.cjs",
       "mechanism": "submit() records the submitted txId and anchorRef; check() overwrites txId with check.txId without comparing either, so a provider can submit tx A and confirm tx B (two scopes, one paid transaction). verify() returns provider.verify(record) verbatim for non-batch anchors: it never requires commitmentMatches, never compares verification.txId, and can pass {valid:true, commitmentMatches:false} through.",
       "evidence": [
@@ -120,14 +125,15 @@
         "packages/proof-anchor/src/service.ts:236",
         "packages/proof-anchor/src/service.ts:323"
       ],
-      "fix": "Reject a txId change once set; require valid && commitmentMatches && (no txId || txId === record.txId)."
+      "fix": "Reject a txId change once set; require valid && commitmentMatches && (no txId || txId === record.txId).",
+      "commit": "48fdf87e"
     },
     {
       "id": "R3-ANC-5",
       "severity": "high",
       "package": "proof-anchor",
       "title": "native-node check() confirms without reading the committed state, and reads a lookup miss as a reorg",
-      "status": "open",
+      "status": "fixed",
       "probe": "probes/anc-5-native-confirms-without-state.cjs",
       "mechanism": "check() derives depth from getTransaction + getTip and returns confirmed at depth without calling stateMatches(); only verify() reads the state output. The probe shows check() persisting confirmed/11 while verify() on the same record returns commitmentMatches:false. A missing tx on a confirmed record is mapped to `reorged`, so one prune or lagging index is recorded as a chain reorg.",
       "evidence": [
@@ -136,14 +142,15 @@
         "packages/proof-anchor/src/providers/native-node.ts:119",
         "packages/proof-anchor/src/providers/native-node.ts:159"
       ],
-      "fix": "Require stateMatches before confirmed and distinguish TX_NOT_VISIBLE from a positively observed reorg."
+      "fix": "Require stateMatches before confirmed and distinguish TX_NOT_VISIBLE from a positively observed reorg.",
+      "commit": "48fdf87e"
     },
     {
       "id": "R3-ANC-6",
       "severity": "medium",
       "package": "proof-anchor",
       "title": "A failed index write after the record CAS is reported as provider ambiguity, discarding the accepted txId",
-      "status": "open",
+      "status": "fixed",
       "probe": "probes/anc-6-index-failure-drops-txid.cjs",
       "mechanism": "saveRecord applies the CAS, then writes idem/proof/status indexes with plain set/remove. A throw there leaves the record advanced but reaches submit()'s catch, which treats every failure as 'the provider may have accepted' and writes ambiguous from the pre-submit snapshot, dropping tx-anc-6. The anchor is then stuck and a resubmit pays twice.",
       "evidence": [
@@ -152,14 +159,15 @@
         "packages/proof-anchor/src/service.ts:138",
         "packages/proof-anchor/src/service.ts:169"
       ],
-      "fix": "Narrow the ambiguous classification to provider.submit() only; let storage errors propagate with the txId already persisted."
+      "fix": "Narrow the ambiguous classification to provider.submit() only; let storage errors propagate with the txId already persisted.",
+      "commit": "48fdf87e"
     },
     {
       "id": "R3-ANC-7",
       "severity": "high",
       "package": "proofgraph",
       "title": "Anchor 'confirmed' is caller-asserted, and a failed verification never takes it back",
-      "status": "open",
+      "status": "fixed",
       "probe": "probes/pg-6-caller-asserted-confirmed.cjs",
       "mechanism": "addAnchor writes status straight from its argument; txId, block, confirmations and confirmedAt are optional and never cross-checked. getAnchorStatus and the reverse queries read that string, and verifyProofGraphAnchors never writes its verdict back. A peer can record confirmed for a root that was never mined, and a verifier that answers {valid:false} leaves the status confirmed.",
       "evidence": [
@@ -169,16 +177,17 @@
         "packages/proofgraph/src/query.ts:231",
         "packages/proofgraph/src/verify.ts:80"
       ],
-      "fix": "Make confirmed derived from an observation with a txId and depth; persist verifier verdicts."
+      "fix": "Make confirmed derived from an observation with a txId and depth; persist verifier verdicts.",
+      "commit": "48fdf87e"
     },
     {
       "id": "R3-ANC-8",
       "severity": "high",
       "package": "proofgraph",
       "title": "Anchor status is write-once: a reorg can never be recorded, nor a later confirmation",
-      "status": "open",
+      "status": "fixed",
       "probe": "probes/pg-7-reorg-not-downgraded.cjs",
-      "mechanism": "The anchor id is anchor:<hash> and mergeNodes keeps the first node for an id, so a second addAnchor for the same hash is silently discarded — status, txId and error included — while its edges are still merged. A reorg correction returns success but the graph still reports confirmed; the honest confirmation after addProof first created the node is equally dropped.",
+      "mechanism": "The anchor id is anchor:<hash> and mergeNodes keeps the first node for an id, so a second addAnchor for the same hash is silently discarded \u2014 status, txId and error included \u2014 while its edges are still merged. A reorg correction returns success but the graph still reports confirmed; the honest confirmation after addProof first created the node is equally dropped.",
       "evidence": [
         "packages/proofgraph/src/graph.ts:56",
         "packages/proofgraph/src/graph.ts:354",
@@ -187,14 +196,15 @@
         "packages/proofgraph/src/graph.ts:204",
         "packages/proofgraph/src/query.ts:231"
       ],
-      "fix": "Apply status under a monotonic rule keyed by (hash, provider, txId) with history, or return a conflict instead of a silently different graph."
+      "fix": "Apply status under a monotonic rule keyed by (hash, provider, txId) with history, or return a conflict instead of a silently different graph.",
+      "commit": "48fdf87e"
     },
     {
       "id": "R3-ANC-9",
       "severity": "high",
       "package": "proofgraph",
       "title": "'skipped' is not folded into 'valid': an anchor that was never checked verifies as confirmed",
-      "status": "open",
+      "status": "fixed",
       "probe": "probes/pg-8-skipped-anchors-valid.cjs",
       "mechanism": "Anchors without a txId are skipped and counted, but valid is computed from invalidAnchors alone and the composite folds only proofs.valid && anchors.valid. A graph whose only anchor is {status:'confirmed'} with no txId returns {valid:true, checked:0, skipped:1} without calling the verifier, contradicting README:279. An anchor carried on another node type is not even counted as skipped.",
       "evidence": [
@@ -205,7 +215,8 @@
         "packages/proofgraph/src/types.ts:67",
         "packages/proofgraph/README.md:279"
       ],
-      "fix": "Return valid:false when skipped>0 unless requireTxId:false, and report skipped anchor ids."
+      "fix": "Return valid:false when skipped>0 unless requireTxId:false, and report skipped anchor ids.",
+      "commit": "48fdf87e"
     },
     {
       "id": "R3-AUTH-1",
@@ -251,7 +262,7 @@
       "title": "A forward instruction is honoured from an unsigned STATE_UPDATE whose only identity is the relay's unauthenticated env.from header",
       "status": "open",
       "probe": "probes/spl-3-unsigned-forward-instruction.cjs",
-      "mechanism": "bindPeer acts on payload.forward after a shape check; the only identity gate is isCounterparty, comparing peer.pubkey with a party key. On the relay that value is attacker-chosen: relay keys a peer entry from msg.env.from and delivers the frame on it, and server.ts lets any client subscribe to any topic and republishes env verbatim. A peer C publishes a frame to the victim's topic with from = the honest counterparty's key and a forward instruction naming C on another channel; the victim peels it, locks an HTLC up to the incoming amount to C and signs a state update — a double-lock plus a spent leaf, on an instruction the counterparty never sent.",
+      "mechanism": "bindPeer acts on payload.forward after a shape check; the only identity gate is isCounterparty, comparing peer.pubkey with a party key. On the relay that value is attacker-chosen: relay keys a peer entry from msg.env.from and delivers the frame on it, and server.ts lets any client subscribe to any topic and republishes env verbatim. A peer C publishes a frame to the victim's topic with from = the honest counterparty's key and a forward instruction naming C on another channel; the victim peels it, locks an HTLC up to the incoming amount to C and signs a state update \u2014 a double-lock plus a spent leaf, on an instruction the counterparty never sent.",
       "evidence": [
         "packages/omnia-relay/src/wallet-forwarding.ts:193",
         "packages/omnia-relay/src/wallet-forwarding.ts:166",
@@ -267,10 +278,10 @@
       "severity": "high",
       "package": "omnia-relay",
       "title": "The ACK-timeout rollback writes back a stale snapshot, regressing the sequence below a signed one and sealing the channel",
-      "status": "open",
+      "status": "fixed",
       "probe": "probes/spl-4-payrollback-regression.cjs",
       "invariant": "CONC-10",
-      "mechanism": "pay() records the optimistic channel, waits for the ACK, then on failure writes advancePastFailedUpdate(channel, signedSequence) where channel is the snapshot read before the await. advancePastFailedUpdate takes Math.max against that snapshot, not the live map entry, so an update that advanced the channel while this payment waited is overwritten with an older sequence. Withholding A's ACK while B signs N+1/N+2 leaves the channel at N; the next updateState proposes a sequence the watermark holds with a different payload, and every later update is refused with DoubleSignError — payments, HTLCs and settlement are sealed in-process.",
+      "mechanism": "pay() records the optimistic channel, waits for the ACK, then on failure writes advancePastFailedUpdate(channel, signedSequence) where channel is the snapshot read before the await. advancePastFailedUpdate takes Math.max against that snapshot, not the live map entry, so an update that advanced the channel while this payment waited is overwritten with an older sequence. Withholding A's ACK while B signs N+1/N+2 leaves the channel at N; the next updateState proposes a sequence the watermark holds with a different payload, and every later update is refused with DoubleSignError \u2014 payments, HTLCs and settlement are sealed in-process.",
       "evidence": [
         "packages/omnia/src/relay-client.ts:103",
         "packages/omnia/src/relay-client.ts:236",
@@ -278,7 +289,8 @@
         "packages/omnia/src/relay-client.ts:297",
         "packages/omnia-relay/src/client.ts:472"
       ],
-      "fix": "Roll back from the live entry and take the max of live and signed sequences, so the channel never moves behind a sequence this process signed; serialise pay/settle per channel."
+      "fix": "Roll back from the live entry and take the max of live and signed sequences, so the channel never moves behind a sequence this process signed; serialise pay/settle per channel.",
+      "commit": "48fdf87e"
     },
     {
       "id": "R3-DEP-1",
@@ -594,7 +606,7 @@
       "title": "SETTLEMENT_PROPOSAL is co-signed without binding the sending peer to a party of the channel it names",
       "status": "open",
       "probe": "probes/life-8-settlement-no-peer-binding.cjs",
-      "mechanism": "The handler only requires that the channel exists (store.get(msg.channelId)), then signs. No peer.pubkey is compared with channel.parties. Every sibling path is bound (SPLICE_PROPOSAL isChannelPeer, FACTORY_FUNDING_REQUEST digest→participant, FACTORY_FINALIZED peer→participant, CHANNEL_PROPOSAL proposer signature). Any admitted peer can name any channel id in the host store with a settlement rebuilt from public terms and receive a valid WOTS co-signature and partial state; two-party eltoo still needs the counterparty's half, but the host discloses a bearer co-signature for a relationship it cannot authenticate.",
+      "mechanism": "The handler only requires that the channel exists (store.get(msg.channelId)), then signs. No peer.pubkey is compared with channel.parties. Every sibling path is bound (SPLICE_PROPOSAL isChannelPeer, FACTORY_FUNDING_REQUEST digest\u2192participant, FACTORY_FINALIZED peer\u2192participant, CHANNEL_PROPOSAL proposer signature). Any admitted peer can name any channel id in the host store with a settlement rebuilt from public terms and receive a valid WOTS co-signature and partial state; two-party eltoo still needs the counterparty's half, but the host discloses a bearer co-signature for a relationship it cannot authenticate.",
       "evidence": [
         "packages/omnia/src/integration.ts:1017",
         "packages/omnia/src/integration.ts:1085",

@@ -1,6 +1,6 @@
 # Omnia R3 — round record
 
-**Status:** Waves 1–2 complete (T1–T4 find). Wave 3 (fix critical/high) next.
+**Status:** Wave 3 (fixes) in progress — first batch `48fdf87e` closed 12 findings.
 **Contract:** [`SCOPE.md`](SCOPE.md).
 **Frozen commit:** `3c2e686f` (`test(audit): all 47 invariant rows now go red under mutation`).
 

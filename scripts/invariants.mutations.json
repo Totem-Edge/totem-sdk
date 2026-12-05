@@ -8,6 +8,14 @@
       "test": "tests/unit/omnia/src/__tests__/proposal-signature-main-path.test.ts",
       "config": "tests/jest/omnia.cjs"
     },
+    "AUTH-10": {
+      "file": "packages/proof-anchor/src/service.ts",
+      "find": "      txId: observedTxId,",
+      "replace": "      ...(check.txId ? { txId: check.txId } : {}),",
+      "test": "tests/unit/proof-anchor/src/__tests__/r3-anchoring.test.ts",
+      "config": "tests/jest/proof-anchor.cjs",
+      "pattern": "confirmation may not re-point the anchor at another transaction"
+    },
     "AUTH-2": {
       "file": "packages/omnia/src/sign.ts",
       "find": "      if (prior.status === 'pending' && h.status !== 'pending') {\n        if (htlcTermsChanged(prior, h)) {",
@@ -80,10 +88,27 @@
     },
     "CONC-10": {
       "file": "packages/omnia/src/relay-client.ts",
-      "find": "        // Roll back the optimistic local write — but not the sequence: nothing\n        // was co-signed, and the signed sequence can never be re-signed.\n        channels.set(channelId, advancePastFailedUpdate(channel, result.channel.currentSequence));",
-      "replace": "        channels.set(channelId, channel);",
+      "find": "  const base = live && live.currentSequence > signedSequence ? live : snapshot;",
+      "replace": "  const base = snapshot;",
       "test": "tests/unit/omnia/src/__tests__/relay-client.test.ts",
-      "config": "tests/jest/omnia.cjs"
+      "config": "tests/jest/omnia.cjs",
+      "pattern": "rolls back from the live entry"
+    },
+    "CONC-11": {
+      "file": "packages/proof-anchor/src/service.ts",
+      "find": "    const saved = await this.journal.saveRecord(next, { expectedRevision: record.revision ?? 0 });",
+      "replace": "    const saved = await this.journal.saveRecord(next);",
+      "test": "tests/unit/proof-anchor/src/__tests__/r3-anchoring.test.ts",
+      "config": "tests/jest/proof-anchor.cjs",
+      "pattern": "does not resurrect a reorged anchor from a check computed before the reorg"
+    },
+    "CONC-12": {
+      "file": "packages/proof-anchor/src/durable-journal.ts",
+      "find": "            if (existing.status !== 'submitting') return { abort: 'advanced' };",
+      "replace": "            if (false) return { abort: 'advanced' };",
+      "test": "tests/unit/proof-anchor/src/__tests__/r3-anchoring.test.ts",
+      "config": "tests/jest/proof-anchor.cjs",
+      "pattern": "does not turn a concurrently submitted anchor into ambiguous"
     },
     "CONC-2": {
       "file": "packages/omnia/src/integration.ts",
@@ -162,6 +187,55 @@
       "test": "tests/unit/omnia-host/src/__tests__/r2-host-regressions.test.ts",
       "config": "tests/jest/omnia-host.cjs",
       "pattern": "leaves an unproven close closing and closes only at confirmation depth"
+    },
+    "EVIDENCE-10": {
+      "edits": [
+        {
+          "file": "packages/proofgraph/src/verify.ts",
+          "find": "    const dataHash = node.data?.['hash'];\n    if (dataHash !== undefined && dataHash !== node.refId) {",
+          "replace": "    const dataHash = node.data?.['hash'];\n    if (false) {"
+        },
+        {
+          "file": "packages/proofgraph/src/verify.ts",
+          "find": "    const data = { ...(node.data ?? {}), hash: node.refId } as AnchorVerificationInput;",
+          "replace": "    const data = { hash: node.refId, ...(node.data ?? {}) } as AnchorVerificationInput;"
+        }
+      ],
+      "test": "tests/unit/proofgraph/src/__tests__/anchor-integrity.test.ts",
+      "config": "tests/jest/proofgraph.cjs",
+      "pattern": "a graph claiming an unmined root is invalid even if data.hash names a mined root"
+    },
+    "EVIDENCE-11": {
+      "file": "packages/proofgraph/src/anchor.ts",
+      "find": "  if (requested === 'confirmed' && !hasConfirmationDepth(observation)) {",
+      "replace": "  if (false) {",
+      "test": "tests/unit/proofgraph/src/__tests__/anchor-integrity.test.ts",
+      "config": "tests/jest/proofgraph.cjs",
+      "pattern": "does not record confirmed from a bare status string"
+    },
+    "EVIDENCE-12": {
+      "file": "packages/proofgraph/src/verify.ts",
+      "find": "    valid: invalidAnchors.length === 0 && (skipped === 0 || options.requireTxId === false),",
+      "replace": "    valid: invalidAnchors.length === 0,",
+      "test": "tests/unit/proofgraph/src/__tests__/anchor-integrity.test.ts",
+      "config": "tests/jest/proofgraph.cjs",
+      "pattern": "folds skipped anchors into valid and reports their ids"
+    },
+    "EVIDENCE-13": {
+      "file": "packages/proof-anchor/src/service.ts",
+      "find": "    const confirmedEnough = check.status === 'confirmed'\n      && typeof check.confirmations === 'number'\n      && check.confirmations >= this.finality.minConfirmations;",
+      "replace": "    const confirmedEnough = check.status === 'confirmed';",
+      "test": "tests/unit/proof-anchor/src/__tests__/r3-anchoring.test.ts",
+      "config": "tests/jest/proof-anchor.cjs",
+      "pattern": "does not persist confirmed for a hash reported below minConfirmations"
+    },
+    "EVIDENCE-14": {
+      "file": "packages/proof-anchor/src/providers/native-node.ts",
+      "find": "      if (confirmations >= finality.minConfirmations && carriesCommitment) {",
+      "replace": "      if (confirmations >= finality.minConfirmations) {",
+      "test": "tests/unit/proof-anchor/src/__tests__/r3-anchoring.test.ts",
+      "config": "tests/jest/proof-anchor.cjs",
+      "pattern": "does not confirm a transaction that does not carry the commitment"
     },
     "EVIDENCE-2": {
       "file": "packages/omnia/src/channel.ts",
