@@ -500,6 +500,14 @@
       "test": "tests/unit/chain-provider/src/__tests__/verify-deposit.test.ts",
       "config": "tests/jest/chain-provider.cjs",
       "pattern": "rejects a non-canonical coin amount instead of reading its prefix"
+    },
+    "EVIDENCE-18": {
+      "file": "packages/chain-provider/src/providers/minima-rpc.ts",
+      "find": "    let raw: unknown;\n    try {\n      raw = await this.client.runCommand('txpow', { txpowid });\n    } catch (error) {\n      // Only a successful response with no body means \"not found\". A failure\n      // to ask must reach the caller as unreadable (R3-DEP-3).\n      throw new ChainUnavailableError('transaction lookup', { cause: error });\n    }\n    return mapMinimaTransaction(txpowid, raw);",
+      "replace": "    try {\n      const raw = await this.client.runCommand('txpow', { txpowid });\n      return mapMinimaTransaction(txpowid, raw);\n    } catch {\n      return null;\n    }",
+      "test": "tests/unit/chain-provider/src/__tests__/r3-chain-errors.test.ts",
+      "config": "tests/jest/chain-provider.cjs",
+      "pattern": "throws ChainUnavailableError when the transaction lookup fails"
     }
   }
 }

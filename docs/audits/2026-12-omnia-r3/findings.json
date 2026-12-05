@@ -335,7 +335,7 @@
       "severity": "high",
       "package": "chain-provider",
       "title": "Transport failures are erased to null, so a 500/timeout is reported as a reorged anchor",
-      "status": "open",
+      "status": "fixed",
       "probe": "probes/dep-3-rpc-error-is-reorged.cjs",
       "mechanism": "getTransaction/getCoin wrap every read in catch { return null }. proof-anchor's native check then maps a missing tx on a confirmed record to `reorged`. A 500, timeout or aborted request during check() therefore reports a final anchor as reorged and drives reconcile/retry off transport noise; the probe shows a 500 and a genuine {found:false} produce identical output.",
       "evidence": [
@@ -345,7 +345,8 @@
         "packages/proof-anchor/src/providers/native-node.ts:112",
         "packages/chain-provider/src/types.ts:219"
       ],
-      "fix": "Map only an explicit not-found to null; let transport/parse failures throw a typed error, and keep the record unchanged when a read is unreadable."
+      "fix": "Map only an explicit not-found to null; let transport/parse failures throw a typed error, and keep the record unchanged when a read is unreadable.",
+      "commit": "44a4199f"
     },
     {
       "id": "R3-DEP-4",
