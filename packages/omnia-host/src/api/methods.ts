@@ -3527,6 +3527,16 @@ function registerPreparedPayMethods(
       const stored = context.poolPositions!.get(positionId);
       if (!stored) throw new Error(`Pool position ${positionId} not found`);
       if (!stored.allocation) throw new Error(`Pool position ${positionId} has no allocation`);
+      // R3-HOST-3: one payout releases one allocation. The evidence is
+      // consumed per position, so re-allocating the same capital cannot be
+      // released again with the same transaction.
+      const usedEvidence: string[] = Array.isArray((stored as unknown as { recoveryEvidence?: string[] }).recoveryEvidence)
+        ? (stored as unknown as { recoveryEvidence: string[] }).recoveryEvidence
+        : [];
+      const normalizedEvidence = evidenceRef.replace(/^0x/i, '').toLowerCase();
+      if (usedEvidence.includes(normalizedEvidence)) {
+        throw new Error('recovery evidence has already released an allocation');
+      }
       const expectedRevision = poolRevision(stored.position.poolId);
       const poolRegistry = poolRegistryFor(stored.position.poolId, stored.registry);
       const check = await verifier({
@@ -3559,7 +3569,13 @@ function registerPreparedPayMethods(
         recovery,
       }, poolRegistry);
       commitPoolRegistry(stored.position.poolId, released.registry, expectedRevision);
-      context.poolPositions!.set(positionId, { ...stored, position: released.position, registry: released.registry, allocation: undefined });
+      context.poolPositions!.set(positionId, {
+        ...stored,
+        position: released.position,
+        registry: released.registry,
+        allocation: undefined,
+        recoveryEvidence: [...usedEvidence, normalizedEvidence],
+      } as unknown as typeof stored);
       return { success: true, position: jsonSafe(released.position), registry: jsonSafe(released.registry) };
     });
   };

@@ -79,6 +79,23 @@ describe('chain-backed allocation recovery verifier', () => {
     });
     await expect(accepting(claim)).resolves.toEqual({ valid: true });
 
+    const wrongTransaction = createChainAllocationRecoveryVerifier({
+      chainProvider: {
+        getTip: async () => ({ block: 10, hash: '0x01' }),
+        getTransaction: async () => ({
+          txpowid: '0x' + '99'.repeat(32),
+          block: 8,
+          inputs: [],
+          outputs: [{ address: LP_ADDRESS, amount: '1', tokenId: '0x00' }],
+        }),
+      } as never,
+      positionOf: () => position(),
+    });
+    await expect(wrongTransaction(claim)).resolves.toMatchObject({
+      valid: false,
+      reason: expect.stringMatching(/does not match/),
+    });
+
     const wrongAddress = createChainAllocationRecoveryVerifier({
       chainProvider: chainWith({
         block: 8,

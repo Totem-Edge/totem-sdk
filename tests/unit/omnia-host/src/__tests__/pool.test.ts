@@ -125,6 +125,19 @@ describe('pool host API', () => {
     });
     expect(paid).toMatchObject({ success: true, position: { amount: '99000' } });
     expect((paid as any).signedTransition).toBeDefined();
+
+    // R3-HOST-3: the same payout cannot release a later allocation.
+    await methods.get('omnia/allocatePoolCapital')!({
+      positionId,
+      amount: '1000',
+      allocationType: 'manual-reserve',
+      purpose: 'community-liquidity',
+      target: { type: 'reserve', purpose: 'contingency' },
+    });
+    await expect(methods.get('omnia/releasePoolAllocation')!({
+      positionId,
+      recovery: { evidenceRef: 'channel-close-tx', recoveredAmount: (10n ** 60n).toString() },
+    })).rejects.toThrow(/already released/);
   });
 
   it('OMN-030: rejects a funding coin that is not owned by the claimed LP', async () => {

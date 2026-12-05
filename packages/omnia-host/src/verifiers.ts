@@ -118,6 +118,14 @@ export function createChainAllocationRecoveryVerifier(
     if (!transaction) {
       return { valid: false, reason: `recovery evidence ${claim.evidenceRef} is not a known transaction` };
     }
+    // R3-HOST-3: the body must be the transaction the claim names. A provider
+    // that answers a different payout body for the ref must not release capital.
+    if (normalizeHex(transaction.txpowid) !== evidenceRef) {
+      return {
+        valid: false,
+        reason: `recovery evidence transaction ${transaction.txpowid} does not match ${claim.evidenceRef}`,
+      };
+    }
     if (typeof transaction.block !== 'number') {
       return { valid: false, reason: `recovery evidence ${claim.evidenceRef} is not included in a block` };
     }
