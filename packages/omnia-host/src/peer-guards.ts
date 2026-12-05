@@ -173,9 +173,27 @@ export function assertFactoryCloseSettlement(
   factory: ChannelFactory,
   payload: { factoryId?: unknown; txId?: unknown; finalAllocations?: unknown; settlementTxHex?: unknown },
   expected?: { settlementTxHex?: string },
+  senderPubkey?: string,
 ): void {
   if (payload.factoryId !== factory.factoryId) {
     throw new Error('FACTORY_CLOSE_FINALIZED factoryId does not match the local factory');
+  }
+  // R3-HOST-1: a close claim must come from a participant. The transport peer
+  // is not authority by itself, but a non-participant has no standing to
+  // finalize this factory at all.
+  if (senderPubkey !== undefined && senderPubkey !== '') {
+    const sender = normalizeHex(senderPubkey);
+    // Only a key digest can be mapped to a participant. A transport label
+    // (e.g. a relay name) is not an identity here; the signature checks and the
+    // settlement split still apply.
+    if (/^[0-9a-f]{64}$/i.test(sender)) {
+      const participant = factory.participants.some(
+        (candidate) => normalizeHex(candidate.publicKeyDigest) === sender,
+      );
+      if (!participant) {
+        throw new Error('FACTORY_CLOSE_FINALIZED came from a sender that is not a factory participant');
+      }
+    }
   }
   if (typeof payload.txId !== 'string' || payload.txId.length === 0) {
     throw new Error('FACTORY_CLOSE_FINALIZED carries no settlement txId');

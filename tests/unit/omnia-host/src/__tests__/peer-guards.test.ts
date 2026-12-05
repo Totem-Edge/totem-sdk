@@ -414,6 +414,24 @@ describe('assertFactoryCloseSettlement (CAN-019)', () => {
     )).not.toThrow();
   });
 
+  it('R3-HOST-1 refuses a close from a sender that is not a factory participant', () => {
+    expect(() => assertFactoryCloseSettlement(
+      factory({ allocations: { A: 60n, B: 40n } } as never),
+      { factoryId: 'factory-1', txId: '0xabc', finalAllocations: { A: 60n, B: 40n } },
+      undefined,
+      '0x' + '99'.repeat(32),
+    )).toThrow(/not a factory participant/);
+  });
+
+  it('R3-HOST-1 accepts a close from a participant', () => {
+    expect(() => assertFactoryCloseSettlement(
+      factory({ allocations: { A: 60n, B: 40n } } as never),
+      { factoryId: 'factory-1', txId: '0xabc', finalAllocations: { A: 60n, B: 40n } },
+      undefined,
+      PKD_A,
+    )).not.toThrow();
+  });
+
   it('rejects a close with different allocations', () => {
     expect(() => assertFactoryCloseSettlement(
       factory({ allocations: { A: 60n, B: 40n } } as never),

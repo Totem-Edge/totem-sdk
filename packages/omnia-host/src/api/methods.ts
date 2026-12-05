@@ -290,7 +290,7 @@ export async function settlementInclusion(
   request: {
     txpowId?: string;
     fundingCoinId?: string;
-    outputs?: Array<{ address: string; amount: bigint }>;
+    outputs?: Array<{ address: string; amount: bigint; tokenId?: string }>;
     minConfirmations?: number;
   },
 ): Promise<SettlementInclusion> {
@@ -323,6 +323,43 @@ export async function settlementInclusion(
     try {
       const transaction = await chain.getTransaction(request.txpowId);
       if (transaction && typeof transaction.block === 'number') {
+        // R3-HOST-2: the body must be the transaction we asked about, and it
+        // must pay the settlement we expect. A mined body at a coincidental id,
+        // or one that pays someone else, is not inclusion evidence.
+        const normalize = (value: string | undefined): string =>
+          (value ?? '').replace(/^0x/i, '').toLowerCase();
+        if (typeof transaction.txpowid === 'string' && transaction.txpowid.length > 0
+          && normalize(transaction.txpowid) !== normalize(request.txpowId)) {
+          return {
+            confirmed: false,
+            included: false,
+            depth: null,
+            reason: 'transaction body does not match the requested settlement id',
+          };
+        }
+        const expected = request.outputs ?? [];
+        if (expected.length > 0) {
+          const remaining = (transaction.outputs ?? []).map((output) => ({
+            address: normalize(output.address),
+            amount: coinAmountAtoms({ amount: output.amount }),
+            token: normalize(output.tokenId ?? '0x00'),
+          }));
+          for (const want of expected) {
+            const index = remaining.findIndex((candidate) =>
+              candidate.address === normalize(want.address)
+              && candidate.amount === want.amount
+              && candidate.token === normalize(want.tokenId ?? '0x00'));
+            if (index < 0) {
+              return {
+                confirmed: false,
+                included: false,
+                depth: null,
+                reason: `transaction does not pay ${want.amount.toString()} atoms to ${want.address}`,
+              };
+            }
+            remaining.splice(index, 1);
+          }
+        }
         const depth = confirmationDepth(transaction.block, tip);
         if (depth !== null && depth >= required) return { confirmed: true, included: true, depth };
         return {

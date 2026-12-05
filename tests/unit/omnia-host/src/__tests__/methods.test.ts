@@ -229,7 +229,12 @@ describe('settlementInclusion (R2-HOST-1)', () => {
   it('reports the depth of the settlement transaction, not of a nearby coin', async () => {
     const chainProvider = {
       getTip: async () => ({ block: 500 }),
-      getTransaction: async () => ({ txpowid: '0xsettle', block: 495, inputs: [], outputs: [] }),
+      getTransaction: async () => ({
+        txpowid: '0xsettle',
+        block: 495,
+        inputs: [],
+        outputs: [{ address: payout, amount: '1', tokenId: '0x00' }],
+      }),
       getCoins: async () => [{ coinid: 'c1', address: payout, amount: '1', tokenid: '0x00', spent: false, created: '400' }],
     } as any;
 
@@ -239,6 +244,38 @@ describe('settlementInclusion (R2-HOST-1)', () => {
     );
 
     expect(result).toEqual({ confirmed: true, included: true, depth: 5 });
+  });
+
+  it('R3-HOST-2 rejects a body that is not the settlement it was asked about', async () => {
+    const chainProvider = {
+      getTip: async () => ({ block: 500 }),
+      getTransaction: async () => ({ txpowid: '0xother', block: 495, inputs: [], outputs: [] }),
+    } as any;
+
+    const result = await settlementInclusion({ chainProvider }, { txpowId: '0xsettle', minConfirmations: 1 });
+
+    expect(result.confirmed).toBe(false);
+    expect(result.reason).toMatch(/does not match the requested settlement id/);
+  });
+
+  it('R3-HOST-2 rejects a body that does not pay the settlement output', async () => {
+    const chainProvider = {
+      getTip: async () => ({ block: 500 }),
+      getTransaction: async () => ({
+        txpowid: '0xsettle',
+        block: 495,
+        inputs: [],
+        outputs: [{ address: 'MxOperator', amount: '1', tokenId: '0x00' }],
+      }),
+    } as any;
+
+    const result = await settlementInclusion(
+      { chainProvider },
+      { txpowId: '0xsettle', outputs: [{ address: payout, amount: amountToAtoms('1') }], minConfirmations: 1 },
+    );
+
+    expect(result.confirmed).toBe(false);
+    expect(result.reason).toMatch(/does not pay/);
   });
 
   it('keeps a settlement in its tip block pending', async () => {

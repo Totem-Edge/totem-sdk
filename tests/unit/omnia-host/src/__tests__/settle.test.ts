@@ -11,6 +11,7 @@
 import os from 'node:os';
 import {
   DefaultEltooPaymentProgram,
+  deserializeTxDraft,
   type OmniaChannel,
 } from '@totemsdk/omnia';
 import type { ChannelFactory } from '@totemsdk/omnia-factory';
@@ -99,6 +100,14 @@ describe('OMN-172 cooperative settlement confirmation', () => {
     // Broadcast succeeds, but the chain cannot yet prove inclusion.
     let tip: number | null = null;
     let settledBlock: number | null = null;
+    // R3-HOST-2: inclusion evidence must pay the settlement the caller expects.
+    const settlementOutputs = () => {
+      const live = context.channels.get(channel.channelId) ?? channel;
+      return live.parties.map((party) => ({
+        address: party.settlementAddress ?? '',
+        amount: live.balances[party.partyId] ?? 0n,
+      }));
+    };
     const chainProvider = {
       submitTransaction: jest.fn(async () => ({ success: true, txpowid: 'tx-settle' })),
       getTip: jest.fn(async () => {
@@ -106,7 +115,7 @@ describe('OMN-172 cooperative settlement confirmation', () => {
         return { block: tip, hash: '0x' + '99'.repeat(32) };
       }),
       getTransaction: jest.fn(async (txpowid: string) => (
-        settledBlock === null ? null : { txpowid, block: settledBlock, inputs: [], outputs: [] }
+        settledBlock === null ? null : { txpowid, block: settledBlock, inputs: [], outputs: settlementOutputs() }
       )),
     };
 

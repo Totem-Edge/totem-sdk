@@ -5,6 +5,7 @@
 import os from 'node:os';
 import {
   DefaultEltooPaymentProgram,
+  deserializeTxDraft,
   signRequestPayload,
   type OmniaChannel,
 } from '@totemsdk/omnia';
@@ -93,6 +94,13 @@ describe('omnia prepareSettle / submitSettle', () => {
       isConnected: jest.fn(() => true),
     };
     const submitTransaction = jest.fn(async () => ({ success: true, txpowid: 'tx-settle' }));
+    const settlementOutputs = () => {
+      const live = context.channels.get(channel.channelId) ?? channel;
+      return live.parties.map((party) => ({
+        address: party.settlementAddress ?? '',
+        amount: live.balances[party.partyId] ?? 0n,
+      }));
+    };
     const context = {
       channels: new Map([[channel.channelId, channel]]),
       preparedSettle: new Map(),
@@ -109,7 +117,7 @@ describe('omnia prepareSettle / submitSettle', () => {
       chainProvider: {
         submitTransaction,
         getTip: async () => ({ block: 42, hash: '0x' + '99'.repeat(32) }),
-        getTransaction: async (txpowid: string) => ({ txpowid, block: 41, inputs: [], outputs: [] }),
+        getTransaction: async (txpowid: string) => ({ txpowid, block: 41, inputs: [], outputs: settlementOutputs() }),
       },
       localParticipant: { partyId: 'alice', publicKeyDigest: signing.publicKeyDigest, addressIndex: 0 },
       custodyMode: 'self',

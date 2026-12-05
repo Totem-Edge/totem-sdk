@@ -1012,6 +1012,7 @@ export function createOmniaHost(
                   factory,
                   payload,
                   closeSettlements.get(factory.factoryId),
+                  peer?.pubkey,
                 );
                 // R2-HOST-6: a spent factory coin only proves *something* spent
                 // it. OMN-172 requires the settlement transaction to be included

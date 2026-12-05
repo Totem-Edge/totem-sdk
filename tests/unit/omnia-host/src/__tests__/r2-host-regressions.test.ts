@@ -216,10 +216,17 @@ describe('R2-HOST-4 submit* locking', () => {
       disconnect: jest.fn(),
       isConnected: jest.fn(() => true),
     };
+    const settlementOutputs = () => {
+      const live = context.channels.get(channel.channelId) ?? channel;
+      return live.parties.map((party) => ({
+        address: party.settlementAddress ?? '',
+        amount: live.balances[party.partyId] ?? 0n,
+      }));
+    };
     const chain = {
       submitTransaction: jest.fn(async () => ({ success: true, txpowid: 'tx-settle' })),
       getTip,
-      getTransaction: async (txpowid: string) => ({ txpowid, block: 41, inputs: [], outputs: [] }),
+      getTransaction: async (txpowid: string) => ({ txpowid, block: 41, inputs: [], outputs: settlementOutputs() }),
     };
     const context = {
       channels: new Map([[channel.channelId, channel]]),
@@ -456,7 +463,12 @@ describe('R2-HOST-3 durable pending closes', () => {
     const channelStore = new Map([[channel.channelId, channel as OmniaChannel]]);
     const chain = {
       getTip: async () => ({ block: 100 }),
-      getTransaction: async (txpowid: string) => ({ txpowid, block: 90, inputs: [], outputs: [] }),
+      getTransaction: async (txpowid: string) => ({
+        txpowid,
+        block: 90,
+        inputs: [],
+        outputs: [{ address: '0x' + '44'.repeat(32), amount: atoms('600') as unknown as string }],
+      }),
       getCoin: async (coinId: string) => ({
         coinid: coinId, amount: '1000', address: channel.fundingAddress,
         tokenid: '0x00', spent: false, created: '1',
@@ -533,7 +545,15 @@ describe('R2-HOST-3 durable pending closes', () => {
     const chain = {
       submitTransaction: jest.fn(async () => ({ success: true, txpowid: 'tx-durable' })),
       getTip: async () => ({ block: 42 }),
-      getTransaction: async (txpowid: string) => ({ txpowid, block: txBlock, inputs: [], outputs: [] }),
+      getTransaction: async (txpowid: string) => ({
+        txpowid,
+        block: txBlock,
+        inputs: [],
+        outputs: (context.channels.get(channel.channelId) ?? channel).parties.map((party) => ({
+          address: party.settlementAddress ?? '',
+          amount: (context.channels.get(channel.channelId) ?? channel).balances[party.partyId] ?? 0n,
+        })),
+      }),
     };
     const context = {
       channels: new Map([[channel.channelId, channel]]),
