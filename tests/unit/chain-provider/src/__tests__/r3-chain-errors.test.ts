@@ -38,6 +38,14 @@ describe('R3-DEP-3 chain reads distinguish failure from absence', () => {
     await expect(provider.getCoin('0xabc')).rejects.toBeInstanceOf(ChainUnavailableError);
   });
 
+  it('R3-DEP-4 reports a broadcast without a txpowid as a failure', async () => {
+    const provider = providerWith({ sendTransaction: async () => ({}) });
+    await expect(provider.broadcastTxPoW('0x00')).resolves.toEqual({
+      success: false,
+      message: 'node did not return a txpowid',
+    });
+  });
+
   it('returns null when a successful coin export carries no coin', async () => {
     const provider = providerWith({
       coinExport: async () => ({ coinproof: {} }),

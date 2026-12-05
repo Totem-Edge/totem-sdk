@@ -268,7 +268,13 @@ export async function postCommand(
       try {
         envelope = JSON.parse(text) as MinimaEnvelope;
       } catch {
-        return text;
+        // R3-DEP-4: a 200 with a non-JSON body (a proxy error page, a captive
+        // portal, a restarting node) is a failed command, not data.
+        throw new MinimaRpcError(
+          'non-JSON response (expected a Minima RPC envelope)',
+          commandString,
+          text.slice(0, 200),
+        );
       }
 
       if (envelope.status === false) {
@@ -326,7 +332,11 @@ export async function postCommand(
     try {
       envelope = JSON.parse(raw.bodyText) as MinimaEnvelope;
     } catch {
-      return raw.bodyText;
+      throw new MinimaRpcError(
+        'non-JSON response (expected a Minima RPC envelope)',
+        commandString,
+        raw.bodyText.slice(0, 200),
+      );
     }
     if (envelope.status === false) {
       throw new MinimaRpcError(

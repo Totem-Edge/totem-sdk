@@ -263,9 +263,13 @@ export class MinimaRpcProvider implements ChainStateProvider, DepositVerifier {
       // node mines it into a block. `txnminepost` only posts the TxPoW (via the
       // peer NIO path) and does not get it mined.
       const result = await this.client.sendTransaction(txpowHex);
+      if (!result?.txpowid) {
+        // R3-DEP-4: no txpowid means the node did not accept a transaction.
+        return { success: false, message: 'node did not return a txpowid' };
+      }
       return {
         success: true,
-        txpowid: result?.txpowid,
+        txpowid: result.txpowid,
         message: 'broadcast via MinimaRpc sendtransaction',
       };
     } catch (e) {

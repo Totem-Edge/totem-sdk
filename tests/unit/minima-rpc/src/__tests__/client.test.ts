@@ -582,3 +582,21 @@ describe('probeDeterministicAddress (CAN-005)', () => {
     expect(probe.reason).toMatch(/newaddress/);
   });
 });
+
+
+describe('R3-DEP-4 a non-JSON 200 is a failed command', () => {
+  it('rejects instead of returning the body as data', async () => {
+    const originalFetch = global.fetch;
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      text: async () => 'Bad Gateway',
+    })) as unknown as typeof fetch;
+    try {
+      await expect(postCommand({ host: '127.0.0.1', port: 9002 } as never, 'status'))
+        .rejects.toThrow(/non-JSON/);
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+});
