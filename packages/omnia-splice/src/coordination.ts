@@ -284,6 +284,10 @@ export function createSpliceCoordination(deps: SpliceCoordinationDeps): SpliceCo
   // Acceptor-side reservations awaiting confirmation (commit) or TTL (burn).
   const pendingAcceptances = new Map<string, SpliceAcceptance>();
   const burnTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  // R3-AUTH-1: an abandoned attempt must release the channel it quiesced, not
+  // just its lease. The closure captures the pre-quiesce channel for this
+  // splice so the TTL timer can put it back.
+  const attemptRestores = new Map<string, () => void>();
 
   /**
    * R2-SPL-2: the outcome the acceptor co-signed for a splice, remembered next
@@ -304,6 +308,9 @@ export function createSpliceCoordination(deps: SpliceCoordinationDeps): SpliceCo
       clearTimeout(timer);
       burnTimers.delete(spliceId);
     }
+    const restore = attemptRestores.get(spliceId);
+    attemptRestores.delete(spliceId);
+    restore?.();
     void leaseProvider.wotsLease.burnReservation(pending.acceptorReservationId, reason).catch(() => {});
   };
 
@@ -423,8 +430,14 @@ export function createSpliceCoordination(deps: SpliceCoordinationDeps): SpliceCo
      * while an HTLC is pending, so no HTLC is lost.
      */
     const restoreChannel = (local: QuiescedChannel | undefined): void => {
-      if (local && !wasQuiesced) {
-        const { quiesceSignedState, ...rest } = local;
+      // R3-AUTH-1: the base may already have been quiesced (a retry, or the
+      // caller passed a quiesced channel). Re-open on the signed quiesce state
+      // in that case too — restoring the quiesced object would leave the
+      // channel stranded exactly as before.
+      const quiesced = local
+        ?? (previous.status === 'quiesced' ? (previous as QuiescedChannel) : undefined);
+      if (quiesced) {
+        const { quiesceSignedState, ...rest } = quiesced;
         const reopened = {
           ...rest,
           status: 'active',
@@ -441,6 +454,7 @@ export function createSpliceCoordination(deps: SpliceCoordinationDeps): SpliceCo
     const forgetAttempt = (spliceId: string): void => {
       pendingAcceptances.delete(spliceId);
       acceptedExpectations.delete(spliceId);
+      attemptRestores.delete(spliceId);
       const timer = burnTimers.get(spliceId);
       if (timer) {
         clearTimeout(timer);
@@ -453,6 +467,7 @@ export function createSpliceCoordination(deps: SpliceCoordinationDeps): SpliceCo
     try {
       local = await ensureQuiesced(channel, leaseProvider);
       channels.set(local.channelId, local);
+      attemptRestores.set(proposal.spliceId, () => restoreChannel(local));
       acceptance = await acceptSplice(local, proposal, leaseProvider, {
         verifySignature: verify,
         ...(authorize ? { authorize } : {}),
@@ -729,6 +744,7 @@ export function createSpliceCoordination(deps: SpliceCoordinationDeps): SpliceCo
     // recorded as used for a splice we could not verify.
     pendingAcceptances.delete(spliceId);
     acceptedExpectations.delete(spliceId);
+    attemptRestores.delete(spliceId);
     const timer = burnTimers.get(spliceId);
     if (timer) {
       clearTimeout(timer);

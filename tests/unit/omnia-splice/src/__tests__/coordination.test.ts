@@ -979,6 +979,53 @@ describe('AUTH-9 splice acceptance requires an explicit authorisation (R2-SPL-5)
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// R3-AUTH-1 — an abandoned attempt releases the channel, not just the lease.
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('R3-AUTH-1 the TTL burn re-opens the channel', () => {
+  beforeEach(() => {
+    _resetChannelWatermarks();
+  });
+
+  it('restores the quiesced channel when the attempt is abandoned', async () => {
+    jest.useRealTimers();
+    const alice = makeLeaseProvider(PKD_ALICE);
+    const q = await quiesceChannel(makeChannel(), alice.lp);
+    const proposal = await proposeSpliceIn(
+      q,
+      NEW_COIN_ID,
+      500n,
+      alice.lp,
+      { alice: 1000n, bob: 500n },
+      SPLICE_COIN_ADDRESS,
+    );
+    const bob = makeLeaseProvider(PKD_BOB);
+    const channels = new Map<string, OmniaChannel | QuiescedChannel>([[q.channelId, q]]);
+    const splice = createSpliceCoordination({
+      channels,
+      leaseProvider: bob.lp,
+      verifySignature: mockVerify,
+      requireBroadcast: false,
+      ttlMs: 20,
+    });
+
+    const sent: Array<{ type: string; payload: unknown }> = [];
+    await splice.handlers.SPLICE_PROPOSAL!(
+      directContext(proposal, createOmniaCoordination({}).store, sent),
+    );
+    expect(sent.map((message) => message.type)).toContain('SPLICE_ACCEPT');
+    expect((channels.get(q.channelId) as QuiescedChannel).status).toBe('quiesced');
+
+    // The peer never finalizes. The reservation TTL fires and the attempt is
+    // abandoned; the channel must not stay quiesced.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const restored = channels.get(q.channelId)!;
+    expect(restored.status).toBe('active');
+    expect(bob.wotsLease.burnReservation).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // R2-SPL-2 — the acceptor must observe and store the on-chain successor itself.
 // A SPLICE_FINALIZED message is a claim: the peer names a transaction, never the
 // successor coin, so only chain observation can bind the live channel coin.
