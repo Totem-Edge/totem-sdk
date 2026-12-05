@@ -41,6 +41,7 @@ import {
 } from '@totemsdk/p2p-hub';
 import { createHostMethods, reconcilePendingCloses, recoverPendingSplices, settlementInclusion, type HostApiContext, type OperationStoreLike, type PendingSettlementClose, type PendingFactoryClose } from './api/methods.js';
 import { ReplyCache } from './reply-cache.js';
+import { assertFinalizedChannelId, factoryLockKey } from './channel-lock.js';
 import {
   acceptFactory,
   assertFactoryFinalized,
@@ -701,6 +702,8 @@ export function createOmniaHost(
       const factoryFundingSignatures = new Map<string, string>();
 
       const onSpliceMessage = (peer: any, msg: any): Promise<void> => withChannelLock(channelLockKey(msg), async () => {
+        // R3-HOST-10: the lock key and the record must name the same channel.
+        assertFinalizedChannelId(msg);
         if (!spliceLeaseProvider || !channelStore) return;
         if (msg?.type !== 'SPLICE_PROPOSAL' && msg?.type !== 'SPLICE_FINALIZED') return;
         const payload = (msg.payload ?? {}) as Record<string, any>;
@@ -879,7 +882,7 @@ export function createOmniaHost(
       const vcReplies = new ReplyCache();
 
       // R2-CON-5: factory records are one object; every writer takes `factory:<id>`.
-      const onFactoryMessage = (peer: any, msg: any): Promise<void> => withChannelLock(`factory:${channelLockKey(msg)}`, async () => {
+      const onFactoryMessage = (peer: any, msg: any): Promise<void> => withChannelLock(factoryLockKey(msg), async () => {
         if (!factories || !localBundle) return;
         if (
           msg?.type !== 'FACTORY_PROPOSAL' &&

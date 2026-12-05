@@ -54,3 +54,39 @@ export function channelLockKey(message: unknown): string {
   const candidate = msg.channelId ?? payload.channelId ?? payload.spliceId ?? payload.vcId ?? payload.factoryId;
   return typeof candidate === 'string' && candidate.length > 0 ? candidate : 'peer';
 }
+
+
+/**
+ * R3-HOST-10: the factory lock must follow the factory the handler mutates, not
+ * the peer's `channelId`. Two messages for one factory labelled with different
+ * channel ids used to run concurrently.
+ */
+export function factoryLockKey(message: unknown): string {
+  const msg = (message ?? {}) as { payload?: Record<string, unknown> };
+  const payload = (msg.payload ?? {}) as Record<string, unknown>;
+  const factoryId = payload['factoryId'];
+  const id = typeof factoryId === 'string' && factoryId.length > 0
+    ? factoryId
+    : channelLockKey(msg);
+  return `factory:${id}`;
+}
+
+/**
+ * R3-HOST-10: a finalized splice must name the channel the message arrived on;
+ * otherwise the lock key and the record being written disagree.
+ */
+export function assertFinalizedChannelId(message: unknown): void {
+  const msg = (message ?? {}) as {
+    type?: unknown;
+    channelId?: unknown;
+    payload?: Record<string, unknown>;
+  };
+  if (msg.type !== 'SPLICE_FINALIZED') return;
+  const payload = (msg.payload ?? {}) as Record<string, unknown>;
+  const named = payload['channelId'];
+  if (typeof named === 'string' && named.length > 0 && msg.channelId !== named) {
+    throw new Error(
+      `SPLICE_FINALIZED channelId ${named} does not match the message channel ${String(msg.channelId)}`,
+    );
+  }
+}
