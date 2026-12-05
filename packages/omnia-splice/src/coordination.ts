@@ -357,9 +357,14 @@ export function createSpliceCoordination(deps: SpliceCoordinationDeps): SpliceCo
     const inFlight = [...pendingAcceptances.values()].find(
       (accepted) => accepted.channelId === proposal.channelId,
     );
-    if (inFlight) {
+    // R3-AUTH-2: the in-memory map is empty after a restart. The quiesced
+    // channel carries the live splice id, so a second splice cannot be admitted
+    // against the same coin and sequence just because the process restarted.
+    const persistedSpliceId = (channel as { liveSpliceId?: string }).liveSpliceId;
+    const liveSpliceId = inFlight?.spliceId ?? persistedSpliceId;
+    if (liveSpliceId && liveSpliceId !== proposal.spliceId) {
       throw new Error(
-        `splice ${inFlight.spliceId} is already in flight for channel ${proposal.channelId}; `
+        `splice ${liveSpliceId} is already in flight for channel ${proposal.channelId}; `
         + `refusing concurrent splice proposal ${proposal.spliceId} (R2-SPL-7)`,
       );
     }
@@ -437,7 +442,10 @@ export function createSpliceCoordination(deps: SpliceCoordinationDeps): SpliceCo
       const quiesced = local
         ?? (previous.status === 'quiesced' ? (previous as QuiescedChannel) : undefined);
       if (quiesced) {
-        const { quiesceSignedState, ...rest } = quiesced;
+        // Strip the in-flight marker: the attempt is over and the channel is
+      // usable again (R3-AUTH-2).
+      const { quiesceSignedState, liveSpliceId: _liveSpliceId, ...rest } = quiesced;
+      void _liveSpliceId;
         const reopened = {
           ...rest,
           status: 'active',
@@ -511,6 +519,10 @@ export function createSpliceCoordination(deps: SpliceCoordinationDeps): SpliceCo
     }
 
     pendingAcceptances.set(proposal.spliceId, acceptance);
+    const quiescedNow = channels.get(proposal.channelId) as QuiescedChannel | undefined;
+    if (quiescedNow) {
+      channels.set(proposal.channelId, { ...quiescedNow, liveSpliceId: proposal.spliceId });
+    }
     // R2-SPL-2: remember what we just signed up for, so SPLICE_FINALIZED can be
     // checked against the splice outcome rather than the pre-splice totals.
     acceptedExpectations.set(proposal.spliceId, {

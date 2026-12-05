@@ -111,6 +111,12 @@ export interface SpliceAcceptance {
 export type QuiescedChannel = Omit<OmniaChannel, 'status'> & {
   status: 'quiesced';
   quiesceSignedState: Partial<SignedChannelState>;
+  /**
+   * R3-AUTH-2: the splice currently allowed to finalize this channel. It lives
+   * on the channel (which the host persists) so a restart cannot re-admit a
+   * second splice that spends the same coin at the same sequence.
+   */
+  liveSpliceId?: string;
 };
 
 /**

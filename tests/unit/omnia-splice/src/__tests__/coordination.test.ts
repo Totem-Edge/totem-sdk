@@ -1026,6 +1026,46 @@ describe('R3-AUTH-1 the TTL burn re-opens the channel', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// R3-AUTH-2 — the live splice id survives a restart on the quiesced channel.
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('R3-AUTH-2 the live splice survives a restart', () => {
+  beforeEach(() => {
+    _resetChannelWatermarks();
+  });
+
+  it('refuses a second splice when the quiesced channel carries a live splice id', async () => {
+    const alice = makeLeaseProvider(PKD_ALICE);
+    const q = await quiesceChannel(makeChannel(), alice.lp);
+    const proposal = await proposeSpliceIn(
+      q,
+      NEW_COIN_ID,
+      500n,
+      alice.lp,
+      { alice: 1000n, bob: 500n },
+      SPLICE_COIN_ADDRESS,
+    );
+    // State a restarted process reads back: the acceptance map is empty, the
+    // channel still names the splice that may finalize.
+    const marked: QuiescedChannel = { ...q, liveSpliceId: 'splice-before-restart' };
+    const bob = makeLeaseProvider(PKD_BOB);
+    const channels = new Map<string, OmniaChannel | QuiescedChannel>([[q.channelId, marked]]);
+    const splice = createSpliceCoordination({
+      channels,
+      leaseProvider: bob.lp,
+      verifySignature: mockVerify,
+      requireBroadcast: false,
+    });
+
+    const sent: Array<{ type: string; payload: unknown }> = [];
+    await expect(splice.handlers.SPLICE_PROPOSAL!(
+      directContext(proposal, createOmniaCoordination({}).store, sent),
+    )).rejects.toThrow(/already in flight/);
+    expect(sent).toHaveLength(0);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // R2-SPL-2 — the acceptor must observe and store the on-chain successor itself.
 // A SPLICE_FINALIZED message is a claim: the peer names a transaction, never the
 // successor coin, so only chain observation can bind the live channel coin.
