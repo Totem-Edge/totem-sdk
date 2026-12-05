@@ -243,7 +243,7 @@
       "severity": "high",
       "package": "omnia-splice",
       "title": "CONC-9 in-flight guard is memory-only: a restart re-admits a second splice that spends the same coin at the same sequence",
-      "status": "open",
+      "status": "fixed",
       "probe": "probes/spl-2-restart-second-splice.cjs",
       "invariant": "CONC-9",
       "mechanism": "The guard scans pendingAcceptances, a Map created per coordination and rebuilt from nothing, while the recorded acceptance is durable and valid forever. A restart between ACCEPT and FINALIZED (or a second writer of a shared store) starts with an empty map and the channel still quiesced, so a second proposal is admitted, a second acceptance over a different draft with the same input coin and nextSequence is signed and recorded, exactly what CONC-9 prevents. The !claimed race branch also returns after re-sending the winner without setting a marker or arming a burn.",
@@ -254,7 +254,8 @@
         "packages/omnia-splice/src/coordination.ts:469",
         "packages/omnia-splice/src/coordination.ts:488"
       ],
-      "fix": "Persist the live spliceId on the quiesced channel, refuse a proposal for a channel already quiesced with a live splice, rebuild the marker and burn timer at construction, and set it on the !claimed path."
+      "fix": "Persist the live spliceId on the quiesced channel, refuse a proposal for a channel already quiesced with a live splice, rebuild the marker and burn timer at construction, and set it on the !claimed path.",
+      "commit": "a06262c9"
     },
     {
       "id": "R3-AUTH-3",

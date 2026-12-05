@@ -191,8 +191,8 @@
     },
     "CONC-9": {
       "file": "packages/omnia-splice/src/coordination.ts",
-      "find": "    if (inFlight) {\n      throw new Error(\n        `splice ${inFlight.spliceId} is already in flight for channel ${proposal.channelId}; `\n        + `refusing concurrent splice proposal ${proposal.spliceId} (R2-SPL-7)`,\n      );\n    }",
-      "replace": "    void inFlight;",
+      "find": "    if (liveSpliceId && liveSpliceId !== proposal.spliceId) {",
+      "replace": "    if (false) {",
       "test": "tests/unit/omnia-splice/src/__tests__/coordination.test.ts",
       "config": "tests/jest/omnia-splice.cjs"
     },
@@ -564,6 +564,14 @@
       "test": "tests/unit/omnia-host/src/__tests__/r3-host-wiring.test.ts",
       "config": "tests/jest/omnia-host.cjs",
       "pattern": "ignores the peer-chosen nonce for an identical proposal"
+    },
+    "CONC-16": {
+      "file": "packages/omnia-splice/src/coordination.ts",
+      "find": "    const liveSpliceId = inFlight?.spliceId ?? persistedSpliceId;",
+      "replace": "    const liveSpliceId = inFlight?.spliceId;",
+      "test": "tests/unit/omnia-splice/src/__tests__/coordination.test.ts",
+      "config": "tests/jest/omnia-splice.cjs",
+      "pattern": "refuses a second splice when the quiesced channel carries a live splice id"
     }
   }
 }

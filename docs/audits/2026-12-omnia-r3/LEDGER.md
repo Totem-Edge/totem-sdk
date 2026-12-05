@@ -7,8 +7,8 @@ Source of truth: [`findings.json`](findings.json).
 
 | Severity | Count | | Status | Count |
 |---|---:|---|---|---:|
-| critical | 2 | | fixed | 26 |
-| high | 22 | | open | 9 |
+| critical | 2 | | fixed | 27 |
+| high | 22 | | open | 8 |
 | medium | 10 | | | |
 | low | 1 | | | |
 | **total** | **35** | | | |
@@ -41,7 +41,7 @@ Splice acceptance and relay forwarding.
 | Id | Sev | Status | Package | Finding | Probe |
 |---|---|---|---|---|---|
 | `R3-AUTH-1` | high | fixed `5670f31b` | `omnia-splice` | The reservation-TTL burn abandons a splice but leaves the channel quiesced with no local way out | `probes/spl-1-ttl-burn-strands-channel.cjs` |
-| `R3-AUTH-2` | high | open | `omnia-splice` | CONC-9 in-flight guard is memory-only: a restart re-admits a second splice that spends the same coin at the same sequence | `probes/spl-2-restart-second-splice.cjs` |
+| `R3-AUTH-2` | high | fixed `a06262c9` | `omnia-splice` | CONC-9 in-flight guard is memory-only: a restart re-admits a second splice that spends the same coin at the same sequence | `probes/spl-2-restart-second-splice.cjs` |
 | `R3-AUTH-3` | high | open | `omnia-relay` | A forward instruction is honoured from an unsigned STATE_UPDATE whose only identity is the relay's unauthenticated env.from header | `probes/spl-3-unsigned-forward-instruction.cjs` |
 | `R3-AUTH-4` | high | fixed `48fdf87e` | `omnia-relay` | The ACK-timeout rollback writes back a stale snapshot, regressing the sequence below a signed one and sealing the channel | `probes/spl-4-payrollback-regression.cjs` |
 ## T3 — Host trust
@@ -80,4 +80,4 @@ What a provider may lie about, and which call sites trust it.
 
 - `R3-HOST-4` is the host half of `R3-DEP-7`; the provider-side MMR proof check
   is still open.
-- Remaining: HOST-5/8/10/12, AUTH-2/3, DEP-1/7, ANC-11.
+- Remaining: HOST-5/8/10/12, AUTH-3, DEP-1/7, ANC-11.
