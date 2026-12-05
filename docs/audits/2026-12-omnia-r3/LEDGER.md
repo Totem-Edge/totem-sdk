@@ -1,27 +1,25 @@
 # Omnia R3 — consolidated ledger
 
 Audit `2026-12-omnia-r3`, frozen at `3c2e686f`. Contract:
-[`SCOPE.md`](SCOPE.md). Machine-readable source: [`findings.json`](findings.json),
-validated by `scripts/audit-ledger.mjs`.
+[`SCOPE.md`](SCOPE.md). Source of truth: [`findings.json`](findings.json).
 
 ## Counts
 
 | Severity | Count | | Status | Count |
 |---|---:|---|---|---:|
-| critical | 2 | | fixed | 12 |
-| high | 22 | | open | 23 |
-| medium | 10 | | claimed | 0 |
+| critical | 2 | | fixed | 14 |
+| high | 22 | | open | 21 |
+| medium | 10 | | | |
 | low | 1 | | | |
 | **total** | **35** | | | |
 
-Wave 3 is in progress. The first fix batch (`48fdf87e`) closed 12 findings:
-proofgraph anchor identity/observation (ANC-7..10, ANC-12), the proof-anchor
-lifecycle (ANC-1..6) and the relay rollback (AUTH-4). Each has a regression
-test that was observed red before the fix.
+Wave 3 batches: `48fdf87e` (12 findings: proofgraph, proof-anchor, relay
+rollback) and `df70d466` (HOST-1 critical, HOST-2). Each has a regression test
+observed red before the fix.
 
 ## T1 — Anchoring
 
-Proof anchoring and the proofgraph anchor surface. The through-line is that **status is asserted, not observed**.
+Status is asserted, not observed: the anchor surface now derives it from an observation.
 
 | Id | Sev | Status | Package | Finding | Probe |
 |---|---|---|---|---|---|
@@ -39,7 +37,7 @@ Proof anchoring and the proofgraph anchor surface. The through-line is that **st
 | `R3-ANC-9` | high | fixed `48fdf87e` | `proofgraph` | 'skipped' is not folded into 'valid': an anchor that was never checked verifies as confirmed | `probes/pg-8-skipped-anchors-valid.cjs` |
 ## T2 — Authorization
 
-Splice acceptance and relay forwarding. The AUTH-9 approval gate holds; the defects are in what an abandoned attempt leaves behind, what a restart forgets, and what the relay treats as identity.
+Splice acceptance and relay forwarding.
 
 | Id | Sev | Status | Package | Finding | Probe |
 |---|---|---|---|---|---|
@@ -49,15 +47,15 @@ Splice acceptance and relay forwarding. The AUTH-9 approval gate holds; the defe
 | `R3-AUTH-4` | high | fixed `48fdf87e` | `omnia-relay` | The ACK-timeout rollback writes back a stale snapshot, regressing the sequence below a signed one and sealing the channel | `probes/spl-4-payrollback-regression.cjs` |
 ## T3 — Host trust
 
-The constructed host: which verifier is actually supplied, which peer is actually bound, and which lock a peer can choose.
+Which verifier is supplied, which peer is bound, and which lock a peer can choose.
 
 | Id | Sev | Status | Package | Finding | Probe |
 |---|---|---|---|---|---|
-| `R3-HOST-1` | critical | open | `omnia-host` | FACTORY_CLOSE_FINALIZED binds the split but not the transaction: a peer closes the factory with any mined txid | `probes/host-1-factory-close-txid-unbound.cjs` |
+| `R3-HOST-1` | critical | fixed `df70d466` | `omnia-host` | FACTORY_CLOSE_FINALIZED binds the split but not the transaction: a peer closes the factory with any mined txid | `probes/host-1-factory-close-txid-unbound.cjs` |
 | `R3-HOST-10` | medium | open | `omnia-host` | The factory-lock key is taken from the peer's channelId, so messages for one factory never share a critical section | `probes/life-10-factory-lock-key-peer-chosen.cjs` |
 | `R3-HOST-11` | medium | open | `omnia-host` | OMNIA_FACTORY_AUTO_APPROVE=true alone is an unbounded, any-peer authorisation for factory signing | `probes/life-11-auto-approve-without-bound.cjs` |
 | `R3-HOST-12` | low | open | `omnia-host` | allowShortContestDelay is reachable from a bare environment variable on the network-facing host | `probes/life-12-short-contest-delay-env.cjs` |
-| `R3-HOST-2` | high | open | `omnia-host` | settlementInclusion confirms any provider body at the settlement txid and never checks the settlement outputs | `probes/host-2-inclusion-body-not-settlement.cjs` |
+| `R3-HOST-2` | high | fixed `df70d466` | `omnia-host` | settlementInclusion confirms any provider body at the settlement txid and never checks the settlement outputs | `probes/host-2-inclusion-body-not-settlement.cjs` |
 | `R3-HOST-3` | high | open | `omnia-host` | Allocation recovery accepts a body it never bound to evidenceRef, and one payout can release every later allocation | `probes/host-3-allocation-evidence-unbound.cjs` |
 | `R3-HOST-4` | high | open | `omnia-host` | The default chain adapter drops verifyDeposit, so the host's deposit gate never reads a coin proof | `probes/host-4-default-adapter-drops-verifydeposit.cjs` |
 | `R3-HOST-5` | medium | open | `omnia-host` | The canonical VTXO claim preimage names no payee, so one signed claim authorises any destination | `probes/host-5-claim-preimage-no-payee.cjs` |
@@ -67,7 +65,7 @@ The constructed host: which verifier is actually supplied, which peer is actuall
 | `R3-HOST-9` | high | open | `omnia-host` | Factory/VC proposal idempotency is keyed by the peer-chosen nonce, so re-delivery signs again and burns another WOTS leaf | `probes/life-9-nonce-keyed-factory-replay.cjs` |
 ## T4 — Dependency boundary
 
-What an implementation of `chain-provider` / `minima-rpc` may lie about, and which call sites trust the answer.
+What a provider may lie about, and which call sites trust it.
 
 | Id | Sev | Status | Package | Finding | Probe |
 |---|---|---|---|---|---|
@@ -79,30 +77,10 @@ What an implementation of `chain-provider` / `minima-rpc` may lie about, and whi
 | `R3-DEP-6` | medium | open | `chain-provider` | The deposit gate uses a prefix-tolerant amount parser: '1e6' passes and a negative claim disables the gate | `probes/dep-6-amount-parser-split.cjs` |
 | `R3-DEP-7` | high | open | `chain-provider` | Deposit verification reads coinproof.coin and discards coinproof.proof, so a fabricated coin is reported chain-confirmed | `probes/dep-7-deposit-ignores-coinproof.cjs` |
 
-## Invariant candidates
+## Notes
 
-Ids are assigned when the test and mutation entry exist.
-
-- An anchor is verified under the identifier the graph reports; `data.hash`
-  cannot substitute for `refId`.
-- An anchor is `confirmed` only with a txId and confirmation depth; a reorg is
-  recordable and a later confirmation can follow it.
-- A skipped anchor does not report `valid`.
-- A stale observation cannot overwrite a record another observation advanced.
-- `recover()` escalates only the lease it observed.
-- Finality is enforced at the service boundary, not only by an adapter.
-- A native check requires the committed state output before `confirmed`.
-- The submitted anchor txId is immutable; `verify()` judges the provider's
-  answer instead of echoing it.
-- A failed update rolls back from the live entry and never behind a sequence
-  this process signed.
-
-Pending: Wave 3 still has HOST-1 (critical), HOST-2..9, AUTH-1..3, DEP-1..7 and
-ANC-11 open.
-
-Validate with:
-
-```sh
-node scripts/audit-ledger.mjs --report
-node scripts/audit-ledger.mjs
-```
+- `R3-HOST-4` is the host half of `R3-DEP-7`; fix together.
+- `R3-HOST-7` is AUTH-8 unwired (the port reaches the RPC surface, not the
+  integration).
+- `R3-ANC-10` is critical on the API contract and latent in deployment.
+- Remaining: HOST-3..11, AUTH-1..3, DEP-1..7, ANC-11.

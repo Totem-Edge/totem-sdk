@@ -16,6 +16,14 @@
       "config": "tests/jest/proof-anchor.cjs",
       "pattern": "confirmation may not re-point the anchor at another transaction"
     },
+    "AUTH-11": {
+      "file": "packages/omnia-host/src/peer-guards.ts",
+      "find": "    if (/^[0-9a-f]{64}$/i.test(sender)) {",
+      "replace": "    if (false) {",
+      "test": "tests/unit/omnia-host/src/__tests__/peer-guards.test.ts",
+      "config": "tests/jest/omnia-host.cjs",
+      "pattern": "refuses a close from a sender that is not a factory participant"
+    },
     "AUTH-2": {
       "file": "packages/omnia/src/sign.ts",
       "find": "      if (prior.status === 'pending' && h.status !== 'pending') {\n        if (htlcTermsChanged(prior, h)) {",
@@ -337,6 +345,14 @@
       "test": "tests/unit/omnia-factory/src/__tests__/distribution.test.ts",
       "config": "tests/jest/omnia-factory.cjs",
       "pattern": "pays every committed share from PREVSTATE"
+    },
+    "EXIT-6": {
+      "file": "packages/omnia-host/src/api/methods.ts",
+      "find": "        if (typeof transaction.txpowid === 'string' && transaction.txpowid.length > 0",
+      "replace": "        if (false && typeof transaction.txpowid === 'string' && transaction.txpowid.length > 0",
+      "test": "tests/unit/omnia-host/src/__tests__/methods.test.ts",
+      "config": "tests/jest/omnia-host.cjs",
+      "pattern": "rejects a body that is not the settlement it was asked about"
     },
     "PORT-1": {
       "file": "packages/omnia-factory/src/script.ts",

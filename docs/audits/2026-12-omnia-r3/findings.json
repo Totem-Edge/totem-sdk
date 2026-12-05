@@ -424,7 +424,7 @@
       "severity": "critical",
       "package": "omnia-host",
       "title": "FACTORY_CLOSE_FINALIZED binds the split but not the transaction: a peer closes the factory with any mined txid",
-      "status": "open",
+      "status": "fixed",
       "probe": "probes/host-1-factory-close-txid-unbound.cjs",
       "invariant": "EVIDENCE-7",
       "mechanism": "assertFactoryCloseSettlement checks factoryId, a non-empty txId, and finalAllocations deep-equal to the local factory; it checks the co-signed hex only when this process still holds a close record (a per-process Map, empty after restart). Nothing derives the settlement txid from those bytes or compares payload.txId with it, and the branch takes no sender identity. lifecycle then calls settlementInclusion on the supplied id, which only asks whether that id is mined at depth, and on success writes status:'closed', deletes the pending close and stops the reconciler. A counterparty can reply to a signed close proposal with the exact hex and split but txId = the factory's funding transaction: the host records a close that never happened and stops watching a live coin.",
@@ -437,7 +437,8 @@
         "packages/omnia-host/src/lifecycle.ts:1074",
         "packages/omnia-host/src/api/methods.ts:324"
       ],
-      "fix": "Derive the txid from the signed settlement bytes (or require equality with the id the builder produced), require the sender to be a participant, and confirm inclusion against the settlement outputs."
+      "fix": "Derive the txid from the signed settlement bytes (or require equality with the id the builder produced), require the sender to be a participant, and confirm inclusion against the settlement outputs.",
+      "commit": "df70d466"
     },
     {
       "id": "R3-HOST-10",
@@ -497,7 +498,7 @@
       "severity": "high",
       "package": "omnia-host",
       "title": "settlementInclusion confirms any provider body at the settlement txid and never checks the settlement outputs",
-      "status": "open",
+      "status": "fixed",
       "probe": "probes/host-2-inclusion-body-not-settlement.cjs",
       "invariant": "EXIT-3",
       "mechanism": "With request.txpowId set, settlementInclusion calls getTransaction and uses only typeof transaction.block === 'number' plus confirmationDepth. It never compares transaction.txpowid with request.txpowId and never reads request.outputs, so the body that proves inclusion need not be the transaction asked about and need not pay the split. Every settlement caller passes both fields, so the address+amount fallback is unreachable there. closeChannel then writes closed, deletes the pending settlement and stops watching.",
@@ -508,7 +509,8 @@
         "packages/omnia-host/src/api/methods.ts:4734",
         "packages/omnia-host/src/api/methods.ts:4765"
       ],
-      "fix": "Reject a body whose txpowid is not the requested id, and when outputs are supplied require the body to cover them."
+      "fix": "Reject a body whose txpowid is not the requested id, and when outputs are supplied require the body to cover them.",
+      "commit": "df70d466"
     },
     {
       "id": "R3-HOST-3",
