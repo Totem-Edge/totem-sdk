@@ -79,6 +79,15 @@ export function createFactoryAuthorizer(policy: FactoryApprovalPolicy = {}): Fac
       );
     }
 
+    // R3-HOST-11: auto-approve is only sane with a bound. A bare
+    // OMNIA_FACTORY_AUTO_APPROVE=true authorised any peer at any value.
+    const bounded = (policy.allowedPeers?.length ?? 0) > 0 || policy.maxTotalValue !== undefined;
+    if (!bounded) {
+      const reason = 'factory auto-approve requires a bound (allowedPeers or maxTotalValue)';
+      await policy.audit?.({ ...base, decision: 'deny', source: 'auto', reason });
+      throw new Error(reason);
+    }
+
     if (policy.allowedPeers?.length) {
       const peer = normalizeHex(request.peerPublicKeyDigest);
       if (!policy.allowedPeers.some((allowed) => normalizeHex(allowed) === peer)) {

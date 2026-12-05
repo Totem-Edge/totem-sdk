@@ -59,10 +59,16 @@ describe('factory authorization gate', () => {
       .rejects.toThrow(/not in the factory auto-approve allowlist/);
   });
 
+  it('R3-HOST-11 refuses unbounded auto-approve', async () => {
+    const authorize = createFactoryAuthorizer({ autoApprove: true });
+    await expect(authorize(request())).rejects.toThrow(/requires a bound/);
+  });
+
   it('records auto decisions', async () => {
     const events: string[] = [];
     const authorize = createFactoryAuthorizer({
       autoApprove: true,
+      maxTotalValue: 1000n,
       audit: (event) => events.push(event.decision),
     });
     await authorize(request({ kind: 'close' }));
