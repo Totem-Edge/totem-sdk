@@ -371,7 +371,7 @@
       "severity": "high",
       "package": "chain-provider",
       "title": "Confirmation depth is a bare provider integer: a future or zero block becomes a confirmation",
-      "status": "open",
+      "status": "fixed",
       "probe": "probes/dep-5-future-block-confirmed.cjs",
       "invariant": "EVIDENCE-1",
       "mechanism": "confirmationDepth in core is correct, but the boundary forwards any block and three call sites recompute depth by hand. mapMinimaTransaction accepts 0 or a height above the tip; proof-anchor computes Math.max(1, tip - block + 1) so a future block is confirmed at depth 1; omnia settlement.ts:884 computes tip - block so block:0 yields tip-height confirmations (the R2-SET-3 failure at a site the fix missed); methods.ts:2761 counts a coin in the tip block as confirmed. ChainTransaction has no block hash, so a same-height reorg is undetectable.",
@@ -383,7 +383,8 @@
         "packages/omnia-host/src/api/methods.ts:2761",
         "packages/core/src/confirmation.ts:12"
       ],
-      "fix": "Route every depth decision through confirmationDepth, reject block>tip and treat 0/absent as unmined; carry the containing block hash."
+      "fix": "Route every depth decision through confirmationDepth, reject block>tip and treat 0/absent as unmined; carry the containing block hash.",
+      "commit": "53182fc2"
     },
     {
       "id": "R3-DEP-6",

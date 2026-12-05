@@ -508,6 +508,14 @@
       "test": "tests/unit/chain-provider/src/__tests__/r3-chain-errors.test.ts",
       "config": "tests/jest/chain-provider.cjs",
       "pattern": "throws ChainUnavailableError when the transaction lookup fails"
+    },
+    "EVIDENCE-19": {
+      "file": "packages/omnia/src/settlement.ts",
+      "find": "    const confirmations = confirmationDepth(transaction.block, tip.block);\n    if (confirmations === null || confirmations < minConfirmations) {",
+      "replace": "    const confirmations = tip.block - transaction.block;\n    if (confirmations < minConfirmations) {",
+      "test": "tests/unit/omnia/src/__tests__/omnia.test.ts",
+      "config": "tests/jest/omnia.cjs",
+      "pattern": "refuses a settlement at block 0 or above the tip"
     }
   }
 }
