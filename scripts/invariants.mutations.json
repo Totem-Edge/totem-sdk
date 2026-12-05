@@ -460,6 +460,14 @@
       "test": "tests/unit/omnia-host/src/__tests__/r2-con-durability.test.ts",
       "config": "tests/jest/omnia-host.cjs",
       "pattern": "keeps the journal when the successor cannot be recorded locally"
+    },
+    "WIRING-3": {
+      "file": "packages/omnia-host/src/chain/totem-node-adapter.ts",
+      "find": "    ...(typeof (provider as unknown as { verifyDeposit?: unknown }).verifyDeposit === 'function'",
+      "replace": "    ...(false && typeof (provider as unknown as { verifyDeposit?: unknown }).verifyDeposit === 'function'",
+      "test": "tests/unit/omnia-host/src/__tests__/chain-adapter.test.ts",
+      "config": "tests/jest/omnia-host.cjs",
+      "pattern": "delegates verifyDeposit to the wrapped provider"
     }
   }
 }

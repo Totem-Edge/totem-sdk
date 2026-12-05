@@ -1,25 +1,25 @@
 # Omnia R3 — consolidated ledger
 
-Audit `2026-12-omnia-r3`, frozen at `3c2e686f`. Contract:
-[`SCOPE.md`](SCOPE.md). Source of truth: [`findings.json`](findings.json).
+Audit `2026-12-omnia-r3`, frozen at `3c2e686f`. Contract: [`SCOPE.md`](SCOPE.md).
+Source of truth: [`findings.json`](findings.json).
 
 ## Counts
 
 | Severity | Count | | Status | Count |
 |---|---:|---|---|---:|
-| critical | 2 | | fixed | 14 |
-| high | 22 | | open | 21 |
+| critical | 2 | | fixed | 15 |
+| high | 22 | | open | 20 |
 | medium | 10 | | | |
 | low | 1 | | | |
 | **total** | **35** | | | |
 
-Wave 3 batches: `48fdf87e` (12 findings: proofgraph, proof-anchor, relay
-rollback) and `df70d466` (HOST-1 critical, HOST-2). Each has a regression test
-observed red before the fix.
+Wave 3 batches: `48fdf87e` (12), `df70d466` (HOST-1, HOST-2), `8274d618`
+(HOST-4). Both criticals (ANC-10, HOST-1) are fixed. Each fix has a regression
+test observed red before restore.
 
 ## T1 — Anchoring
 
-Status is asserted, not observed: the anchor surface now derives it from an observation.
+Anchor identity and observation.
 
 | Id | Sev | Status | Package | Finding | Probe |
 |---|---|---|---|---|---|
@@ -47,7 +47,7 @@ Splice acceptance and relay forwarding.
 | `R3-AUTH-4` | high | fixed `48fdf87e` | `omnia-relay` | The ACK-timeout rollback writes back a stale snapshot, regressing the sequence below a signed one and sealing the channel | `probes/spl-4-payrollback-regression.cjs` |
 ## T3 — Host trust
 
-Which verifier is supplied, which peer is bound, and which lock a peer can choose.
+Which verifier is supplied, which peer is bound, which lock a peer can choose.
 
 | Id | Sev | Status | Package | Finding | Probe |
 |---|---|---|---|---|---|
@@ -57,7 +57,7 @@ Which verifier is supplied, which peer is bound, and which lock a peer can choos
 | `R3-HOST-12` | low | open | `omnia-host` | allowShortContestDelay is reachable from a bare environment variable on the network-facing host | `probes/life-12-short-contest-delay-env.cjs` |
 | `R3-HOST-2` | high | fixed `df70d466` | `omnia-host` | settlementInclusion confirms any provider body at the settlement txid and never checks the settlement outputs | `probes/host-2-inclusion-body-not-settlement.cjs` |
 | `R3-HOST-3` | high | open | `omnia-host` | Allocation recovery accepts a body it never bound to evidenceRef, and one payout can release every later allocation | `probes/host-3-allocation-evidence-unbound.cjs` |
-| `R3-HOST-4` | high | open | `omnia-host` | The default chain adapter drops verifyDeposit, so the host's deposit gate never reads a coin proof | `probes/host-4-default-adapter-drops-verifydeposit.cjs` |
+| `R3-HOST-4` | high | fixed `8274d618` | `omnia-host` | The default chain adapter drops verifyDeposit, so the host's deposit gate never reads a coin proof | `probes/host-4-default-adapter-drops-verifydeposit.cjs` |
 | `R3-HOST-5` | medium | open | `omnia-host` | The canonical VTXO claim preimage names no payee, so one signed claim authorises any destination | `probes/host-5-claim-preimage-no-payee.cjs` |
 | `R3-HOST-6` | high | open | `omnia-host` | completeVtxoExit takes the required confirmation depth from the request, so a zero-confirmation exit becomes final | `probes/host-6-vtxo-exit-caller-depth.cjs` |
 | `R3-HOST-7` | high | open | `omnia-host` | The host builds a SignerPort for the RPC surface but never gives it to the peer handlers, so peer-driven signatures bypass custody/policy | `probes/life-7-signer-port-not-wired.cjs` |
@@ -79,8 +79,8 @@ What a provider may lie about, and which call sites trust it.
 
 ## Notes
 
-- `R3-HOST-4` is the host half of `R3-DEP-7`; fix together.
+- `R3-HOST-4` is the host half of `R3-DEP-7`; the provider-side proof check is
+  still open.
 - `R3-HOST-7` is AUTH-8 unwired (the port reaches the RPC surface, not the
   integration).
-- `R3-ANC-10` is critical on the API contract and latent in deployment.
-- Remaining: HOST-3..11, AUTH-1..3, DEP-1..7, ANC-11.
+- Remaining: HOST-3/5/6/7/8/9/10/11, AUTH-1/2/3, DEP-1..7, ANC-11.

@@ -134,6 +134,7 @@ Machine check: `node scripts/verify-invariants.mjs --report`.
 |---|---|---|---|---|---|---|
 | WIRING-1 | Every guard the SDK exports for a production path is constructed and reached from that path, not left as dead exported code. | A same-sequence guard exists but no host ever builds the store, so the hole stays open. | `tests/unit/omnia-factory/src/__tests__/durable-factory-store.test.ts` | `createDurableFactoryStore > R2-FAC-4: the guard is wired into the factory write path` | proven | OMN-142 / R2-FAC-4 |
 | WIRING-2 | A crash-recovery journal is cleared only after its successor has been written durably. | Recovery clears the journal, loses the successor, and strands the channel. | `tests/unit/omnia-host/src/__tests__/r2-con-durability.test.ts` | `R2-CON-8 pending splice recovery > keeps the journal when the successor cannot be recorded locally` | proven | R2-CON-8. Cites the failure-path case: the end-state test cannot see the ordering. Sibling test covers the successful recovery. |
+| WIRING-3 | The default chain adapter forwards the deposit verifier, so the deposit gate takes the proof-backed branch rather than the coin-object fallback. | A default host silently verifies deposits from a provider-supplied coin object. | `tests/unit/omnia-host/src/__tests__/chain-adapter.test.ts` | `R3-HOST-4 default adapter forwards the deposit verifier > delegates verifyDeposit to the wrapped provider` | proven | R3-HOST-4. Host half of R3-DEP-7: the proof path exists but was unreachable on a default host. |
 
 ---
 

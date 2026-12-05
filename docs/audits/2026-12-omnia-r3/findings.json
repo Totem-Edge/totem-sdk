@@ -534,7 +534,7 @@
       "severity": "high",
       "package": "omnia-host",
       "title": "The default chain adapter drops verifyDeposit, so the host's deposit gate never reads a coin proof",
-      "status": "open",
+      "status": "fixed",
       "probe": "probes/host-4-default-adapter-drops-verifydeposit.cjs",
       "invariant": "WIRING-1",
       "mechanism": "createTotemNodeAdapter forwards getCoins, getAddressInfo, exportCoin, getTransaction, getProof, getTip and broadcastTxPoW but not verifyDeposit, although the MinimaRpcProvider it wraps implements it. lifecycle builds this adapter for any deployment that does not inject a provider, so omnia/depositToPool always takes the getCoin fallback: mmrentry, created, a provider tip, address, token and amount, with no coinproof and no root. The probe resolves a deposit to an active LP position backed by nothing. Host-side half of R3-DEP-7 on the path a real host takes.",
@@ -545,7 +545,8 @@
         "packages/omnia-host/src/api/methods.ts:3272",
         "packages/omnia-host/src/api/methods.ts:3288"
       ],
-      "fix": "Forward verifyDeposit from the wrapped provider, and refuse (do not fall back to getCoin) when a deposit verifier reports not-found or unconfirmed."
+      "fix": "Forward verifyDeposit from the wrapped provider, and refuse (do not fall back to getCoin) when a deposit verifier reports not-found or unconfirmed.",
+      "commit": "8274d618"
     },
     {
       "id": "R3-HOST-5",
