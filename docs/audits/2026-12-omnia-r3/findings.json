@@ -470,7 +470,7 @@
       "severity": "medium",
       "package": "omnia-host",
       "title": "OMNIA_FACTORY_AUTO_APPROVE=true alone is an unbounded, any-peer authorisation for factory signing",
-      "status": "open",
+      "status": "fixed",
       "probe": "probes/life-11-auto-approve-without-bound.cjs",
       "mechanism": "loadConfigFromEnv maps the flag to autoApprove and adds maxTotalValue/allowedPeers only if their env vars are set; createFactoryAuthorizer allows whenever autoApprove is truthy, with the allowlist and value cap as independent optional ifs, and its denial text recommends the flag. With that single variable set, any connected peer can send FACTORY_CLOSE_PROPOSAL for a held factory or FACTORY_PROPOSAL of its choosing and receive a signature, at any value.",
       "evidence": [
@@ -480,7 +480,8 @@
         "packages/omnia-host/src/factory-approval.ts:82",
         "packages/omnia-host/src/factory-approval.ts:91"
       ],
-      "fix": "Require at least one bound (allowedPeers non-empty and/or maxTotalValue) when autoApprove is true, and refuse at load time otherwise."
+      "fix": "Require at least one bound (allowedPeers non-empty and/or maxTotalValue) when autoApprove is true, and refuse at load time otherwise.",
+      "commit": "da38dd6f"
     },
     {
       "id": "R3-HOST-12",
@@ -523,7 +524,7 @@
       "severity": "high",
       "package": "omnia-host",
       "title": "Allocation recovery accepts a body it never bound to evidenceRef, and one payout can release every later allocation",
-      "status": "open",
+      "status": "fixed",
       "probe": "probes/host-3-allocation-evidence-unbound.cjs",
       "mechanism": "createChainAllocationRecoveryVerifier verifies address, token, depth and amount, but never compares transaction.txpowid with claim.evidenceRef and never reads claim.allocationId; nothing records that evidence was consumed. releasePoolAllocation only clears the stored allocation after a successful check, so after the LP re-allocates the same capital the identical evidenceRef passes again and restores availableAmount with no new chain capital. One real payout can repeatedly re-inflate withdrawable liquidity; a lying provider can satisfy any evidenceRef with one old payout body.",
       "evidence": [
@@ -533,7 +534,8 @@
         "packages/omnia-host/src/api/methods.ts:3490",
         "packages/omnia-host/src/api/methods.ts:3520"
       ],
-      "fix": "Compare transaction.txpowid with evidenceRef and consume the evidence on success so a second release for the same transaction is refused."
+      "fix": "Compare transaction.txpowid with evidenceRef and consume the evidence on success so a second release for the same transaction is refused.",
+      "commit": "c079e300"
     },
     {
       "id": "R3-HOST-4",

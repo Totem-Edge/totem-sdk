@@ -524,6 +524,30 @@
       "test": "tests/unit/minima-rpc/src/__tests__/client.test.ts",
       "config": "tests/jest/minima-rpc.cjs",
       "pattern": "rejects instead of returning the body as data"
+    },
+    "AUTH-12": {
+      "file": "packages/omnia-host/src/factory-approval.ts",
+      "find": "    if (!bounded) {",
+      "replace": "    if (false) {",
+      "test": "tests/unit/omnia-host/src/__tests__/factory-approval.test.ts",
+      "config": "tests/jest/omnia-host.cjs",
+      "pattern": "refuses unbounded auto-approve"
+    },
+    "EVIDENCE-21": {
+      "file": "packages/omnia-host/src/verifiers.ts",
+      "find": "    if (normalizeHex(transaction.txpowid) !== evidenceRef) {",
+      "replace": "    if (false) {",
+      "test": "tests/unit/omnia-host/src/__tests__/verifiers.test.ts",
+      "config": "tests/jest/omnia-host.cjs",
+      "pattern": "accepts an included transaction that pays the position address"
+    },
+    "CONC-14": {
+      "file": "packages/omnia-host/src/api/methods.ts",
+      "find": "      if (usedEvidence.includes(normalizedEvidence)) {\n        throw new Error('recovery evidence has already released an allocation');\n      }",
+      "replace": "      if (false) {\n        throw new Error('recovery evidence has already released an allocation');\n      }",
+      "test": "tests/unit/omnia-host/src/__tests__/pool.test.ts",
+      "config": "tests/jest/omnia-host.cjs",
+      "pattern": "runs the full liquidity lifecycle and roots the payout"
     }
   }
 }
