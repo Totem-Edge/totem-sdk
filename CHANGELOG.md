@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed — `@totemsdk/connect` family peer range (3.3.2)
+### Fixed — `@totemsdk/connect` family peer range (3.3.3)
 
 - Republished with the current `@totemsdk/agent-policy` peer range (`^0.6.0`).
   The 3.3.0 tarball declared `^0.5.1`, so installing the whole family resolved
