@@ -18,9 +18,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.release.tag_name }}
+      - name: Setup pnpm
+        uses: pnpm/action-setup@f520eceda224fe1a4aed5a2a27a194379a409996
+        with:
+          version: '11.10.0'
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: '22'
+      # The type-contract gate below needs the workspace's own TypeScript.
+      # Without this, `npx tsc` installs the unrelated `tsc` package.
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Resolve publishable package from tag
         id: matrix
         run: echo "matrix=$(node scripts/resolve-release-matrix.mjs "$RELEASE_TAG")" >> "$GITHUB_OUTPUT"
