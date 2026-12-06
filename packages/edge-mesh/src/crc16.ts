@@ -2,7 +2,7 @@
  * CRC-16/CCITT-FALSE, as used by the edge-mesh packet header.
  *
  * Matches `crc16()` in hawk-node/ble/frame_codec.cpp. The shared conformance
- * vectors in test-vectors/mesh-v1.json pin both implementations.
+ * vectors in test-vectors/mesh-v2.json pin both implementations.
  */
 export function crc16(data: Uint8Array): number {
   let crc = 0xffff;

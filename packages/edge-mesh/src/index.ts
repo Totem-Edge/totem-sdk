@@ -21,7 +21,7 @@ export {
   headerRejectReason,
 } from './frame.js';
 export type { PacketHeader, AssembledFrame } from './frame.js';
-export { StoreAndForward, frameHash } from './store-forward.js';
+export { StoreAndForward, frameHash, identityHash } from './store-forward.js';
 export type { RelayedFrame } from './store-forward.js';
 export {
   StreamFramer,

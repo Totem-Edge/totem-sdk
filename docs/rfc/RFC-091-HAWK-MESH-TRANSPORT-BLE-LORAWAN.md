@@ -1,6 +1,6 @@
 # RFC-091 — Hawk Mesh Transport: BLE Direct, BLE Relay and LoRaWAN Fallback
 
-Status: Draft — capability + remediation contract; no implementation in this RFC
+Status: Draft — P0 SDK fixes landed 2026-12-06; Q1–Q5 decided (owner sign-off pending); Hawk BlueZ, Android peripheral and hardware gates open
 Created: 2026-12-06
 Baseline: SDK `6b11806` (`totem-sdk`), Hawk `ad7e76b` (`hawk-node`)
 Scope: `@totemsdk/edge-mesh`, `@totemsdk/edge-ble`, `@totemsdk/edge-lorawan`, `@totemsdk/minima-rpc` (read-only), `hawk-node/ble/**`, the two READMEs/RFCs that describe the packet format
@@ -349,12 +349,11 @@ version u8 | networkId u32 | height u32 | tipHash 32 | prevHash 32 |
 freshness u64 (generatedAt) | signerKeyId 32 | signature
 ```
 
-The signature scheme is an **open decision** (§13 Q1). The default proposal is a
-compact signature (64-byte Ed25519-style) over the canonical record, with the
-beacon key separate from the wallet's WOTS identity and its key id published. If
-the region and data rate can carry that record, it may also travel over LoRaWAN;
-if WOTS is required, the record cannot travel over LoRaWAN at all and the BLE
-record carries the WOTS proof; the hint stays a hint either way.
+The signature scheme is decided in §13 Q1: a 64-byte Ed25519-style signature
+over the canonical record, under a beacon key separate from the wallet's WOTS
+identity, with its key id published. The record is 177 bytes, so it fits
+EU868 DR4+ and US915 DR3+ if a region ever wants to carry it; below that the
+hint triggers a BLE fetch. A WOTS proof cannot travel over LoRaWAN at all.
 
 A received record is verified against the pinned beacon key, checked for
 freshness (bounded age, monotonic height), then used only as a **reconnect and
@@ -367,11 +366,11 @@ This section is normative for the release milestone.
 
 1. **BLE pairing.** Direct links require pairing/bonding; the link reports the
    pairing state and fails closed when unpaired. Just Works is not authentication.
-2. **Frame authentication.** The mesh transport has CRC-16 only. The RFC requires
-   a decision before the mesh milestone: either (a) every relayable application
-   payload is signed and the receiver verifies before acting (preferred, matches
-   the signed-beacon model), or (b) a per-frame MAC with a link/session key is
-   added. CRC-16 is never described as authentication.
+2. **Frame authentication.** The mesh transport has CRC-16 only. §13 Q2 decides
+   application-level signing: every relayable application payload is signed and
+   the receiver verifies before acting, matching the signed-beacon model. No
+   per-frame MAC is added: it would need a mesh-wide key with no provisioning
+   story. CRC-16 is never described as authentication.
 3. **Replay.** The dedupe TTL is not a replay window. Signed payloads carry a
    sequence/time and are refused outside it; LoRaWAN uses the frame-counter
    watermark across restart.
@@ -436,15 +435,51 @@ in place.
   version bump, new vectors, and a migration note.
 - Existing `--link tcp` and `--link virtual` behaviour is preserved.
 
-## 13. Open questions
+## 13. Decisions
 
-| # | Question | Default if unresolved |
+These were open questions in the first draft. They are now decided; each is
+reviewable independently, and none blocks the P0 SDK fixes already landed.
+
+| # | Decision | Rationale and consequence |
 |---|---|---|
-| Q1 | Beacon signature scheme: compact (Ed25519-style, separate key) or WOTS over BLE only? | Compact signed record over BLE; LoRaWAN carries an unauthenticated hint. |
-| Q2 | Is a per-frame MAC required for relayable payloads, or is application-level signing sufficient? | Application-level signing; transport stays unsigned and is never called authenticated. |
-| Q3 | BLE pairing mode: bonded-only or allow Just Works with a documented warning? | Bonded-only for the direct-link milestone. |
-| Q4 | LoRaWAN region/DR minimum for the hint (which regions can carry it)? | EU868 DR5 / US915 DR3 minimum; refuse below. |
-| Q5 | Do relayed frames need an origin field (v3) to remove the `msgId` collision caveat? | Defer; document the caveat for v2. |
+| Q1 | A **compact Ed25519-style signed record** (64-byte signature) over BLE, under a beacon key distinct from the wallet's WOTS identity. LoRaWAN carries the unauthenticated hint. | A WOTS signature is kilobytes and cannot fit any LoRaWAN payload. Reusing the wallet identity for a broadcast would link the wallet to a physical location and a public beacon; the beacon key has its own id (§8.2). WOTS remains available over BLE if the record can be made to fit; the hint stays a hint. |
+| Q2 | **Application-level signing**; no per-frame MAC. CRC-16 is never described as authentication. | A per-frame MAC needs a mesh-wide session key and a provisioning/rotation story that does not exist. A shared key distributed to every peer is a weak boundary and would still not stop a compromised peer. Signing the payload is verifiable end to end and matches the beacon model. |
+| Q3 | **Bonded-only** direct links. An unpaired link fails closed; Just Works is not authentication. | The direct link carries node traffic to a phone. Just Works gives encryption without identity, so an in-range adversary can impersonate the peripheral. Bonding is one operator action and is the minimum that makes "paired" meaningful. |
+| Q4 | The **hint fits every region and data rate** (17 bytes ≤ US915 DR0's 19). A **signed record** needs a ≥177-byte payload, i.e. EU868 DR4+ or US915 DR3+; below that the record is fetched over BLE. | The constraint belongs to the record, not the hint. Refusing a whole region would remove the fallback where it is most useful; the encoder checks the active limit and the sender falls back to a hint plus a BLE fetch. |
+| Q5 | **No v3 origin field yet.** Two origins that reuse one `msgId` with identical payload bytes are treated as one message: the duplicate is dropped and counted. | The transport does not authenticate the origin, so an origin field would only separate honest collisions. Version 2 is frozen; a v3 can add the field with the origin signature that would make it meaningful. |
+
+## 14. P0 implementation status (SDK)
+
+The SDK-side defects below are fixed, each with a test that was observed red
+against the previous source and green after the fix. The three new properties
+are catalogued as `STATE-9`, `STATE-10` and `PORT-5` and are covered by the
+mutation gate (75 rows, 75 red).
+
+| Item | State | Evidence |
+|---|---|---|
+| D1 `frame.ts` "10-byte" comment | fixed | `packages/edge-mesh/src/frame.ts` |
+| D2 README v1 / missing `hops` | fixed | `packages/edge-mesh/README.md` wire-format table |
+| D3 README `add(frame, Date.now())` | fixed | README quick start passes the hop count |
+| D4 vector naming and coverage | fixed | `test-vectors/mesh-v2.json`, schema `totem-edge-mesh/2`, `cases.reject` / `cases.identity` / `cases.msgIdWrap` |
+| D12 `BleMeshLink.open()` poisoning retries | fixed | `BleMeshLink > a failed subscribe leaves the link retryable` (`PORT-5`) |
+| D13 silent write loss, unsafe close, fixed MTU | fixed | `a failed write stays queued and is visible to the caller`; `setMtu renegotiates the payload limit` |
+| D16 hop-dependent dedupe key | fixed | `identityHash`; `edge-mesh behaviour > the relay dedupe key ignores the hop counter` (`STATE-9`) |
+| D20 join before listeners | fixed | `observes a join that the transport emits synchronously from joinOtaa` |
+| D21 restart resets the watermark | fixed | `resumeSession`; `edge-lorawan gateway > keeps the frame-counter watermark across an ordinary restart` (`STATE-10`) |
+
+Deliberately still open in this repository:
+
+- **D6–D10** (Hawk `--link bluez`, BlueZ discovery, D-Bus signal, queue, Linux
+  CI) and **D15, D17–D19** (the C++ bridge's per-peer reassembly, delivery
+  order, echo suppression, counters) are `hawk-node` changes.
+- **D11** (peripheral port + Android implementation) is a new capability, not a
+  regression fix; the interface in §5.2 is the contract, the platform
+  implementation is the milestone.
+- **D14** (canonical UUIDs) needs both repositories to adopt one value; §5.2
+  proposes the triple.
+- **D22/D23** (serial modem, ChirpStack MQTT, single claim then fan-out) need a
+  real device or network server to test against.
+- **D24/D25** (beacon record and hint) are blocked on Q1.
 
 ## Appendix A — coverage of the source review
 

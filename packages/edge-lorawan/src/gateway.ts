@@ -86,17 +86,44 @@ export function createLorawanGateway(config: LorawanGatewayConfig): LorawanGatew
 
     async start(): Promise<void> {
       if (status === 'running') return;
-      if (config.otaa) {
-        await config.transport.joinOtaa(config.otaa.devEui, config.otaa.appEui, config.otaa.appKey);
-      } else if (config.abp) {
-        await config.transport.activateAbp(config.abp.devAddr, config.abp.nwkSKey, config.abp.appSKey);
-      } else {
+      if (!config.otaa && !config.abp) {
         throw new Error('LoRaWAN gateway requires OTAA or ABP credentials');
       }
-      if (currentDevAddr) await replayStore.beginSession(currentDevAddr, Date.now());
+      // RFC-091 D20: register first, activate second. A modem that joins
+      // synchronously emits the join event from inside `joinOtaa`, so a
+      // listener installed afterwards never sees it.
+      const joinedBeforeStart = config.transport.isJoined?.() === true;
+      let joinedThisStart = false;
       unsubDownlink = config.transport.onDownlink((msg) => { void handleDownlink(msg); });
-      unsubJoin = config.transport.onJoin((devAddr) => { void handleJoin(devAddr); });
+      unsubJoin = config.transport.onJoin((devAddr) => {
+        joinedThisStart = true;
+        void handleJoin(devAddr);
+      });
       unsubError = config.transport.onError(() => { status = 'error'; });
+      try {
+        if (config.otaa) {
+          await config.transport.joinOtaa(config.otaa.devEui, config.otaa.appEui, config.otaa.appKey);
+        } else if (config.abp) {
+          await config.transport.activateAbp(config.abp.devAddr, config.abp.nwkSKey, config.abp.appSKey);
+        }
+      } catch (error) {
+        // Leave no half-installed listeners; a retry must not double-register.
+        unsubDownlink?.(); unsubJoin?.(); unsubError?.();
+        unsubDownlink = undefined;
+        unsubJoin = undefined;
+        unsubError = undefined;
+        throw error;
+      }
+      if (currentDevAddr) {
+        // Resume, never reset: only a join accept or an explicit ABP session
+        // change opens a new watermark.
+        await replayStore.resumeSession(currentDevAddr, Date.now());
+        if (joinedBeforeStart && !joinedThisStart) {
+          // The modem was already joined before this start; report the
+          // observation without opening a new session.
+          emit({ subject: 'lorawan:join', claims: [{ devAddr: currentDevAddr, timestamp: Date.now() }] });
+        }
+      }
       status = 'running';
     },
 

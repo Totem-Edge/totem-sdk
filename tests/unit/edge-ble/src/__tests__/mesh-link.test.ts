@@ -6,6 +6,7 @@ class MockTransport implements BleTransportPort {
   readonly subscribes: string[] = [];
   readonly unsubscribes: string[] = [];
   failWrite = false;
+  failSubscribe = false;
   private notifyHandlers: Array<(event: BleNotification) => void> = [];
   private disconnectHandlers: Array<(id: string) => void> = [];
   private errorHandlers: Array<(error: Error) => void> = [];
@@ -25,6 +26,7 @@ class MockTransport implements BleTransportPort {
   }
 
   subscribe(_peripheralId: string, _serviceUuid: string, characteristicUuid: string): Promise<void> {
+    if (this.failSubscribe) return Promise.reject(new Error('subscribe failed'));
     this.subscribes.push(characteristicUuid);
     return Promise.resolve();
   }
@@ -90,6 +92,54 @@ describe('BleMeshLink', () => {
     expect(transport.notificationHandlers).toBe(0);
   });
 
+  test('a failed subscribe leaves the link retryable', async () => {
+    const transport = new MockTransport();
+    transport.failSubscribe = true;
+    const link = new BleMeshLink({ ...CONFIG, transport });
+
+    await expect(link.open()).rejects.toThrow(/subscribe failed/);
+    expect(transport.notificationHandlers).toBe(0);
+
+    transport.failSubscribe = false;
+    await link.open();
+    expect(transport.subscribes).toEqual(['tx']);
+    expect(transport.notificationHandlers).toBe(1);
+    await link.close();
+  });
+
+  test('a failed write stays queued and is visible to the caller', async () => {
+    const transport = new MockTransport();
+    const errors: string[] = [];
+    const link = new BleMeshLink({
+      ...CONFIG,
+      transport,
+      onWriteError: (error) => errors.push(error.message),
+    });
+    await link.open();
+
+    transport.failWrite = true;
+    expect(link.send(new Uint8Array([1]))).toBe(true);
+    await expect(link.flush()).rejects.toThrow(/write failed/);
+    expect(errors.length).toBeGreaterThan(0);
+    expect(errors.every((message) => message === 'write failed')).toBe(true);
+    expect(link.pendingWrites).toBe(1);
+
+    transport.failWrite = false;
+    await link.flush();
+    expect(link.pendingWrites).toBe(0);
+    expect(transport.writes).toHaveLength(1);
+  });
+
+  test('setMtu renegotiates the payload limit', async () => {
+    const transport = new MockTransport();
+    const link = new BleMeshLink({ ...CONFIG, transport });
+    link.setMtu(20);
+    expect(link.send(new Uint8Array(20))).toBe(true);
+    expect(link.send(new Uint8Array(21))).toBe(false);
+    expect(link.lastError).toMatch(/exceeds MTU 20/);
+    await link.flush();
+  });
+
   test('only accepts notifications for its own peer and characteristic', async () => {
     const transport = new MockTransport();
     const link = new BleMeshLink({ ...CONFIG, transport });
@@ -131,7 +181,7 @@ describe('BleMeshLink', () => {
     expect(link.lastError).toContain('MTU');
   });
 
-  test('surfaces a write failure and drops the rest of the queue', async () => {
+  test('surfaces a write failure and keeps the packet for retry', async () => {
     const transport = new MockTransport();
     transport.failWrite = true;
     const link = new BleMeshLink({ ...CONFIG, transport });
@@ -139,9 +189,14 @@ describe('BleMeshLink', () => {
 
     link.send(new Uint8Array([1]));
     link.send(new Uint8Array([2]));
-    await link.flush();
+    await expect(link.flush()).rejects.toThrow(/write failed/);
     expect(link.lastError).toContain('write failed');
+    expect(link.pendingWrites).toBe(2);
+
+    transport.failWrite = false;
+    await link.flush();
     expect(link.pendingWrites).toBe(0);
+    expect(transport.writes).toHaveLength(2);
   });
 
   test('defaults to the 185-byte ATT MTU', () => {

@@ -2,7 +2,19 @@
 import type { CasStore, StorageAdapterWithCapabilities } from '@totemsdk/storage';
 
 export interface LorawanReplayStore {
+  /**
+   * Start a **verified new session**: reset the frame watermark and bump the
+   * epoch. Call this only for a join accept or an explicit ABP session change.
+   */
   beginSession(devAddr: string, now: number): Promise<number>;
+  /**
+   * Load the session for `devAddr`, creating one only when none exists.
+   *
+   * RFC-091 D21: an ordinary restart must resume the stored watermark. Calling
+   * `beginSession` here reset `maxFrame` to -1 on every start, so a frame
+   * accepted before the restart was accepted again after it.
+   */
+  resumeSession(devAddr: string, now: number): Promise<{ epoch: number; created: boolean }>;
   claimFrame(devAddr: string, frameCounter: number, now: number): Promise<boolean>;
 }
 
@@ -15,6 +27,12 @@ export function createMemoryLorawanReplayStore(): LorawanReplayStore {
       const epoch = (sessions.get(devAddr)?.epoch ?? 0) + 1;
       sessions.set(devAddr, { epoch, maxFrame: -1, updatedAt: Date.now() });
       return epoch;
+    },
+    async resumeSession(devAddr) {
+      const existing = sessions.get(devAddr);
+      if (existing) return { epoch: existing.epoch, created: false };
+      sessions.set(devAddr, { epoch: 1, maxFrame: -1, updatedAt: Date.now() });
+      return { epoch: 1, created: true };
     },
     async claimFrame(devAddr, frameCounter) {
       const session = sessions.get(devAddr);
@@ -61,6 +79,19 @@ export function createStorageLorawanReplayStore(
       });
       if (!result.changed) throw new Error(`LoRaWAN session reset failed for ${devAddr}`);
       return epoch;
+    },
+    async resumeSession(devAddr, now) {
+      if (!devAddr.trim()) throw new Error('LoRaWAN replay devAddr must be nonempty');
+      if (!Number.isSafeInteger(now) || now < 0) throw new Error('LoRaWAN replay timestamp must be a safe nonnegative integer');
+      let created = false;
+      const result = await storage.conditionalUpdate<SessionRecord>(key(devAddr), (current) => {
+        if (current) return { next: current };
+        created = true;
+        return { next: { epoch: 1, maxFrame: -1, updatedAt: now } };
+      });
+      const record = (result.value ?? null) as SessionRecord | null;
+      if (!record) throw new Error(`LoRaWAN session resume failed for ${devAddr}`);
+      return { epoch: record.epoch, created };
     },
     async claimFrame(devAddr, frameCounter, now) {
       if (!Number.isSafeInteger(frameCounter) || frameCounter < 0) return false;

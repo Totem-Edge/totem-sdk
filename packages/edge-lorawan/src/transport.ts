@@ -20,6 +20,11 @@ export interface LorawanTransportPort {
   onJoin(handler: (devAddr: string) => void): () => void;
   /** Register handler for errors. */
   onError(handler: (err: Error) => void): () => void;
+  /**
+   * Whether the modem already holds a joined session. Optional: a transport
+   * that cannot report it leaves the gateway to rely on join events.
+   */
+  isJoined?(): boolean;
 }
 
 export interface LorawanMessage {

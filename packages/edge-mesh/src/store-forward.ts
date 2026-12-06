@@ -20,6 +20,21 @@ export function frameHash(frame: Uint8Array): bigint {
   return value;
 }
 
+/**
+ * RFC-091 D16: the duplicate identity is hop-independent.
+ *
+ * The `hops` byte (offset 2) changes at every relay, so hashing the whole frame
+ * makes the same message a new message at each hop. The identity zeroes that
+ * byte before hashing; everything else (including the CRC and payload) is
+ * unchanged.
+ */
+export function identityHash(frame: Uint8Array): bigint {
+  if (frame.length <= 2) return frameHash(frame);
+  const stable = frame.slice();
+  stable[2] = 0;
+  return frameHash(stable);
+}
+
 interface Entry {
   frame: Uint8Array;
   key: bigint;
@@ -49,7 +64,7 @@ export class StoreAndForward {
   add(frame: Uint8Array, hops: number, nowMs: number): boolean {
     this.purge(nowMs);
     if (hops > this.hops) return false;  // hop budget exhausted
-    const key = frameHash(frame);
+    const key = identityHash(frame);
     if (this.seenUntil.has(key)) return false;
     if (frame.length > this.maxBytes) return false;
 
@@ -74,7 +89,7 @@ export class StoreAndForward {
   }
 
   seen(frame: Uint8Array, nowMs: number): boolean {
-    const until = this.seenUntil.get(frameHash(frame));
+    const until = this.seenUntil.get(identityHash(frame));
     return until !== undefined && nowMs < until;
   }
 

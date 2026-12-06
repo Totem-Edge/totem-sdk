@@ -580,6 +580,30 @@
       "test": "tests/unit/omnia-host/src/__tests__/channel-lock.test.ts",
       "config": "tests/jest/omnia-host.cjs",
       "pattern": "keys a factory message by the factory, not the peer channel"
+    },
+    "STATE-9": {
+      "file": "packages/edge-mesh/src/store-forward.ts",
+      "find": "  const stable = frame.slice();\n  stable[2] = 0;\n  return frameHash(stable);",
+      "replace": "  return frameHash(frame);",
+      "test": "tests/unit/edge-mesh/src/__tests__/edge-mesh.test.ts",
+      "config": "tests/jest/edge-mesh.cjs",
+      "pattern": "the relay dedupe key ignores the hop counter"
+    },
+    "STATE-10": {
+      "file": "packages/edge-lorawan/src/gateway.ts",
+      "find": "        await replayStore.resumeSession(currentDevAddr, Date.now());",
+      "replace": "        await replayStore.beginSession(currentDevAddr, Date.now());",
+      "test": "tests/unit/edge-lorawan/edge-lorawan.test.ts",
+      "config": "tests/jest/edge-lorawan.cjs",
+      "pattern": "keeps the frame-counter watermark across an ordinary restart"
+    },
+    "PORT-5": {
+      "file": "packages/edge-ble/src/mesh-link.ts",
+      "find": "    try {\n      await transport.subscribe(peripheralId, serviceUuid, txCharacteristicUuid);\n      this.unsubNotify = unsubscribe;\n    } catch (error) {\n      unsubscribe();\n      throw error;\n    }",
+      "replace": "    this.unsubNotify = unsubscribe;\n    try {\n      await transport.subscribe(peripheralId, serviceUuid, txCharacteristicUuid);\n    } catch (error) {\n      unsubscribe();\n      throw error;\n    }",
+      "test": "tests/unit/edge-ble/src/__tests__/mesh-link.test.ts",
+      "config": "tests/jest/edge-ble.cjs",
+      "pattern": "a failed subscribe leaves the link retryable"
     }
   }
 }

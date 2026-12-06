@@ -1,5 +1,6 @@
 import { createLorawanGateway } from '@totemsdk/edge-lorawan';
 import { createLorawanSensorBridge } from '@totemsdk/edge-lorawan';
+import { createMemoryLorawanReplayStore } from '@totemsdk/edge-lorawan';
 import type { LorawanTransportPort, LorawanMessage } from '@totemsdk/edge-lorawan';
 import type { EdgeRuntime } from '@totemsdk/edge';
 
@@ -9,6 +10,9 @@ class MockLorawanTransport implements LorawanTransportPort {
   readonly confirmed: Array<{ port: number; data: Uint8Array }> = [];
   readonly unconfirmed: Array<{ port: number; data: Uint8Array }> = [];
   failJoin = false;
+  /** When set, `joinOtaa` succeeds and emits a join synchronously. */
+  joinDuringOtaa: string | undefined;
+  joined = false;
   failSendConfirmed = false;
   failSendUnconfirmed = false;
   downlinkHandlers: Array<(m: LorawanMessage) => void> = [];
@@ -18,6 +22,8 @@ class MockLorawanTransport implements LorawanTransportPort {
   joinOtaa(devEui: string, appEui: string, appKey: string) {
     this.otaaJoin.push({ devEui, appEui, appKey });
     if (this.failJoin) return Promise.reject(new Error('join failed'));
+    this.joined = true;
+    if (this.joinDuringOtaa) this.emitJoin(this.joinDuringOtaa);
     return Promise.resolve();
   }
   activateAbp(devAddr: string, nwkSKey: string, appSKey: string) {
@@ -41,6 +47,7 @@ class MockLorawanTransport implements LorawanTransportPort {
   emitDownlink(m: LorawanMessage) { this.downlinkHandlers.forEach((h) => h(m)); }
   emitJoin(devAddr: string) { this.joinHandlers.forEach((h) => h(devAddr)); }
   emitError(err: Error) { this.errorHandlers.forEach((h) => h(err)); }
+  isJoined() { return this.joined; }
 }
 
 function makeRuntime(proof?: { createProof: jest.Mock }) {
@@ -102,6 +109,90 @@ describe('edge-lorawan gateway', () => {
       otaa: { devEui: 'x', appEui: 'y', appKey: 'z' },
     });
     await expect(gw.start()).rejects.toThrow('join failed');
+  });
+
+  it('observes a join that the transport emits synchronously from joinOtaa', async () => {
+    const transport = new MockLorawanTransport();
+    transport.joinDuringOtaa = '26011F7D';
+    const proof = makeProof();
+    const gw = createLorawanGateway({
+      runtime: makeRuntime(proof),
+      transport,
+      otaa: { devEui: 'x', appEui: 'y', appKey: 'z' },
+    });
+    await gw.start();
+    await flush();
+    expect(proof.createProof).toHaveBeenCalledWith(expect.objectContaining({
+      subject: 'lorawan:join',
+      claims: [{ devAddr: '26011F7D', timestamp: expect.any(Number) }],
+    }));
+    expect(gw.status).toBe('running');
+    await gw.stop();
+  });
+
+  it('keeps the frame-counter watermark across an ordinary restart', async () => {
+    const store = createMemoryLorawanReplayStore();
+    const transport = new MockLorawanTransport();
+    const proof = makeProof();
+    const make = () => createLorawanGateway({
+      runtime: makeRuntime(proof),
+      transport,
+      otaa: { devEui: 'x', appEui: 'y', appKey: 'z' },
+      devAddr: '26011F7D',
+      replayStore: store,
+    });
+
+    const downlinks = () => proof.createProof.mock.calls
+      .filter(([params]) => (params as { subject: string }).subject === 'lorawan:downlink').length;
+
+    const first = make();
+    await first.start();
+    transport.emitDownlink(MESSAGE);
+    await flush();
+    expect(downlinks()).toBe(1);
+    await first.stop();
+
+    const second = make();
+    await second.start();
+    transport.emitDownlink(MESSAGE);
+    await flush();
+    expect(downlinks()).toBe(1);
+
+    transport.emitDownlink({ ...MESSAGE, frameCounter: MESSAGE.frameCounter + 1 });
+    await flush();
+    expect(downlinks()).toBe(2);
+    await second.stop();
+  });
+
+  it('reports an already-joined modem without opening a new session', async () => {
+    const store = createMemoryLorawanReplayStore();
+    const transport = new MockLorawanTransport();
+    const proof = makeProof();
+    const make = () => createLorawanGateway({
+      runtime: makeRuntime(proof),
+      transport,
+      otaa: { devEui: 'x', appEui: 'y', appKey: 'z' },
+      devAddr: '26011F7D',
+      replayStore: store,
+    });
+
+    const first = make();
+    await first.start();
+    transport.emitDownlink(MESSAGE);
+    await flush();
+    await first.stop();
+
+    transport.joined = true;
+    const second = make();
+    await second.start();
+    await flush();
+    expect(proof.createProof).toHaveBeenLastCalledWith(expect.objectContaining({ subject: 'lorawan:join' }));
+    transport.emitDownlink({ ...MESSAGE, frameCounter: 1 });
+    await flush();
+    // The observation does not open a session; the old watermark still applies.
+    expect(proof.createProof.mock.calls
+      .filter(([params]) => (params as { subject: string }).subject === 'lorawan:downlink')).toHaveLength(1);
+    await second.stop();
   });
 
   it('start is a no-op when already running', async () => {

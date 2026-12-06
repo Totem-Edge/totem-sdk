@@ -2,13 +2,14 @@
  * Packet framing for the BLE mesh: fragment a payload into MTU-sized packets
  * and reassemble it on the other side.
  *
- * Wire format (big-endian, 10-byte header):
+ * Wire format (big-endian, 11-byte header):
  *
  *   magic 0xB7 | version 2 | hops u8 | msgId u16 | seq u16 | total u16 | crc16 u16
  *
- * Mirrors hawk-node/ble/frame_codec.cpp; see RFC-0018. The module is
- * transport-agnostic: a BLE GATT characteristic, an NFC tap or a LoRaWAN
- * uplink can all carry the packets.
+ * `hops` increments once per relay; the duplicate identity excludes it (see
+ * `identityHash`). Mirrors hawk-node/ble/frame_codec.cpp; see RFC-091. The
+ * module is transport-agnostic: a BLE GATT characteristic, an NFC tap or a
+ * LoRaWAN uplink can all carry the packets.
  */
 import { crc16 } from './crc16.js';
 import {

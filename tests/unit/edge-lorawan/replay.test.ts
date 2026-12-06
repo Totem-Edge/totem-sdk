@@ -17,6 +17,16 @@ describe('LoRaWAN replay guard', () => {
     expect(await store.claimFrame('dev-1', 6, 104)).toBe(true);
   });
 
+  it('resumes an existing session without resetting the watermark', async () => {
+    const store = createMemoryLorawanReplayStore();
+    expect(await store.resumeSession('dev-1', 100)).toEqual({ epoch: 1, created: true });
+    expect(await store.claimFrame('dev-1', 5, 101)).toBe(true);
+
+    expect(await store.resumeSession('dev-1', 102)).toEqual({ epoch: 1, created: false });
+    expect(await store.claimFrame('dev-1', 5, 103)).toBe(false);
+    expect(await store.claimFrame('dev-1', 6, 104)).toBe(true);
+  });
+
   it('resets the frame watermark on rejoin', async () => {
     const store = createMemoryLorawanReplayStore();
     await store.beginSession('dev-1', 100);

@@ -28,7 +28,7 @@ import {
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../..');
 const vectors = JSON.parse(
-  readFileSync(resolve(root, 'packages/edge-mesh/test-vectors/mesh-v1.json'), 'utf8'),
+  readFileSync(resolve(root, 'packages/edge-mesh/test-vectors/mesh-v2.json'), 'utf8'),
 );
 
 test('conformance: crc16 vectors match', () => {
