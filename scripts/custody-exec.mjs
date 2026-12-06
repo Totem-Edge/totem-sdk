@@ -39,7 +39,7 @@ function check(name, cond) {
 
 const { wotsAddressData } = await load('packages/core/dist/index.js');
 const { buildPoolScript } = await load('packages/vtxo/dist/index.js');
-const { buildFactoryScript } = await load('packages/omnia-factory/dist/index.js');
+const { buildFactoryScript, factoryPayoutAddress } = await load('packages/omnia-factory/dist/index.js');
 const { evaluateScript } = await load('packages/kissvm/dist/index.js');
 
 const OP = '0x' + 'aa'.repeat(32);
@@ -87,13 +87,14 @@ check('rejected when the exit block changes',
 const A = '0x' + '11'.repeat(32);
 const B = '0x' + '22'.repeat(32);
 const aKey = A.slice(2).toLowerCase();
-const FACTORY = 'FACTORY'; // input/output address (normalized consistently)
+const FACTORY = 'FACTORY'; // input/remainder address (normalized consistently)
+const payoutA = '0x' + factoryPayoutAddress({ settlementAddress: A, publicKeyDigest: A }).replace(/^0x/i, '');
 const factory = buildFactoryScript([
   { partyId: 'a', publicKeyDigest: A, addressIndex: 0, contributionAmount: 1000n, settlementAddress: A },
   { partyId: 'b', publicKeyDigest: B, addressIndex: 1, contributionAmount: 500n, settlementAddress: B },
 ]);
 function factoryEscape({ amount, remainder, successorZero }) {
-  const outputs = [{ address: wotsAddressData(A), amount: 1000n, tokenId: '0x00', keepState: false }];
+  const outputs = [{ address: payoutA, amount: 1000n, tokenId: '0x00', keepState: false }];
   if (remainder) outputs.push({ address: FACTORY, amount: BigInt(remainder), tokenId: '0x00', keepState: true });
   return ev(factory, {
     block: 200, inputIndex: 0,

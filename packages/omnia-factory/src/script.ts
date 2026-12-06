@@ -37,6 +37,15 @@ export function factoryPayoutAddress(
   return hex.toUpperCase();
 }
 
+/**
+ * KISSVM reads a bare 64-hex token as a MiniNumber, not an address. Settlement
+ * addresses are stored without `0x` (the wire/output form), so the script
+ * literal must add it or evaluation fails with "MiniNumber too large".
+ */
+function scriptAddressLiteral(address: string): string {
+  return address.startsWith('0x') ? address : `0x${address}`;
+}
+
 /** Blocks after the funding tip at which the unilateral escape opens. */
 export const FACTORY_ESCAPE_DELAY_BLOCKS = 256;
 
@@ -269,7 +278,7 @@ export function buildFactoryDistributionScript(config: FactoryDistributionScript
     if (!p.publicKeyDigest) throw new Error(`participant[${i}].publicKeyDigest is required`);
     return kissHex(p.publicKeyDigest);
   });
-  const payouts = participants.map((p) => factoryPayoutAddress(p));
+  const payouts = participants.map((p) => scriptAddressLiteral(factoryPayoutAddress(p)));
   const escapePort = config.escapePort ?? FACTORY_ESCAPE_PORT;
   const count = participants.length;
 
@@ -460,7 +469,7 @@ export function buildFactoryScript(
   const count = participants.length;
 
   const pks = participants.map((p) => kissHex(p.publicKeyDigest));
-  const payouts = participants.map((p) => factoryPayoutAddress(p));
+  const payouts = participants.map((p) => scriptAddressLiteral(factoryPayoutAddress(p)));
 
   const enforceCheckpoints = options.enforceCheckpoints === true;
   const fullDistribution = options.settlement === 'full-distribution';
