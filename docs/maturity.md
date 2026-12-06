@@ -82,7 +82,7 @@ Total: **79** publishable packages + **6** excluded entries = **85** workspace e
 | `@totemsdk/raster-proof` | 1.0.2 | v1 | outside | `packages/raster-proof` |
 | `@totemsdk/spatial-proof` | 1.0.2 | v1 | outside | `packages/spatial-proof` |
 | `@totemsdk/act-training` | 0.1.0 | rc | outside | `packages/act-training` |
-| `@totemsdk/connect` | 3.3.0 | rc | outside | `packages/connect` |
+| `@totemsdk/connect` | 3.3.1 | rc | outside | `packages/connect` |
 | `@totemsdk/edge-adapters` | 0.5.0 | rc | outside | `packages/edge-adapters` |
 | `@totemsdk/edge-bacnet` | 0.2.2 | rc | outside | `packages/edge-bacnet` |
 | `@totemsdk/edge-ble` | 0.3.0 | rc | outside | `packages/edge-ble` |

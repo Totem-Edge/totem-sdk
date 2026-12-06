@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — `@totemsdk/connect` family peer range (3.3.1)
+
+- Republished with the current `@totemsdk/agent-policy` peer range (`^0.6.0`).
+  The 3.3.0 tarball declared `^0.5.1`, so installing the whole family resolved
+  `agent-policy@0.6.0` for `@totemsdk/edge` and ERESOLVEd against `connect`.
+  No runtime code change.
+
 ### Fixed — `@totemsdk/connect` typed channel identity (3.3.0)
 
 - `omniaOpenChannel(origin, params)` now types the provider channel identity
