@@ -279,11 +279,11 @@ function distCtx(block, overrides = {}) {
     block,
     txDigest: DIGEST,
     inputs: [{ coinId: '0x' + 'cc'.repeat(32), address: COVENANT, amount: 1500, tokenId: '0x00' }],
-    // `settlementAddress` is a 64-hex digest and the covenant pays
-    // `wotsAddressData(digest)`, not the raw participant key.
+    // A supplied `settlementAddress` is paid directly (R2-FAC settlement
+    // fix); only a participant without one is paid at wotsAddressData(key).
     outputs: [
-      { address: wotsAddressData(pk(distA)), amount: 1000, tokenId: '0x00', keepState: false },
-      { address: wotsAddressData(pk(distB)), amount: 500, tokenId: '0x00', keepState: false },
+      { address: pk(distA), amount: 1000, tokenId: '0x00', keepState: false },
+      { address: pk(distB), amount: 500, tokenId: '0x00', keepState: false },
     ],
     // The distribution branch pays each party its *committed* share, read from
     // PREVSTATE, and proves the sum is the whole input. A context without the
