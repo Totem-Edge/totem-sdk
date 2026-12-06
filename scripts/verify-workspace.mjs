@@ -152,16 +152,23 @@ const results = [];
 let failures = 0;
 let prerequisiteBuildsDone = false;
 
+// A gate command must fail with its label, never hang the job. wasm-pack
+// downloads, broker containers and registry calls have all stalled a runner;
+// 10 minutes is well above the slowest legitimate build.
+const COMMAND_TIMEOUT_MS = 10 * 60 * 1000;
+
 function run(cwd, cmd, label, evidence = true, showOutput = false) {
+  const options = { cwd, encoding: 'utf8', timeout: COMMAND_TIMEOUT_MS };
   const r = Array.isArray(cmd)
-    ? spawnSync(cmd[0], cmd.slice(1), { cwd, encoding: 'utf8' })
-    : spawnSync(cmd, { cwd, shell: true, encoding: 'utf8' });
+    ? spawnSync(cmd[0], cmd.slice(1), options)
+    : spawnSync(cmd, { ...options, shell: true });
   const ok = r.status === 0;
+  const output = `${r.stdout ?? ''}${r.stderr ?? ''}${r.error ? String(r.error) : ''}`;
   if (!ok) failures += 1;
-  results.push({ label, ok, evidence, output: r.stdout + r.stderr });
+  results.push({ label, ok, evidence, output });
   if (!ok) {
     process.stdout.write(`\n--- FAIL: ${label}\n`);
-    process.stdout.write((r.stdout + r.stderr).slice(-6000) + '\n');
+    process.stdout.write(output.slice(-6000) + '\n');
   } else {
     process.stdout.write(`ok: ${label}\n`);
     if (showOutput) process.stdout.write(r.stdout + r.stderr);
