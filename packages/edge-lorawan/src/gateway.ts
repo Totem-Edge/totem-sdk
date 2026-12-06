@@ -31,6 +31,14 @@ export interface LorawanGateway {
   start(): Promise<void>;
   stop(): Promise<void>;
   readonly status: 'stopped' | 'running' | 'error';
+  /**
+   * Observe an accepted downlink. The frame has already been claimed against
+   * the replay watermark, so every consumer sees it once and none of them
+   * claims it again (RFC-091 D23).
+   */
+  onDownlink(handler: (message: LorawanMessage) => void): () => void;
+  /** Observe an accepted join/activation. */
+  onJoin(handler: (devAddr: string) => void): () => void;
   /** Send a confirmed uplink. Uncertain outcomes are explicit and never retried. */
   sendConfirmed(port: number, data: Uint8Array): Promise<EdgeOperationResult<{ acknowledged: true }>>;
   /** Send an unconfirmed uplink. */
@@ -48,6 +56,14 @@ export function createLorawanGateway(config: LorawanGatewayConfig): LorawanGatew
     throw new Error('confirmedTimeoutMs must be a positive safe integer');
   }
   let currentDevAddr = config.abp?.devAddr ?? config.devAddr;
+  const downlinkListeners = new Set<(message: LorawanMessage) => void>();
+  const joinListeners = new Set<(devAddr: string) => void>();
+
+  const fanout = <T>(listeners: Set<(value: T) => void>, value: T): void => {
+    for (const listener of listeners) {
+      try { listener(value); } catch { /* one consumer must not break the others */ }
+    }
+  };
 
   const emit = (params: { subject: string; claims: unknown[] }): void => {
     if (config.runtime.ports.proof) config.runtime.ports.proof.createProof(params as never).catch(() => {});
@@ -64,6 +80,9 @@ export function createLorawanGateway(config: LorawanGatewayConfig): LorawanGatew
       return;
     }
     if (!accepted) return;
+    // Consumers get the resolved device address, not the transport's optional
+    // one: a network server often omits it on a downlink.
+    fanout(downlinkListeners, msg.devAddr ? msg : { ...msg, devAddr });
     emit({
       subject: 'lorawan:downlink',
       claims: [{ devAddr, port: msg.port, payload: Array.from(msg.payload), confirmed: msg.confirmed, frameCounter: msg.frameCounter, snr: msg.snr, rssi: msg.rssi, timestamp: msg.receivedAt }],
@@ -78,11 +97,22 @@ export function createLorawanGateway(config: LorawanGatewayConfig): LorawanGatew
       status = 'error';
       return;
     }
+    fanout(joinListeners, devAddr);
     emit({ subject: 'lorawan:join', claims: [{ devAddr, timestamp: Date.now() }] });
   };
 
   return {
     get status() { return status; },
+
+    onDownlink(handler) {
+      downlinkListeners.add(handler);
+      return () => { downlinkListeners.delete(handler); };
+    },
+
+    onJoin(handler) {
+      joinListeners.add(handler);
+      return () => { joinListeners.delete(handler); };
+    },
 
     async start(): Promise<void> {
       if (status === 'running') return;
@@ -121,6 +151,7 @@ export function createLorawanGateway(config: LorawanGatewayConfig): LorawanGatew
         if (joinedBeforeStart && !joinedThisStart) {
           // The modem was already joined before this start; report the
           // observation without opening a new session.
+          fanout(joinListeners, currentDevAddr);
           emit({ subject: 'lorawan:join', claims: [{ devAddr: currentDevAddr, timestamp: Date.now() }] });
         }
       }

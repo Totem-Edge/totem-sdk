@@ -261,6 +261,57 @@ describe('edge-lorawan gateway', () => {
     await gw.stop();
   });
 
+  it('fans an accepted downlink out to every consumer once', async () => {
+    const transport = new MockLorawanTransport();
+    const proof = makeProof();
+    const gw = createLorawanGateway({
+      runtime: makeRuntime(proof), transport, otaa: { devEui: 'x', appEui: 'y', appKey: 'z' }, devAddr: '26011F7D',
+    });
+    const seen: number[] = [];
+    const offA = gw.onDownlink((msg) => { seen.push(msg.frameCounter); });
+    const offB = gw.onDownlink((msg) => { seen.push(msg.frameCounter); });
+    await gw.start();
+
+    transport.emitDownlink(MESSAGE);
+    await flush();
+    transport.emitDownlink(MESSAGE);  // duplicate
+    await flush();
+
+    expect(seen).toEqual([12, 12]);
+    expect(proof.createProof).toHaveBeenCalledTimes(1);
+    offA();
+    offB();
+    await gw.stop();
+  });
+
+  it('claims once and fans out to a gateway and a sensor consumer', async () => {
+    const transport = new MockLorawanTransport();
+    const proof = makeProof();
+    const store = createMemoryLorawanReplayStore();
+    const gw = createLorawanGateway({
+      runtime: makeRuntime(proof), transport, otaa: { devEui: 'x', appEui: 'y', appKey: 'z' },
+      devAddr: '26011F7D', replayStore: store,
+    });
+    const bridge = createLorawanSensorBridge({
+      runtime: makeRuntime(proof),
+      transport,
+      gateway: gw,
+      replayStore: store,
+      bindings: [{ sensorId: 'level', port: 2, intervalMs: 60_000 }],
+    });
+    await gw.start();
+    await bridge.start();
+
+    transport.emitDownlink(MESSAGE);
+    await flush();
+
+    const subjects = proof.createProof.mock.calls.map(([params]) => (params as { subject: string }).subject);
+    expect(subjects.filter((subject) => subject === 'lorawan:downlink')).toHaveLength(1);
+    expect(subjects.filter((subject) => subject === 'sensor:level')).toHaveLength(1);
+    await bridge.stop();
+    await gw.stop();
+  });
+
   it('emits a proof on join events', async () => {
     const transport = new MockLorawanTransport();
     const proof = makeProof();
@@ -366,6 +417,39 @@ describe('edge-lorawan sensor bridge', () => {
     }));
     expect(proof.createProof).toHaveBeenCalledTimes(1);
     await bridge.stop();
+  });
+
+  it('resumes the frame watermark when the sensor bridge restarts', async () => {
+    const transport = new MockLorawanTransport();
+    const proof = makeProof();
+    const store = createMemoryLorawanReplayStore();
+    const make = () => createLorawanSensorBridge({
+      runtime: makeRuntime(proof),
+      transport,
+      devAddr: '26011F7D',
+      replayStore: store,
+      bindings: [{ sensorId: 'level', port: 2, intervalMs: 60_000 }],
+    });
+    const sensorProofs = () => proof.createProof.mock.calls
+      .filter(([params]) => (params as { subject: string }).subject === 'sensor:level').length;
+
+    const first = make();
+    await first.start();
+    transport.emitDownlink(MESSAGE);
+    await flush();
+    expect(sensorProofs()).toBe(1);
+    await first.stop();
+
+    const second = make();
+    await second.start();
+    transport.emitDownlink(MESSAGE);
+    await flush();
+    expect(sensorProofs()).toBe(1);
+
+    transport.emitDownlink({ ...MESSAGE, frameCounter: MESSAGE.frameCounter + 1 });
+    await flush();
+    expect(sensorProofs()).toBe(2);
+    await second.stop();
   });
 
   it('ignores downlinks for unmapped ports', async () => {

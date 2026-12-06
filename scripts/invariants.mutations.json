@@ -604,6 +604,22 @@
       "test": "tests/unit/edge-ble/src/__tests__/mesh-link.test.ts",
       "config": "tests/jest/edge-ble.cjs",
       "pattern": "a failed subscribe leaves the link retryable"
+    },
+    "STATE-11": {
+      "file": "packages/edge-lorawan/src/gateway.ts",
+      "find": "    fanout(downlinkListeners, msg.devAddr ? msg : { ...msg, devAddr });",
+      "replace": "    if (false) fanout(downlinkListeners, msg.devAddr ? msg : { ...msg, devAddr });",
+      "test": "tests/unit/edge-lorawan/edge-lorawan.test.ts",
+      "config": "tests/jest/edge-lorawan.cjs",
+      "pattern": "claims once and fans out to a gateway and a sensor consumer"
+    },
+    "PORT-6": {
+      "file": "packages/edge-ble/src/peripheral.ts",
+      "find": "  private async doOpen(): Promise<void> {\n    await this.config.port.advertise(this.serviceUuid);",
+      "replace": "  private async doOpen(): Promise<void> {\n    this.opened = true;\n    await this.config.port.advertise(this.serviceUuid);",
+      "test": "tests/unit/edge-ble/src/__tests__/peripheral.test.ts",
+      "config": "tests/jest/edge-ble.cjs",
+      "pattern": "a failed advertise leaves the link retryable"
     }
   }
 }

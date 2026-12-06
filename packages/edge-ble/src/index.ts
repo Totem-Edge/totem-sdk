@@ -5,3 +5,6 @@ export { createBleSensorBridge } from './sensor-bridge.js';
 export type { BleSensorBinding, BleSensorBridgeConfig, BleSensorBridge } from './sensor-bridge.js';
 export { BleMeshLink } from './mesh-link.js';
 export type { BleMeshLinkConfig } from './mesh-link.js';
+export { BLE_MESH_SERVICE_UUID, BLE_MESH_RX_UUID, BLE_MESH_TX_UUID } from './uuids.js';
+export { BlePeripheralLink } from './peripheral.js';
+export type { BlePeripheralPort, BlePeripheralWrite, BlePeripheralLinkConfig } from './peripheral.js';

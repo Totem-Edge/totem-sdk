@@ -1617,6 +1617,11 @@
           "signature": "confirmationDepth(created: string | number | undefined | null, tipBlock: number): number | null",
           "doc": "The one chain-confirmation definition (OMN-124).\n\nA coin created in block `created` has `tip - created` confirmations at\n`tipBlock` — zero while it sits in its creation block — and `null` when depth\ncannot be proven (missing/invalid creation height, or a future-dated coin).\nCallers must treat `null` as unconfirmed.\n\n`@totemsdk/chain-provider` and `@totemsdk/omnia` both re-use this function so\nthey cannot disagree about the same coin at a threshold boundary."
         },
+        "ChainUnavailableError": {
+          "kind": "class",
+          "signature": "export class ChainUnavailableError extends Error",
+          "doc": "A chain read failed at the transport or parse layer.\n\nCallers must be able to tell \"the node says this does not exist\" from \"I\ncould not ask\". Collapsing both to `null` lets a 500, a timeout or a\nmalformed response be reported as an absent transaction, a reorged anchor or\na missing settlement."
+        },
         "HostedProvider": {
           "kind": "class",
           "signature": "export class HostedProvider implements ChainStateProvider"
@@ -6122,6 +6127,37 @@
         "BleMeshLinkConfig": {
           "kind": "interface",
           "signature": "export interface BleMeshLinkConfig"
+        },
+        "BLE_MESH_SERVICE_UUID": {
+          "kind": "const",
+          "signature": "BLE_MESH_SERVICE_UUID = '6d696e69-6d61-0001-8000-00805f9b34fb'",
+          "doc": "Canonical BLE mesh GATT identifiers (RFC-0018 §6.1).\n\nOne triple for both repos: the service UUID is the one the Hawk bridge has\nalways advertised, and RX/TX extend its base UUID rather than starting a\nsecond namespace. Central and peripheral implementations must use these\nvalues instead of inventing their own (RFC-091 D14)."
+        },
+        "BLE_MESH_RX_UUID": {
+          "kind": "const",
+          "signature": "BLE_MESH_RX_UUID = '6d696e69-6d61-0002-8000-00805f9b34fb'",
+          "doc": "Central → peripheral writes."
+        },
+        "BLE_MESH_TX_UUID": {
+          "kind": "const",
+          "signature": "BLE_MESH_TX_UUID = '6d696e69-6d61-0003-8000-00805f9b34fb'",
+          "doc": "Peripheral → central notifications."
+        },
+        "BlePeripheralLink": {
+          "kind": "class",
+          "signature": "export class BlePeripheralLink implements MeshLink"
+        },
+        "BlePeripheralPort": {
+          "kind": "interface",
+          "signature": "export interface BlePeripheralPort"
+        },
+        "BlePeripheralWrite": {
+          "kind": "interface",
+          "signature": "export interface BlePeripheralWrite"
+        },
+        "BlePeripheralLinkConfig": {
+          "kind": "interface",
+          "signature": "export interface BlePeripheralLinkConfig"
         }
       }
     },
@@ -6530,6 +6566,177 @@
           "kind": "interface",
           "signature": "export interface LorawanSensorBridge"
         },
+        "createChirpStackTransport": {
+          "kind": "function",
+          "signature": "createChirpStackTransport(config: ChirpStackTransportConfig): Promise<ChirpStackTransport>"
+        },
+        "ChirpStackTransport": {
+          "kind": "interface",
+          "signature": "export interface ChirpStackTransport extends LorawanTransportPort"
+        },
+        "ChirpStackTransportConfig": {
+          "kind": "interface",
+          "signature": "export interface ChirpStackTransportConfig"
+        },
+        "ChirpStackTopics": {
+          "kind": "interface",
+          "signature": "export interface ChirpStackTopics"
+        },
+        "LorawanMqttClientPort": {
+          "kind": "interface",
+          "signature": "export interface LorawanMqttClientPort",
+          "doc": "Structurally compatible with `@totemsdk/edge-mqtt`'s `MqttClientPort`."
+        },
+        "LorawanMqttMessage": {
+          "kind": "interface",
+          "signature": "export interface LorawanMqttMessage"
+        },
+        "LorawanMqttSubscription": {
+          "kind": "interface",
+          "signature": "export interface LorawanMqttSubscription"
+        },
+        "createSerialModemTransport": {
+          "kind": "function",
+          "signature": "createSerialModemTransport(config: SerialModemTransportConfig): SerialModemTransport"
+        },
+        "referenceAtProfile": {
+          "kind": "const",
+          "signature": "referenceAtProfile: LorawanModemProfile = { name: 'reference-at', joinOtaa: ({ devEui, appEui, appKey }) => [ 'AT+NJM=1', `AT+DEVEUI=${devEui}`, `AT+APPEUI=${appEui}`, `AT+APPKEY=${appKey}`, 'AT+JOIN=",
+          "doc": "Reference AT profile. Commands are the common RAK-style subset; a module with\na different dialect supplies its own profile with the same shape."
+        },
+        "SerialModemTransport": {
+          "kind": "interface",
+          "signature": "export interface SerialModemTransport extends LorawanTransportPort"
+        },
+        "SerialModemTransportConfig": {
+          "kind": "interface",
+          "signature": "export interface SerialModemTransportConfig"
+        },
+        "SerialLinePort": {
+          "kind": "interface",
+          "signature": "export interface SerialLinePort",
+          "doc": "A serial line channel: the platform opens the USB/UART device."
+        },
+        "LorawanModemProfile": {
+          "kind": "interface",
+          "signature": "export interface LorawanModemProfile"
+        },
+        "ModemEvent": {
+          "kind": "type",
+          "signature": "export type ModemEvent = | { type: 'joined'"
+        },
+        "encodeBase64": {
+          "kind": "function",
+          "signature": "encodeBase64(bytes: Uint8Array): string"
+        },
+        "decodeBase64": {
+          "kind": "function",
+          "signature": "decodeBase64(text: string): Uint8Array"
+        },
+        "TIP_HINT_VERSION": {
+          "kind": "const",
+          "signature": "TIP_HINT_VERSION = 1",
+          "doc": "Chain-tip announcement: an unauthenticated LoRaWAN hint and a signed record.\n\nA WOTS signature is kilobytes; the smallest LoRaWAN uplink is 19 bytes. The\ntwo therefore cannot be the same object (RFC-091 §8, D25):\n\n - `TipHint` is 17 bytes and **unauthenticated**. A forged hint can only\n   trigger a fetch; it can never move the caller's tip.\n - `SignedTipRecord` is 177 bytes with a 64-byte signature under a pinned\n   beacon key. It fits EU868 DR4+/US915 DR3+; below that it travels over BLE.\n\n`evaluateTipRecord` returns `fetch`, never `advance`: the caller still has to\nfetch and validate the block through its normal path. That is the whole\npoint of the split, and it is expressed in the return type."
+        },
+        "TIP_HINT_BYTES": {
+          "kind": "const",
+          "signature": "TIP_HINT_BYTES = 17"
+        },
+        "TIP_RECORD_VERSION": {
+          "kind": "const",
+          "signature": "TIP_RECORD_VERSION = 1"
+        },
+        "TIP_RECORD_BYTES": {
+          "kind": "const",
+          "signature": "TIP_RECORD_BYTES = 177",
+          "doc": "version + network + height + tip + prev + generatedAt + keyId + signature."
+        },
+        "TIP_RECORD_SIGNED_BYTES": {
+          "kind": "const",
+          "signature": "TIP_RECORD_SIGNED_BYTES = TIP_RECORD_BYTES - 64"
+        },
+        "tipTagOf": {
+          "kind": "function",
+          "signature": "tipTagOf(tipHash: Uint8Array): Uint8Array",
+          "doc": "The 8-byte tag the hint carries for a tip hash."
+        },
+        "makeTipHint": {
+          "kind": "function",
+          "signature": "makeTipHint(record: Pick<SignedTipRecord, \"networkId\" | \"height\" | \"tipHash\">): TipHint"
+        },
+        "encodeTipHint": {
+          "kind": "function",
+          "signature": "encodeTipHint(hint: TipHint): Uint8Array"
+        },
+        "decodeTipHint": {
+          "kind": "function",
+          "signature": "decodeTipHint(bytes: Uint8Array): TipHint"
+        },
+        "tipRecordMessage": {
+          "kind": "function",
+          "signature": "tipRecordMessage(record: Omit<SignedTipRecord, \"signature\">): Uint8Array",
+          "doc": "Canonical bytes covered by the signature (everything except the signature)."
+        },
+        "encodeTipRecord": {
+          "kind": "function",
+          "signature": "encodeTipRecord(record: SignedTipRecord): Uint8Array"
+        },
+        "decodeTipRecord": {
+          "kind": "function",
+          "signature": "decodeTipRecord(bytes: Uint8Array): SignedTipRecord"
+        },
+        "evaluateTipHint": {
+          "kind": "function",
+          "signature": "evaluateTipHint(hint: TipHint, policy: TipHintPolicy): \"ignore\" | \"fetch\"",
+          "doc": "Decide what a hint is allowed to do. There is deliberately no `advance`\noutcome: a hint is unauthenticated and can only cause a fetch."
+        },
+        "evaluateTipRecord": {
+          "kind": "function",
+          "signature": "evaluateTipRecord(record: SignedTipRecord, policy: TipRecordPolicy): Promise<TipBeaconDecision>",
+          "doc": "Verify a signed record and decide whether to fetch. A valid record always\nyields `fetch`; the chain advances only after normal block validation."
+        },
+        "maxUplinkPayload": {
+          "kind": "function",
+          "signature": "maxUplinkPayload(region: string, dataRate: number): number | undefined"
+        },
+        "hintFits": {
+          "kind": "function",
+          "signature": "hintFits(region: string, dataRate: number): boolean",
+          "doc": "The 17-byte hint fits every region and data rate in the table."
+        },
+        "recordFits": {
+          "kind": "function",
+          "signature": "recordFits(region: string, dataRate: number): boolean",
+          "doc": "The 177-byte record needs EU868 DR4+ / US915 DR3+ (or BLE)."
+        },
+        "TipHint": {
+          "kind": "interface",
+          "signature": "export interface TipHint"
+        },
+        "SignedTipRecord": {
+          "kind": "interface",
+          "signature": "export interface SignedTipRecord"
+        },
+        "TipHintPolicy": {
+          "kind": "interface",
+          "signature": "export interface TipHintPolicy"
+        },
+        "TipRecordPolicy": {
+          "kind": "interface",
+          "signature": "export interface TipRecordPolicy"
+        },
+        "TipBeaconVerifier": {
+          "kind": "interface",
+          "signature": "export interface TipBeaconVerifier"
+        },
+        "TipBeaconDecision": {
+          "kind": "type",
+          "signature": "export type TipBeaconDecision = | { kind: 'ignore'"
+        },
+        "TipIgnoreReason": {
+          "kind": "type",
+          "signature": "export type TipIgnoreReason = | 'wrong-network' | 'stale' | 'future' | 'not-newer' | 'wrong-key' | 'bad-signature'"
+        },
         "createMemoryLorawanReplayStore": {
           "kind": "function",
           "signature": "createMemoryLorawanReplayStore(): LorawanReplayStore"
@@ -6717,7 +6924,7 @@
         "crc16": {
           "kind": "function",
           "signature": "crc16(data: Uint8Array): number",
-          "doc": "CRC-16/CCITT-FALSE, as used by the edge-mesh packet header.\n\nMatches `crc16()` in hawk-node/ble/frame_codec.cpp. The shared conformance\nvectors in test-vectors/mesh-v1.json pin both implementations."
+          "doc": "CRC-16/CCITT-FALSE, as used by the edge-mesh packet header.\n\nMatches `crc16()` in hawk-node/ble/frame_codec.cpp. The shared conformance\nvectors in test-vectors/mesh-v2.json pin both implementations."
         },
         "MeshError": {
           "kind": "class",
@@ -6819,6 +7026,11 @@
         "frameHash": {
           "kind": "function",
           "signature": "frameHash(frame: Uint8Array): bigint"
+        },
+        "identityHash": {
+          "kind": "function",
+          "signature": "identityHash(frame: Uint8Array): bigint",
+          "doc": "RFC-091 D16: the duplicate identity is hop-independent.\n\nThe `hops` byte (offset 2) changes at every relay, so hashing the whole frame\nmakes the same message a new message at each hop. The identity zeroes that\nbyte before hashing; everything else (including the CRC and payload) is\nunchanged."
         },
         "RelayedFrame": {
           "kind": "interface",

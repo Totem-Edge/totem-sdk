@@ -1,6 +1,6 @@
 # RFC-091 — Hawk Mesh Transport: BLE Direct, BLE Relay and LoRaWAN Fallback
 
-Status: Draft — P0 SDK and Hawk fixes landed 2026-12-06; Q1–Q5 decided (owner sign-off pending); Android peripheral, beacon and hardware gates open
+Status: Draft — P0 software and relay fixes landed 2026-12-06; Q1–Q5 decided (owner sign-off pending); platform adapters and hardware gates open
 Created: 2026-12-06
 Baseline: SDK `6b11806` (`totem-sdk`), Hawk `ad7e76b` (`hawk-node`)
 Scope: `@totemsdk/edge-mesh`, `@totemsdk/edge-ble`, `@totemsdk/edge-lorawan`, `@totemsdk/minima-rpc` (read-only), `hawk-node/ble/**`, the two READMEs/RFCs that describe the packet format
@@ -481,21 +481,29 @@ reverting them and observing the cited checks fail.
 | D17 one reassembler for all peers | fixed | per-peer `Reassembler`; interleaved same-`msg_id` test (a shared reassembler loses one frame) |
 | D18 unowned queued work | fixed | entry origin + per-peer sequence cursor; excludes the source link, replays to a returning peer once, expires by TTL |
 | D19 `send` returns void | fixed | `Link::send` returns `bool`; `writes_attempted/succeeded/dropped` are counted per peer and in aggregate |
+| D11 peripheral role | interface + link landed | `BlePeripheralPort`, `BlePeripheralLink`, canonical UUIDs; `BlePeripheralLink > a failed advertise leaves the link retryable` (`PORT-6`); the Android/CoreBluetooth adapter is the platform milestone |
+| D22 device and network-server adapters | landed over injected ports | `createChirpStackTransport` (uplink/join/txack, base64, downlink publish) and `createSerialModemTransport` + `referenceAtProfile` (one command in flight, timeouts, URC dispatch); a real modem and broker run remains |
+| D23 claim once, then fan out | fixed | `LorawanGateway.onDownlink/onJoin`; the sensor bridge consumes the gateway instead of claiming again; `claims once and fans out to a gateway and a sensor consumer` (`STATE-11`) |
+| D24/D25 beacon hint and record | format and decision landed | `beacon.ts`: 17-byte unauthenticated hint, 177-byte signed record, pinned key id, freshness, and a `fetch`-only decision; binding `getTip()` and carrying the record over BLE remain |
 
 Deliberately still open:
 
-- **D11** (peripheral port + Android implementation) is a new capability, not a
-  regression fix; the interface in §5.2 is the contract, the platform
-  implementation is the milestone.
-- **D18 residual:** the bridge still cannot classify Minima greetings. A 1:1
-  bridge is a tunnel and never sends a frame back to its source, but with
-  several peers a node's greeting would be offered to all of them. A frame
-  class (or a per-peer session map) is the follow-up; until then, run the
-  bridge 1:1 for handshake-carrying sessions.
-- **D22/D23** (serial modem, ChirpStack MQTT, single claim then fan-out) need a
-  real device or network server to test against.
-- **D24/D25** (beacon record and hint) still need the beacon key and record
-  format implemented; Q1 fixes the scheme, not the code.
+- **D11 platform adapter.** The port and the shared link policy are in the SDK;
+  the Android `BluetoothGattServer` and CoreBluetooth `CBPeripheralManager`
+  adapters are the hardware milestone.
+- **D18 greeting classification is implemented** (`frame_class`: NLA/type-byte
+  classification, peer-scoped control traffic, session target, fail-closed for
+  unknown types). A multi-peer bridge still cannot route a node-originated
+  greeting once the session peer has changed for other reasons; the bridge
+  documents `control_unroutable` instead of guessing.
+- **D22 hardware validation.** The serial profile is a reference AT dialect and
+  the ChirpStack mapping assumes the v4 JSON codec; both need a real modem and
+  broker before a release claim.
+- **D24 tip source.** The record/hint encoding and the fetch-only decision
+  exist; reading the tip from `getTip()`/`getchaintip` and shipping the record
+  over BLE is the remaining integration.
+- **D25 key provisioning.** Q1 fixes the scheme (compact signature, separate
+  beacon key); key issuance, pinning and rotation are operational work.
 
 ## Appendix A — coverage of the source review
 
