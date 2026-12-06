@@ -1,6 +1,6 @@
 # RFC-091 — Hawk Mesh Transport: BLE Direct, BLE Relay and LoRaWAN Fallback
 
-Status: Draft — P0 SDK fixes landed 2026-12-06; Q1–Q5 decided (owner sign-off pending); Hawk BlueZ, Android peripheral and hardware gates open
+Status: Draft — P0 SDK and Hawk fixes landed 2026-12-06; Q1–Q5 decided (owner sign-off pending); Android peripheral, beacon and hardware gates open
 Created: 2026-12-06
 Baseline: SDK `6b11806` (`totem-sdk`), Hawk `ad7e76b` (`hawk-node`)
 Scope: `@totemsdk/edge-mesh`, `@totemsdk/edge-ble`, `@totemsdk/edge-lorawan`, `@totemsdk/minima-rpc` (read-only), `hawk-node/ble/**`, the two READMEs/RFCs that describe the packet format
@@ -81,7 +81,7 @@ interoperability remains unverified and is the §10.2 gate.
 | D11 | `packages/edge-ble/src/transport.ts` | `BleTransportPort` is central-only: scan, connect, discover, read, write, subscribe. No advertise/accept-RX/notify-TX role. | Add a separate `BlePeripheralPort` (propose/register service, RX write callback, TX notify, disconnect). Android implementation first. |
 | D12 | `packages/edge-ble/src/mesh-link.ts:36` | `open()` sets `unsubNotify` **before** `await transport.subscribe(...)` and returns early when it is set. A failed first subscribe poisons every retry (reporter observed exactly this). | Subscribe first; set the guard only on success. Make `open()` idempotent and retryable. |
 | D13 | `packages/edge-ble/src/mesh-link.ts` | `close()` assumes a subscription exists; a failed open still attempts `unsubscribe`. `send()` reports MTU overflow only through `lastError`; `pump()` drops the whole queue on one write failure. | Make `close()` safe after a failed open; surface write failure to the caller (result or event); requeue/backoff rather than silently dropping. |
-| D14 | Both repositories | Service/RX/TX UUIDs are configuration strings with no published canonical values. | Publish one canonical pair (proposed in §5.2) from a single source and use it in both repos. |
+| D14 | Both repositories | Service/RX/TX UUIDs are configuration strings with no published canonical values. | Publish one canonical pair (RFC-0018 §6.1, repeated in §5.2) and use it in both repos. **Fixed** on the Hawk side; the SDK peripheral implementation uses it when it lands. |
 
 ### 2.3 BLE relay
 
@@ -229,14 +229,16 @@ interface BlePeripheralPort {
 ```
 
 Android first (a phone is the second bench device). The service exposes RX
-(central→peripheral writes) and TX (peripheral→central notifications). Publish
-one canonical triple, proposed and registered before implementation:
+(central→peripheral writes) and TX (peripheral→central notifications). The
+canonical triple already exists in RFC-0018 §6.1; the RX/TX values extend that
+service's base UUID rather than starting a second namespace, and the Hawk
+bridge defaults to them:
 
-| Role | Proposed UUID |
+| Role | Canonical UUID |
 |---|---|
-| Service | `b1e5a000-0000-4000-8000-000000000001` |
-| RX (write) | `b1e5a000-0000-4000-8000-000000000002` |
-| TX (notify) | `b1e5a000-0000-4000-8000-000000000003` |
+| Service | `6d696e69-6d61-0001-8000-00805f9b34fb` |
+| RX (write) | `6d696e69-6d61-0002-8000-00805f9b34fb` |
+| TX (notify) | `6d696e69-6d61-0003-8000-00805f9b34fb` |
 
 Both sides enforce `min(mtu - 3, configured payload)`; the fragmenter is
 constructed with the negotiated value, not a hard-coded 185.
@@ -450,10 +452,12 @@ reviewable independently, and none blocks the P0 SDK fixes already landed.
 
 ## 14. P0 implementation status (SDK)
 
-The SDK-side defects below are fixed, each with a test that was observed red
-against the previous source and green after the fix. The three new properties
-are catalogued as `STATE-9`, `STATE-10` and `PORT-5` and are covered by the
-mutation gate (75 rows, 75 red).
+Both sides of the contract are now implemented. Each SDK defect has a test that
+was observed red against the previous source and green after the fix; the three
+new properties are catalogued as `STATE-9`, `STATE-10` and `PORT-5` and are
+covered by the mutation gate (75 rows, 75 red). The Hawk relay's two behavioural
+fixes (dedupe-before-delivery and per-peer reassembly) were also checked by
+reverting them and observing the cited checks fail.
 
 | Item | State | Evidence |
 |---|---|---|
@@ -466,20 +470,32 @@ mutation gate (75 rows, 75 red).
 | D16 hop-dependent dedupe key | fixed | `identityHash`; `edge-mesh behaviour > the relay dedupe key ignores the hop counter` (`STATE-9`) |
 | D20 join before listeners | fixed | `observes a join that the transport emits synchronously from joinOtaa` |
 | D21 restart resets the watermark | fixed | `resumeSession`; `edge-lorawan gateway > keeps the frame-counter watermark across an ordinary restart` (`STATE-10`) |
+| D5 Hawk RFC describes v1 | fixed | RFC-0018 §6 now documents v2/11 bytes/`hops`; the `networks/totem` submodule mirror still needs the same edit |
+| D6 no BlueZ link selection | fixed | `hawk-ble-bridge --link tcp\|virtual\|fake\|bluez`, with `--device/--service-uuid/--rx-uuid/--tx-uuid`; a non-BlueZ build refuses `--link bluez` before dialing the node |
+| D7 unscoped discovery | fixed | `bluez_gatt_resolve` scopes service and characteristics to the device, fails closed on ambiguity; `ServicesResolved` is awaited; `test_ble_bluez_resolve` |
+| D8 wrong `PropertiesChanged` interface | fixed | match rule targets `org.freedesktop.DBus.Properties` with `arg0`; the handler reads the interface argument before `Value` |
+| D9 unsynchronised notification queue | fixed | `GattMeshLink` inbox is mutex-protected, bounded at 256 packets, and counts `inbox_dropped` |
+| D10 missing `<ctime>` / no BlueZ CI | fixed | `<ctime>` included; the `ble-bluez` job builds with `HAWK_ENABLE_BLUEZ=ON` and runs the BLE suites |
+| D14 canonical UUIDs | fixed | RFC-0018 §6.1 triple is the bridge default |
+| D15 deliver-before-dedupe / echo | fixed | `Bridge::drain_link` deduplicates before delivery; `test_ble_bridge` loop case (reverting it fails the check) |
+| D17 one reassembler for all peers | fixed | per-peer `Reassembler`; interleaved same-`msg_id` test (a shared reassembler loses one frame) |
+| D18 unowned queued work | fixed | entry origin + per-peer sequence cursor; excludes the source link, replays to a returning peer once, expires by TTL |
+| D19 `send` returns void | fixed | `Link::send` returns `bool`; `writes_attempted/succeeded/dropped` are counted per peer and in aggregate |
 
-Deliberately still open in this repository:
+Deliberately still open:
 
-- **D6–D10** (Hawk `--link bluez`, BlueZ discovery, D-Bus signal, queue, Linux
-  CI) and **D15, D17–D19** (the C++ bridge's per-peer reassembly, delivery
-  order, echo suppression, counters) are `hawk-node` changes.
 - **D11** (peripheral port + Android implementation) is a new capability, not a
   regression fix; the interface in §5.2 is the contract, the platform
   implementation is the milestone.
-- **D14** (canonical UUIDs) needs both repositories to adopt one value; §5.2
-  proposes the triple.
+- **D18 residual:** the bridge still cannot classify Minima greetings. A 1:1
+  bridge is a tunnel and never sends a frame back to its source, but with
+  several peers a node's greeting would be offered to all of them. A frame
+  class (or a per-peer session map) is the follow-up; until then, run the
+  bridge 1:1 for handshake-carrying sessions.
 - **D22/D23** (serial modem, ChirpStack MQTT, single claim then fan-out) need a
   real device or network server to test against.
-- **D24/D25** (beacon record and hint) are blocked on Q1.
+- **D24/D25** (beacon record and hint) still need the beacon key and record
+  format implemented; Q1 fixes the scheme, not the code.
 
 ## Appendix A — coverage of the source review
 
