@@ -52,6 +52,18 @@ node scripts/check-legacy-surface.mjs --update
 The baseline is a debt register, not an approval. Each entry should eventually
 be removed or annotated with the protected data class (`S`/`P`) and its RFC.
 
+## Recorded state/protocol exceptions
+
+The baseline entries above that carry class `S` are not API compatibility: they
+exist to read value-bearing state that was already written.
+
+| Surface | Protected data |
+|---|---|
+| `allowLegacyV1Proposal` | an existing v1 channel's funding script and address (RFC-082). Opt-in; a new channel must use the v2 domain. |
+| `LEGACY_HOST_NAMESPACES` | Omnia host state persisted under the old store namespaces; migrated on open. |
+| `LEGACY_FEE_BASIS` | LSP quotes issued before `feeBasis` existed (OMN-072). |
+| `LEGACY_VAULT_KDF` | KDF parameters of an existing encrypted wallet vault. Never selected for a new vault. |
+
 ## Cleanup
 
 The removal plan is in §7 of the audit. Do not add new baseline entries to ship a

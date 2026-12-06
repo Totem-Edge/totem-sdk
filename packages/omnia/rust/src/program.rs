@@ -139,11 +139,11 @@ fn membership_balance_movement(
     let mut debited = BigInt::zero();
     let mut credited = BigInt::zero();
     for party in parties {
-        let before = balance_bigint(previous_balances.get(*party), 0)?;
-        let after = balance_bigint(next_state.balances.get(*party), 0)?;
+        let before = balance_bigint(previous_balances.get(party), 0)?;
+        let after = balance_bigint(next_state.balances.get(party), 0)?;
         let delta = &after - &before;
         if delta.is_negative() {
-            debited -= delta;
+            debited -= delta.clone();
         }
         if delta.is_positive() {
             credited += delta;
@@ -932,7 +932,7 @@ pub fn validate_membership_transition(
                     Ok(value) => value,
                     Err(reason) => return invalid(reason),
                 };
-            if next_pool != prev_pool + amount {
+            if next_pool != prev_pool + &amount {
                 return invalid("membership dividend pool mismatch");
             }
             if !amount.is_zero() {
@@ -942,7 +942,9 @@ pub fn validate_membership_transition(
                         Err(reason) => return reason,
                     };
                 if debited != amount || credited != amount {
-                    return invalid("membership dividend mint must move the amount between parties");
+                    return invalid(
+                        "membership dividend mint must move the amount between parties",
+                    );
                 }
             }
             valid()
@@ -976,17 +978,20 @@ pub fn validate_membership_transition(
             if !next_pool.is_zero() {
                 return invalid("membership payout must empty pool");
             }
-            let prev_pool =
-                match get_state_bigint(previous_state, MEMBERSHIP_DIVIDEND_POOL_PORT, 0) {
-                    Ok(value) => value,
-                    Err(reason) => return invalid(reason),
-                };
-            let (debited, credited) = match membership_balance_movement(previous_state, next_state) {
+            let prev_pool = match get_state_bigint(previous_state, MEMBERSHIP_DIVIDEND_POOL_PORT, 0)
+            {
+                Ok(value) => value,
+                Err(reason) => return invalid(reason),
+            };
+            let (debited, credited) = match membership_balance_movement(previous_state, next_state)
+            {
                 Ok(value) => value,
                 Err(reason) => return reason,
             };
             if credited != prev_pool || debited != prev_pool {
-                return invalid("membership dividend payout must distribute the pool between parties");
+                return invalid(
+                    "membership dividend payout must distribute the pool between parties",
+                );
             }
             valid()
         }

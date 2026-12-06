@@ -83,8 +83,6 @@ export interface QvacTrainingPortOptions {
     prepared: PreparedTrainingJob;
     params: FinetuneRunParams;
   }) => Promise<TrainingArtifactRef | undefined> | TrainingArtifactRef | undefined;
-  /** @deprecated Use `resolveAdapter`, which also receives the mapped params. */
-  readonly extractAdapter?: (result: unknown, request: TrainingRequest) => TrainingArtifactRef | undefined;
   /** Override conservative defaults with capabilities verified on this host. */
   readonly capabilities?: Partial<Omit<TrainingCapabilityReport, 'providerId'>>;
   readonly digest?: QvacTrainingDigest;
@@ -302,9 +300,7 @@ async function terminalFrom(
         prepared,
         params,
       })
-    : options.extractAdapter
-      ? options.extractAdapter(result, prepared.request)
-      : defaultExtractAdapter(result, adapterNamespace);
+    : defaultExtractAdapter(result, adapterNamespace);
 
   if (!adapterRef) {
     // A confirmed run without a digest-verified adapter is not deployable.

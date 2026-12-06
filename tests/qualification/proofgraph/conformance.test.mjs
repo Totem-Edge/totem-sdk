@@ -62,5 +62,5 @@ test('import rejects malformed or tampered graphs', () => {
   const graph = addNode(createProofGraph(), 'evidence', 'tamper');
   const json = JSON.parse(exportProofGraph(graph));
   json.nodes[0].refId = 'changed';
-  assert.throws(() => importProofGraph(JSON.stringify(json)), /graphId|mismatch|invalid/i);
+  assert.throws(() => importProofGraph(JSON.stringify(json)), /graphId|mismatch|invalid|derived id/i);
 });

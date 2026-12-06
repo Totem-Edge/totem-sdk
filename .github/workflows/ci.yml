@@ -180,15 +180,15 @@ jobs:
         run: pnpm --filter @totemsdk/edge-modbus test:integration
       - name: Custody golden-script fixtures (RFC-039)
         run: |
-          for p in statechain omnia omnia-factory omnia-vtxo; do (cd "packages/$p" && npx tsc); done
+          for p in statechain omnia omnia-factory vtxo; do (cd "packages/$p" && npx tsc); done
           node scripts/custody-golden.mjs --check
       - name: Custody execution gate — escape branches execute (RFC-039)
         run: |
-          for p in core kissvm omnia omnia-vtxo omnia-factory; do (cd "packages/$p" && npx tsc); done
+          for p in core kissvm omnia vtxo omnia-factory; do (cd "packages/$p" && npx tsc); done
           node scripts/custody-exec.mjs
       - name: State-port gate — Omnia bands within the 256-port space (RFC-048 §12)
         run: |
-          for p in statechain omnia omnia-factory omnia-vtxo; do (cd "packages/$p" && npx tsc); done
+          for p in statechain omnia omnia-factory vtxo; do (cd "packages/$p" && npx tsc); done
           node scripts/check-state-ports.mjs
           node scripts/check-port-ownership.mjs
       - name: Wiring gate — no exported guard/store without a call site (audit R2)
@@ -203,12 +203,12 @@ jobs:
         run: npx tsc --noEmit -p tests/typecheck/tsconfig.json
       - name: Node-syntax gate — emitted scripts are node-canonical (RFC-048 L4)
         run: |
-          for p in core kissvm statechain omnia omnia-factory omnia-vtxo; do (cd "packages/$p" && npx tsc); done
+          for p in core kissvm statechain omnia omnia-factory vtxo; do (cd "packages/$p" && npx tsc); done
           node scripts/check-node-syntax.mjs
       - name: Real-VM escape gate — Rust/WASM vs TS, real signatures (RFC-048 L3/L5)
         run: |
           (cd packages/kissvm/rust && wasm-pack build --target nodejs --out-dir pkg-node)
-          for p in core kissvm omnia omnia-vtxo omnia-factory; do (cd "packages/$p" && npx tsc); done
+          for p in core kissvm omnia vtxo omnia-factory; do (cd "packages/$p" && npx tsc); done
           node scripts/custody-exec-vm.mjs
       - name: Signature-parity gate — TS vs Rust verifiers (RFC-009 / RFC-033 / RFC-048)
         run: |

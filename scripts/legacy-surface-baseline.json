@@ -137,7 +137,7 @@
     {
       "file": "extensions/totem-extension/src/core/wallet.ts",
       "kind": "deprecated",
-      "match": "* @deprecated No-op — on-demand model requires no auto-resume.",
+      "match": "* @deprecated No-op \u2014 on-demand model requires no auto-resume.",
       "class": "unclassified",
       "reason": "pre-existing; classify during cleanup"
     },
@@ -147,6 +147,13 @@
       "match": "* @deprecated Use deriveAddressFromSeed instead. This method used the old master TreeKey architecture.",
       "class": "unclassified",
       "reason": "pre-existing; classify during cleanup"
+    },
+    {
+      "file": "extensions/totem-extension/src/core/wallet/vaultKdf.ts",
+      "kind": "export",
+      "match": "LEGACY_VAULT_KDF",
+      "class": "S",
+      "reason": "KDF parameters of an existing encrypted wallet vault (persisted funds-bearing state); never chosen for a new vault."
     },
     {
       "file": "extensions/totem-extension/src/utils/sdk-rollout-admin.ts",
@@ -385,6 +392,34 @@
       "match": "/** True when the doc contains an `@deprecated` tag. */",
       "class": "unclassified",
       "reason": "pre-existing; classify during cleanup"
+    },
+    {
+      "file": "packages/omnia-host/src/stores/persistent-map.ts",
+      "kind": "export",
+      "match": "LEGACY_HOST_NAMESPACES",
+      "class": "S",
+      "reason": "Persisted Omnia host state written under the old store namespaces; migrated on open."
+    },
+    {
+      "file": "packages/omnia-lsp/src/fees.ts",
+      "kind": "export",
+      "match": "LEGACY_FEE_BASIS",
+      "class": "S",
+      "reason": "Fee basis for quotes issued before feeBasis existed; persisted quote/lease terms (OMN-072)."
+    },
+    {
+      "file": "packages/omnia/src/channel.ts",
+      "kind": "flag",
+      "match": "allowLegacyV1Proposal",
+      "class": "S",
+      "reason": "Existing v1 channel funding script/address (funds-bearing on-chain state); opt-in, never for a new channel (RFC-082)."
+    },
+    {
+      "file": "packages/omnia/src/integration.ts",
+      "kind": "flag",
+      "match": "allowLegacyV1Proposal",
+      "class": "S",
+      "reason": "Pass-through for re-accepting an existing v1 channel; see channel.ts (RFC-082)."
     },
     {
       "file": "packages/recursive-mast/src/branch-capsule.ts",

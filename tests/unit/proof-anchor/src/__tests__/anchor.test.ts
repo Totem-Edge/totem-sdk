@@ -101,7 +101,7 @@ describe('proof-anchor intent', () => {
   it('separates providers and chains', () => {
     const a = createAnchorIntent(SIGNED, 'fake', { chainId: 'minima' });
     const b = createAnchorIntent(SIGNED, 'other', { chainId: 'minima' });
-    const c = createAnchorIntent(SIGNED, 'fake', { chainId: 'totemchain' });
+    const c = createAnchorIntent(SIGNED, 'fake', { chainId: 'testchain' });
     expect(a.anchorId).not.toBe(b.anchorId);
     expect(a.anchorId).not.toBe(c.anchorId);
   });

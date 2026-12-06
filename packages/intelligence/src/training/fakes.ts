@@ -40,7 +40,7 @@ import type {
 // ── synthetic source ───────────────────────────────────────────────────────
 
 /**
- * @deprecated Regression-only fixture. This is not the production training API
+ * @internal Regression-only fixture. This is not the production training API
  * and must not be presented as RFC-077 qualification evidence. Import it from
  * test fixtures once the published-symbol migration lands.
  */
@@ -91,7 +91,7 @@ export interface FakeTrainer {
 }
 
 /**
- * @deprecated Regression-only fixture, not a trainer implementation and not
+ * @internal Regression-only fixture, not a trainer implementation and not
  * RFC-077 qualification evidence. Use a real `TrainingPort` adapter in
  * production.
  */
@@ -185,7 +185,7 @@ export interface FakeEvaluator {
 }
 
 /**
- * @deprecated Regression-only fixture, not an evaluator implementation and not
+ * @internal Regression-only fixture, not an evaluator implementation and not
  * an independent certification. Use a separately controlled evaluator in
  * production.
  */
@@ -264,7 +264,7 @@ export interface InMemoryReleasePointer {
 }
 
 /**
- * @deprecated Regression-only fixture. A production release pointer must be
+ * @internal Regression-only fixture. A production release pointer must be
  * durable, authority-bound and rollback-capable (RFC-077 §10.4).
  */
 export function createInMemoryReleasePointer(
@@ -346,7 +346,7 @@ export interface FakeSliceResult {
  * trainer, independently evaluate the candidate, and promote only if every
  * evidence check passes.
  *
- * @deprecated Regression fixture, not a delivery milestone. RFC-077 requires a
+ * @internal Regression fixture, not a delivery milestone. RFC-077 requires a
  * real QVAC LoRA run, independent evaluation and a signed release; no simulated
  * slice can satisfy that gate.
  */

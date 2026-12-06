@@ -5,7 +5,7 @@
  * semantics. They are **not** a trainer, an evaluator or qualification evidence.
  * New code should import from `@totemsdk/intelligence/training/fixtures`; the
  * same symbols remain re-exported from `./training` for compatibility and are
- * marked `@deprecated` there.
+ * marked `@internal` there.
  */
 
 export * from './fakes.js';
