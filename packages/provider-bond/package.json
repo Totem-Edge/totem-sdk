@@ -1,6 +1,6 @@
 {
   "name": "@totemsdk/provider-bond",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Provider trust layer for Totem Edge \u2014 prove, record, score and filter infrastructure providers",
   "main": "dist/cjs/index.js",
   "types": "dist/cjs/index.d.ts",

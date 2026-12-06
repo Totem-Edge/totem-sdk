@@ -139,7 +139,7 @@
   "packages": [
     {
       "name": "@totemsdk/agent-policy",
-      "version": "0.6.0",
+      "version": "0.6.1",
       "description": "Protobuf-based interface contracts for AI agent \u2194 wallet communication",
       "domain": "verifiable-claims",
       "keywords": [
@@ -155,7 +155,7 @@
         "@totemsdk/core": "^1.8.0",
         "@totemsdk/intelligence": "^0.3.0",
         "@totemsdk/proof": "^1.0.4",
-        "@totemsdk/replication": "^0.2.0",
+        "@totemsdk/replication": "^0.2.1",
         "@totemsdk/storage": "^0.4.0"
       },
       "exports": {
@@ -229,18 +229,18 @@
         "dapp"
       ],
       "dependencies": {
-        "@totemsdk/agent-policy": "^0.6.0",
+        "@totemsdk/agent-policy": "^0.6.1",
         "@totemsdk/chain-provider": "^0.6.0",
         "@totemsdk/kissvm": "^1.4.2",
-        "@totemsdk/lookup-client": "^0.4.2",
+        "@totemsdk/lookup-client": "^0.4.3",
         "@totemsdk/omnia": "^3.0.0-rc.2",
-        "@totemsdk/omnia-factory": "^0.11.0",
-        "@totemsdk/omnia-router": "^0.7.0",
-        "@totemsdk/omnia-splice": "^0.5.0",
-        "@totemsdk/pear": "^0.3.0",
-        "@totemsdk/statechain": "^0.3.3",
+        "@totemsdk/omnia-factory": "^0.11.1",
+        "@totemsdk/omnia-router": "^0.7.1",
+        "@totemsdk/omnia-splice": "^0.5.1",
+        "@totemsdk/pear": "^0.3.1",
+        "@totemsdk/statechain": "^0.3.4",
         "@totemsdk/txpow": "^2.0.0",
-        "@totemsdk/wots-lease": "^1.1.0"
+        "@totemsdk/wots-lease": "^1.1.1"
       },
       "exports": {
         ".": "dist/index.{js,d.ts}",
@@ -344,7 +344,7 @@
     },
     {
       "name": "@totemsdk/edge",
-      "version": "1.7.0",
+      "version": "1.7.1",
       "description": "Unified developer-facing runtime \u2014 composes identity, manifest, wallet, payment, proof, lookup, and policy via injected ports",
       "domain": "edge-computing",
       "keywords": [
@@ -354,14 +354,14 @@
         "ports"
       ],
       "dependencies": {
-        "@totemsdk/agent-policy": "^0.6.0",
-        "@totemsdk/connect": "^3.3.0",
+        "@totemsdk/agent-policy": "^0.6.1",
+        "@totemsdk/connect": "^3.3.3",
         "@totemsdk/core": "^1.8.0",
-        "@totemsdk/decision": "^0.3.2",
+        "@totemsdk/decision": "^0.3.3",
         "@totemsdk/identity": "^1.1.1",
         "@totemsdk/intelligence": "^0.3.0",
         "@totemsdk/manifest": "^2.2.0",
-        "@totemsdk/replication": "^0.2.0",
+        "@totemsdk/replication": "^0.2.1",
         "@totemsdk/storage": "^0.4.0",
         "@totemsdk/txpow": "^2.0.0"
       },
@@ -376,7 +376,7 @@
     },
     {
       "name": "@totemsdk/edge-adapters",
-      "version": "0.5.0",
+      "version": "0.5.1",
       "description": "Reference adapters bridging SDK packages to @totemsdk/edge port interfaces",
       "domain": "edge-computing",
       "keywords": [
@@ -385,16 +385,16 @@
         "ports"
       ],
       "dependencies": {
-        "@totemsdk/agent-policy": "^0.6.0",
+        "@totemsdk/agent-policy": "^0.6.1",
         "@totemsdk/chain-provider": "^0.6.0",
         "@totemsdk/core": "^1.8.0",
-        "@totemsdk/edge": "^1.7.0",
+        "@totemsdk/edge": "^1.7.1",
         "@totemsdk/edge-gnss": "^0.1.0",
         "@totemsdk/identity": "^1.1.1",
         "@totemsdk/location-proof": "^1.0.2",
-        "@totemsdk/lookup-client": "^0.4.2",
+        "@totemsdk/lookup-client": "^0.4.3",
         "@totemsdk/manifest": "^2.2.0",
-        "@totemsdk/omnia-router": "^0.7.0",
+        "@totemsdk/omnia-router": "^0.7.1",
         "@totemsdk/proof": "^1.0.4",
         "@totemsdk/pubsub-transport": "^0.2.1",
         "@totemsdk/root-identity": "^1.0.12",
@@ -421,7 +421,7 @@
         "hvac"
       ],
       "dependencies": {
-        "@totemsdk/edge": "^1.7.0"
+        "@totemsdk/edge": "^1.7.1"
       },
       "exports": {
         ".": "dist/index.{js,d.ts}"
@@ -466,7 +466,7 @@
         "beacons"
       ],
       "dependencies": {
-        "@totemsdk/edge": "^1.7.0",
+        "@totemsdk/edge": "^1.7.1",
         "@totemsdk/edge-mesh": "^0.2.0"
       },
       "exports": {
@@ -490,7 +490,7 @@
         "socketcan"
       ],
       "dependencies": {
-        "@totemsdk/edge": "^1.7.0"
+        "@totemsdk/edge": "^1.7.1"
       },
       "exports": {
         ".": "dist/index.{js,d.ts}"
@@ -513,7 +513,7 @@
         "rfc7252"
       ],
       "dependencies": {
-        "@totemsdk/edge": "^1.7.0"
+        "@totemsdk/edge": "^1.7.1"
       },
       "exports": {
         ".": "dist/index.{js,d.ts}"
@@ -535,7 +535,7 @@
         "cloud-edge"
       ],
       "dependencies": {
-        "@totemsdk/edge": "^1.7.0",
+        "@totemsdk/edge": "^1.7.1",
         "@totemsdk/stream-transport": "^0.2.2"
       },
       "exports": {
@@ -560,7 +560,7 @@
         "location"
       ],
       "dependencies": {
-        "@totemsdk/edge": "^1.7.0"
+        "@totemsdk/edge": "^1.7.1"
       },
       "exports": {
         ".": "dist/index.{js,d.ts}"
@@ -573,7 +573,7 @@
     },
     {
       "name": "@totemsdk/edge-lorawan",
-      "version": "0.2.3",
+      "version": "0.2.4",
       "description": "Edge runtime adapter for LoRaWAN \u2014 agriculture, asset tracking, long-range sensors",
       "domain": "edge-computing",
       "keywords": [
@@ -583,7 +583,7 @@
         "asset-tracking"
       ],
       "dependencies": {
-        "@totemsdk/edge": "^1.7.0",
+        "@totemsdk/edge": "^1.7.1",
         "@totemsdk/storage": "^0.4.0"
       },
       "exports": {
@@ -597,7 +597,7 @@
     },
     {
       "name": "@totemsdk/edge-mavlink",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "description": "Edge runtime adapter for MAVLink \u2014 drone telemetry, heartbeat, commands, wire framing",
       "domain": "edge-computing",
       "keywords": [
@@ -608,9 +608,9 @@
         "commands"
       ],
       "dependencies": {
-        "@totemsdk/act-core": "^0.6.0",
-        "@totemsdk/agent-policy": "^0.6.0",
-        "@totemsdk/edge": "^1.7.0"
+        "@totemsdk/act-core": "^0.6.1",
+        "@totemsdk/agent-policy": "^0.6.1",
+        "@totemsdk/edge": "^1.7.1"
       },
       "exports": {
         ".": "dist/index.{js,d.ts}",
@@ -642,7 +642,7 @@
         "fabric"
       ],
       "dependencies": {
-        "@totemsdk/edge": "^1.7.0"
+        "@totemsdk/edge": "^1.7.1"
       },
       "exports": {
         ".": "dist/index.{js,d.ts}"
@@ -666,7 +666,7 @@
         "serial"
       ],
       "dependencies": {
-        "@totemsdk/edge": "^1.7.0"
+        "@totemsdk/edge": "^1.7.1"
       },
       "exports": {
         ".": "dist/index.{js,d.ts}"
@@ -679,7 +679,7 @@
     },
     {
       "name": "@totemsdk/edge-mqtt",
-      "version": "0.4.0",
+      "version": "0.4.1",
       "description": "MQTT adapter \u2014 Rust/WASM-backed canonicalization, topic matching, MachinePay arithmetic",
       "domain": "edge-computing",
       "keywords": [
@@ -691,9 +691,9 @@
         "wasm"
       ],
       "dependencies": {
-        "@totemsdk/agent-policy": "^0.6.0",
+        "@totemsdk/agent-policy": "^0.6.1",
         "@totemsdk/core": "^1.8.0",
-        "@totemsdk/edge": "^1.7.0",
+        "@totemsdk/edge": "^1.7.1",
         "@totemsdk/identity": "^1.1.1",
         "@totemsdk/manifest": "^2.2.0",
         "@totemsdk/proof": "^1.0.4",
@@ -723,7 +723,7 @@
         "hce"
       ],
       "dependencies": {
-        "@totemsdk/edge": "^1.7.0"
+        "@totemsdk/edge": "^1.7.1"
       },
       "exports": {
         ".": "dist/index.{js,d.ts}"
@@ -736,7 +736,7 @@
     },
     {
       "name": "@totemsdk/edge-ocpp",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "description": "Edge runtime adapter for OCPP \u2014 EV charging wire protocol and meter proofs",
       "domain": "edge-computing",
       "keywords": [
@@ -747,9 +747,9 @@
         "metering"
       ],
       "dependencies": {
-        "@totemsdk/act-core": "^0.6.0",
-        "@totemsdk/agent-policy": "^0.6.0",
-        "@totemsdk/edge": "^1.7.0"
+        "@totemsdk/act-core": "^0.6.1",
+        "@totemsdk/agent-policy": "^0.6.1",
+        "@totemsdk/edge": "^1.7.1"
       },
       "exports": {
         ".": "dist/index.{js,d.ts}",
@@ -782,7 +782,7 @@
         "industrial"
       ],
       "dependencies": {
-        "@totemsdk/edge": "^1.7.0"
+        "@totemsdk/edge": "^1.7.1"
       },
       "exports": {
         ".": "dist/index.{js,d.ts}"
@@ -804,9 +804,9 @@
         "dds"
       ],
       "dependencies": {
-        "@totemsdk/act-core": "^0.6.0",
-        "@totemsdk/agent-policy": "^0.6.0",
-        "@totemsdk/edge": "^1.7.0"
+        "@totemsdk/act-core": "^0.6.1",
+        "@totemsdk/agent-policy": "^0.6.1",
+        "@totemsdk/edge": "^1.7.1"
       },
       "exports": {
         ".": "dist/index.{js,d.ts}",
@@ -844,7 +844,7 @@
         "@totemsdk/core": "^1.8.0",
         "@totemsdk/identity": "^1.1.1",
         "@totemsdk/proof": "^1.0.4",
-        "@totemsdk/replication": "^0.2.0"
+        "@totemsdk/replication": "^0.2.1"
       },
       "exports": {
         ".": "dist/index.{js,d.ts}"
@@ -909,7 +909,7 @@
     },
     {
       "name": "@totemsdk/liquidity-bond",
-      "version": "0.5.0",
+      "version": "0.5.1",
       "description": "Deterministic, non-custodial LP position and productive liquidity record",
       "domain": "verifiable-claims",
       "keywords": [
@@ -924,7 +924,7 @@
         "@totemsdk/manifest": "^2.2.0",
         "@totemsdk/proof": "^1.0.4",
         "@totemsdk/storage": "^0.4.0",
-        "@totemsdk/wots-lease": "^1.1.0"
+        "@totemsdk/wots-lease": "^1.1.1"
       },
       "exports": {
         ".": "dist/index.{js,d.ts}"
@@ -937,7 +937,7 @@
     },
     {
       "name": "@totemsdk/lookup-client",
-      "version": "0.4.2",
+      "version": "0.4.3",
       "description": "Hyperswarm client for Totem lookup nodes \u2014 chain queries, real-time coin updates, TxPoW broadcast",
       "domain": "sovereignty-stack",
       "keywords": [
@@ -950,7 +950,7 @@
         "@totemsdk/chain-provider": "^0.6.0",
         "@totemsdk/core": "^1.8.0",
         "@totemsdk/lookup-protocol": "^0.3.0",
-        "@totemsdk/replication": "^0.2.0",
+        "@totemsdk/replication": "^0.2.1",
         "@totemsdk/root-identity": "^1.0.12",
         "@totemsdk/stream-transport": "^0.2.2"
       },
@@ -965,7 +965,7 @@
     },
     {
       "name": "@totemsdk/lookup-node",
-      "version": "0.4.1",
+      "version": "0.4.2",
       "description": "Always-on personal lookup node \u2014 Hyperswarm, chain queries, COIN_UPDATE push, WOTS lease coordination",
       "domain": "sovereignty-stack",
       "keywords": [
@@ -983,7 +983,7 @@
         "@totemsdk/manifest": "^2.2.0",
         "@totemsdk/minima-rpc": "^0.5.1",
         "@totemsdk/txpow": "^2.0.0",
-        "@totemsdk/wots-lease": "^1.1.0"
+        "@totemsdk/wots-lease": "^1.1.1"
       },
       "exports": {
         ".": "dist/index.{js,d.ts}"
@@ -1029,7 +1029,7 @@
       ],
       "dependencies": {
         "@totemsdk/core": "^1.8.0",
-        "@totemsdk/replication": "^0.2.0"
+        "@totemsdk/replication": "^0.2.1"
       },
       "exports": {
         ".": "dist/index.{js,d.ts}"
@@ -1054,16 +1054,16 @@
         "state-machine"
       ],
       "dependencies": {
-        "@totemsdk/agent-policy": "^0.6.0",
+        "@totemsdk/agent-policy": "^0.6.1",
         "@totemsdk/chain-provider": "^0.6.0",
         "@totemsdk/core": "^1.8.0",
         "@totemsdk/kissvm": "^1.4.2",
         "@totemsdk/lookup-protocol": "^0.3.0",
         "@totemsdk/storage": "^0.4.0",
         "@totemsdk/stream-transport": "^0.2.2",
-        "@totemsdk/tx-builder": "^0.4.0",
+        "@totemsdk/tx-builder": "^0.4.1",
         "@totemsdk/txpow": "^2.0.0",
-        "@totemsdk/wots-lease": "^1.1.0"
+        "@totemsdk/wots-lease": "^1.1.1"
       },
       "exports": {
         ".": "dist/index.{js,d.ts}",
@@ -1081,7 +1081,7 @@
     },
     {
       "name": "@totemsdk/omnia-factory",
-      "version": "0.11.0",
+      "version": "0.11.1",
       "description": "Channel factory \u2014 N-of-N MULTISIG funding, virtual channel management, factory settlement",
       "domain": "payment-network",
       "keywords": [
@@ -1095,9 +1095,9 @@
         "@totemsdk/core": "^1.8.0",
         "@totemsdk/omnia": "^3.0.0-rc.2",
         "@totemsdk/storage": "^0.4.0",
-        "@totemsdk/tx-builder": "^0.4.0",
+        "@totemsdk/tx-builder": "^0.4.1",
         "@totemsdk/txpow": "^2.0.0",
-        "@totemsdk/wots-lease": "^1.1.0"
+        "@totemsdk/wots-lease": "^1.1.1"
       },
       "exports": {
         ".": "dist/index.{js,d.ts}"
@@ -1114,7 +1114,7 @@
     },
     {
       "name": "@totemsdk/omnia-router",
-      "version": "0.7.0",
+      "version": "0.7.1",
       "description": "Multi-hop payment routing \u2014 single-token and cross-token paths over Omnia channels",
       "domain": "payment-network",
       "keywords": [
@@ -1140,7 +1140,7 @@
     },
     {
       "name": "@totemsdk/omnia-splice",
-      "version": "0.5.0",
+      "version": "0.5.1",
       "description": "Channel splicing \u2014 resize eltoo channels without close+reopen",
       "domain": "payment-network",
       "keywords": [
@@ -1152,9 +1152,9 @@
         "@totemsdk/core": "^1.8.0",
         "@totemsdk/omnia": "^3.0.0-rc.2",
         "@totemsdk/storage": "^0.4.0",
-        "@totemsdk/tx-builder": "^0.4.0",
+        "@totemsdk/tx-builder": "^0.4.1",
         "@totemsdk/txpow": "^2.0.0",
-        "@totemsdk/wots-lease": "^1.1.0"
+        "@totemsdk/wots-lease": "^1.1.1"
       },
       "exports": {
         ".": "dist/index.{js,d.ts}"
@@ -1167,7 +1167,7 @@
     },
     {
       "name": "@totemsdk/vtxo",
-      "version": "0.12.0",
+      "version": "0.12.1",
       "description": "Virtual UTXO / payment-pool claim layer \u2014 cash-like off-chain balance primitive",
       "domain": "payment-network",
       "keywords": [
@@ -1182,9 +1182,9 @@
         "@totemsdk/claim": "^0.1.0",
         "@totemsdk/core": "^1.8.0",
         "@totemsdk/storage": "^0.4.0",
-        "@totemsdk/tx-builder": "^0.4.0",
+        "@totemsdk/tx-builder": "^0.4.1",
         "@totemsdk/txpow": "^2.0.0",
-        "@totemsdk/wots-lease": "^1.1.0"
+        "@totemsdk/wots-lease": "^1.1.1"
       },
       "exports": {
         ".": "dist/index.{js,d.ts}"
@@ -1226,7 +1226,7 @@
     },
     {
       "name": "@totemsdk/pear",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "description": "Bare/Pear runtime integration \u2014 storage, networking, lifecycle, Hyperdrive adapters",
       "domain": "edge-computing",
       "keywords": [
@@ -1242,8 +1242,8 @@
         "hyperdrive": ">=2.0.0",
         "corestore": ">=6.0.0",
         "@totemsdk/manifest": "^2.2.0",
-        "@totemsdk/replication": "^0.2.0",
-        "@totemsdk/replication-holepunch": "^0.2.0",
+        "@totemsdk/replication": "^0.2.1",
+        "@totemsdk/replication-holepunch": "^0.2.1",
         "@totemsdk/storage": "^0.4.0",
         "@totemsdk/stream-transport": "^0.2.2"
       },
@@ -1320,7 +1320,7 @@
     },
     {
       "name": "@totemsdk/proofgraph",
-      "version": "1.1.1",
+      "version": "1.1.2",
       "description": "Local deterministic proof relationship graph \u2014 indexes proofs, identities, manifests into a content-addressed DAG",
       "domain": "verifiable-claims",
       "keywords": [
@@ -1348,7 +1348,7 @@
     },
     {
       "name": "@totemsdk/provider-bond",
-      "version": "0.2.2",
+      "version": "0.2.3",
       "description": "Provider trust layer \u2014 prove, record, score and filter infrastructure providers",
       "domain": "verifiable-claims",
       "keywords": [
@@ -1482,7 +1482,7 @@
       "dependencies": {
         "@totemsdk/core": "^1.8.0",
         "@totemsdk/kissvm": "^1.4.2",
-        "@totemsdk/tx-builder": "^0.4.0"
+        "@totemsdk/tx-builder": "^0.4.1"
       },
       "exports": {
         ".": "dist/index.{js,d.ts}",
@@ -1522,7 +1522,7 @@
     },
     {
       "name": "@totemsdk/se-server",
-      "version": "0.5.3",
+      "version": "0.5.4",
       "description": "Self-hostable Statechain Entity (SE) server \u2014 Mercury-protocol co-signer as Express app",
       "domain": "payment-network",
       "keywords": [
@@ -1540,7 +1540,7 @@
         "@totemsdk/manifest": "^2.2.0",
         "@totemsdk/root-identity": "^1.0.12",
         "@totemsdk/storage": "^0.4.0",
-        "@totemsdk/wots-lease": "^1.1.0"
+        "@totemsdk/wots-lease": "^1.1.1"
       },
       "exports": {
         ".": "dist/index.{js,d.ts}"
@@ -1553,7 +1553,7 @@
     },
     {
       "name": "@totemsdk/server",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "description": "Server-side SDK \u2014 signing, transaction building and submission via Axia",
       "domain": "edge-computing",
       "keywords": [
@@ -1580,7 +1580,7 @@
     },
     {
       "name": "@totemsdk/statechain",
-      "version": "0.3.3",
+      "version": "0.3.4",
       "description": "Mercury-protocol state chain \u2014 privacy-preserving off-chain UTXO custody transfer with blind SE co-signatures",
       "domain": "payment-network",
       "keywords": [
@@ -1594,9 +1594,9 @@
         "@totemsdk/chain-provider": "^0.6.0",
         "@totemsdk/core": "^1.8.0",
         "@totemsdk/storage": "^0.4.0",
-        "@totemsdk/tx-builder": "^0.4.0",
+        "@totemsdk/tx-builder": "^0.4.1",
         "@totemsdk/txpow": "^2.0.0",
-        "@totemsdk/wots-lease": "^1.1.0"
+        "@totemsdk/wots-lease": "^1.1.1"
       },
       "exports": {
         ".": "dist/index.{js,d.ts}"
@@ -1638,7 +1638,7 @@
     },
     {
       "name": "@totemsdk/tx-builder",
-      "version": "0.4.0",
+      "version": "0.4.1",
       "description": "Transaction builder for Minima \u2014 local transaction/witness assembly, coin selection, fee/change, HTLC, signing, and submission",
       "domain": "payment-network",
       "keywords": [
@@ -1694,7 +1694,7 @@
     },
     {
       "name": "@totemsdk/wallet-adapter",
-      "version": "2.0.3",
+      "version": "2.0.4",
       "description": "Abstract base class for Totem-compatible wallets \u2014 hardware bridges, mobile companions, institutional custody",
       "domain": "edge-computing",
       "keywords": [
@@ -1705,7 +1705,7 @@
       ],
       "dependencies": {
         "@totemsdk/chain-provider": "^0.6.0",
-        "@totemsdk/connect": "^3.3.0"
+        "@totemsdk/connect": "^3.3.3"
       },
       "exports": {
         ".": "dist/index.{js,d.ts}"
@@ -1718,7 +1718,7 @@
     },
     {
       "name": "@totemsdk/wots-lease",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "description": "WOTS key-use coordination \u2014 canonical v3 watermark, provider-based lease safety",
       "domain": "cryptographic-foundation",
       "keywords": [
@@ -1730,7 +1730,7 @@
       "dependencies": {
         "@totemsdk/core": "^1.8.0",
         "@totemsdk/lookup-protocol": "^0.3.0",
-        "@totemsdk/replication": "^0.2.0",
+        "@totemsdk/replication": "^0.2.1",
         "@totemsdk/storage": "^0.4.0",
         "@totemsdk/txpow": "^2.0.0"
       },
@@ -1757,7 +1757,7 @@
         "transport"
       ],
       "dependencies": {
-        "@totemsdk/edge": "^1.7.0"
+        "@totemsdk/edge": "^1.7.1"
       },
       "exports": {
         ".": "dist/index.{js,d.ts}"
@@ -1770,7 +1770,7 @@
     },
     {
       "name": "@totemsdk/act-core",
-      "version": "0.6.0",
+      "version": "0.6.1",
       "description": "Deterministic industrial action lifecycle for Totem Edge \u2014 converts governed intent into context-aware, bounded, verifiably executed operations on field devices and protocols",
       "domain": "edge-computing",
       "keywords": [
@@ -1782,12 +1782,12 @@
         "opcua"
       ],
       "dependencies": {
-        "@totemsdk/agent-policy": "^0.6.0",
+        "@totemsdk/agent-policy": "^0.6.1",
         "@totemsdk/authority": "^1.0.2",
         "@totemsdk/core": "^1.8.0",
-        "@totemsdk/edge": "^1.7.0",
+        "@totemsdk/edge": "^1.7.1",
         "@totemsdk/proof": "^1.0.4",
-        "@totemsdk/replication": "^0.2.0",
+        "@totemsdk/replication": "^0.2.1",
         "@totemsdk/storage": "^0.4.0"
       },
       "exports": {
@@ -1801,7 +1801,7 @@
     },
     {
       "name": "@totemsdk/act-training",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "description": "Governed training action \u2014 binds a frozen TrainingRunDescriptor to the act-core lifecycle and a provider-neutral TrainingPort",
       "domain": "intelligence",
       "keywords": [
@@ -1812,9 +1812,9 @@
         "lora"
       ],
       "dependencies": {
-        "@totemsdk/act-core": "^0.6.0",
-        "@totemsdk/agent-policy": "^0.6.0",
-        "@totemsdk/edge": "^1.7.0",
+        "@totemsdk/act-core": "^0.6.1",
+        "@totemsdk/agent-policy": "^0.6.1",
+        "@totemsdk/edge": "^1.7.1",
         "@totemsdk/intelligence": "^0.3.0"
       },
       "exports": {
@@ -1852,7 +1852,7 @@
     },
     {
       "name": "@totemsdk/omnia-host",
-      "version": "0.17.0",
+      "version": "0.17.1",
       "description": "Durable Omnia node daemon for channel lifecycle, routing, and control APIs",
       "domain": "payment-network",
       "keywords": [
@@ -1866,19 +1866,19 @@
         "@totemsdk/chain-provider": "^0.6.0",
         "@totemsdk/core": "^1.8.0",
         "@totemsdk/identity": "^1.1.1",
-        "@totemsdk/liquidity-bond": "^0.5.0",
+        "@totemsdk/liquidity-bond": "^0.5.1",
         "@totemsdk/manifest": "^2.2.0",
         "@totemsdk/minima-rpc": "^0.5.1",
         "@totemsdk/omnia": "^3.0.0-rc.2",
-        "@totemsdk/omnia-factory": "^0.11.0",
-        "@totemsdk/omnia-pool": "^0.8.0",
-        "@totemsdk/omnia-router": "^0.7.0",
-        "@totemsdk/omnia-splice": "^0.5.0",
+        "@totemsdk/omnia-factory": "^0.11.1",
+        "@totemsdk/omnia-pool": "^0.8.1",
+        "@totemsdk/omnia-router": "^0.7.1",
+        "@totemsdk/omnia-splice": "^0.5.1",
         "@totemsdk/p2p-hub": "^0.1.1",
         "@totemsdk/storage": "^0.4.0",
-        "@totemsdk/tx-builder": "^0.4.0",
-        "@totemsdk/vtxo": "^0.12.0",
-        "@totemsdk/wots-lease": "^1.1.0"
+        "@totemsdk/tx-builder": "^0.4.1",
+        "@totemsdk/vtxo": "^0.12.1",
+        "@totemsdk/wots-lease": "^1.1.1"
       },
       "exports": {
         ".": "dist/index.{js,d.ts}"
@@ -1964,7 +1964,7 @@
       "dependencies": {
         "@totemsdk/core": "^1.8.0",
         "@totemsdk/proof": "^1.0.4",
-        "@totemsdk/proofgraph": "^1.1.1"
+        "@totemsdk/proofgraph": "^1.1.2"
       },
       "exports": {
         ".": "dist/index.{js,d.ts}"
@@ -1995,7 +1995,7 @@
         "@totemsdk/core": "^1.8.0",
         "@totemsdk/location-proof": "^1.0.2",
         "@totemsdk/proof": "^1.0.4",
-        "@totemsdk/proofgraph": "^1.1.1"
+        "@totemsdk/proofgraph": "^1.1.2"
       },
       "exports": {
         ".": "dist/index.{js,d.ts}"
@@ -2029,7 +2029,7 @@
       "dependencies": {
         "@totemsdk/core": "^1.8.0",
         "@totemsdk/proof": "^1.0.4",
-        "@totemsdk/proofgraph": "^1.1.1",
+        "@totemsdk/proofgraph": "^1.1.2",
         "@totemsdk/spatial-proof": "^1.0.2"
       },
       "exports": {
@@ -2043,7 +2043,7 @@
     },
     {
       "name": "@totemsdk/omnia-pool",
-      "version": "0.8.0",
+      "version": "0.8.1",
       "description": "Generic Omnia liquidity pool orchestration primitive for Totem SDK",
       "domain": "payment-network",
       "keywords": [
@@ -2056,18 +2056,18 @@
         "minima"
       ],
       "dependencies": {
-        "@totemsdk/agent-policy": "^0.6.0",
+        "@totemsdk/agent-policy": "^0.6.1",
         "@totemsdk/chain-provider": "^0.6.0",
         "@totemsdk/core": "^1.8.0",
-        "@totemsdk/liquidity-bond": "^0.5.0",
+        "@totemsdk/liquidity-bond": "^0.5.1",
         "@totemsdk/omnia": "^3.0.0-rc.2",
-        "@totemsdk/omnia-factory": "^0.11.0",
-        "@totemsdk/omnia-router": "^0.7.0",
-        "@totemsdk/omnia-splice": "^0.5.0",
+        "@totemsdk/omnia-factory": "^0.11.1",
+        "@totemsdk/omnia-router": "^0.7.1",
+        "@totemsdk/omnia-splice": "^0.5.1",
         "@totemsdk/storage": "^0.4.0",
-        "@totemsdk/tx-builder": "^0.4.0",
-        "@totemsdk/vtxo": "^0.12.0",
-        "@totemsdk/wots-lease": "^1.1.0"
+        "@totemsdk/tx-builder": "^0.4.1",
+        "@totemsdk/vtxo": "^0.12.1",
+        "@totemsdk/wots-lease": "^1.1.1"
       },
       "peerDependencies": {
         "@totemsdk/omnia": "^1.0.1",
@@ -2087,7 +2087,7 @@
     },
     {
       "name": "@totemsdk/omnia-relay",
-      "version": "0.12.0",
+      "version": "0.12.1",
       "description": "Wallet-side Omnia client \u2014 browser-safe relay transport + routing/factory/splice composition",
       "domain": "payment-network",
       "keywords": [
@@ -2105,11 +2105,11 @@
         "@totemsdk/core": "^1.8.0",
         "@totemsdk/identity": "^1.1.1",
         "@totemsdk/omnia": "^3.0.0-rc.2",
-        "@totemsdk/omnia-factory": "^0.11.0",
-        "@totemsdk/omnia-router": "^0.7.0",
-        "@totemsdk/omnia-splice": "^0.5.0",
+        "@totemsdk/omnia-factory": "^0.11.1",
+        "@totemsdk/omnia-router": "^0.7.1",
+        "@totemsdk/omnia-splice": "^0.5.1",
         "@totemsdk/root-identity": "^1.0.12",
-        "@totemsdk/wots-lease": "^1.1.0"
+        "@totemsdk/wots-lease": "^1.1.1"
       },
       "exports": {
         ".": "dist/index.{js,d.ts}",
@@ -2187,7 +2187,7 @@
     },
     {
       "name": "@totemsdk/decision",
-      "version": "0.3.2",
+      "version": "0.3.3",
       "description": "Provider-neutral decision runtime \u2014 typed, constrained, provenance-bound proposals over dynamic candidate spaces (AI proposes, Totem authorizes)",
       "domain": "decision",
       "keywords": [
@@ -2204,7 +2204,7 @@
       "dependencies": {
         "@totemsdk/core": "^1.8.0",
         "@totemsdk/intelligence": "^0.3.0",
-        "@totemsdk/replication": "^0.2.0"
+        "@totemsdk/replication": "^0.2.1"
       },
       "exports": {
         ".": {
@@ -2277,7 +2277,7 @@
       "dependencies": {
         "@totemsdk/core": "^1.8.0",
         "@totemsdk/intelligence": "^0.3.0",
-        "@totemsdk/replication-holepunch": "^0.2.0",
+        "@totemsdk/replication-holepunch": "^0.2.1",
         "@totemsdk/storage": "^0.4.0"
       },
       "exports": {
@@ -2464,7 +2464,7 @@
     },
     {
       "name": "@totemsdk/replication",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "description": "Runtime-neutral contracts for Totem distributed storage: replicated logs, indexes, datasets and checkpoints",
       "domain": "storage",
       "keywords": [
@@ -2489,7 +2489,7 @@
     },
     {
       "name": "@totemsdk/replication-holepunch",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "description": "Holepunch adapters for @totemsdk/replication \u2014 Hypercore logs, Hyperbee indexes and Corestore lifecycle",
       "domain": "storage",
       "keywords": [
@@ -2500,13 +2500,13 @@
         "holepunch"
       ],
       "dependencies": {
-        "@totemsdk/core": "^1.8.0",
-        "@totemsdk/proofgraph": "latest",
-        "@totemsdk/replication": "^0.2.0",
-        "@totemsdk/storage": "^0.4.0",
         "corestore": "^7.11.0",
         "hyperbee": "^2.27.3",
-        "hypercore": "^11.33.5"
+        "hypercore": "^11.33.5",
+        "@totemsdk/core": "^1.8.0",
+        "@totemsdk/proofgraph": "^1.1.2",
+        "@totemsdk/replication": "^0.2.1",
+        "@totemsdk/storage": "^0.4.0"
       },
       "exports": {
         ".": "dist/index.{js,d.ts}",
@@ -2574,7 +2574,7 @@
         "@totemsdk/core": "^1.8.0",
         "@totemsdk/proof": "^1.0.4",
         "@totemsdk/storage": "^0.4.0",
-        "@totemsdk/tx-builder": "^0.4.0"
+        "@totemsdk/tx-builder": "^0.4.1"
       },
       "exports": {
         ".": "dist/index.{js,d.ts}"

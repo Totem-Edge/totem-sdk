@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — family re-release for the current dependency lines (2026-12-06)
+
+31 packages are republished as patch releases so their published dependency
+ranges accept the current family: `storage@0.4.0`, `chain-provider@0.6.0`,
+`txpow@2.0.0`, `agent-policy@0.6.0`, `intelligence@0.3.0` and
+`omnia@3.0.0-rc.2`. The published tarballs still pointed at the previous
+lines, which made a whole-family install ERESOLVE. No runtime code changes;
+releases ship in five dependency levels.
+
 ### Fixed — `@totemsdk/connect` family peer range (3.3.3)
 
 - Republished with the current `@totemsdk/agent-policy` peer range (`^0.6.0`).

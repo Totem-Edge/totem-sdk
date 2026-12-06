@@ -174,7 +174,13 @@ verify();
 if (errors.length > 0 && write) {
   const before = errors.length;
   repair();
-  writeFileSync(MANIFEST_PATH, JSON.stringify(manifest, null, 2) + '\n');
+  // Preserve the committed \uXXXX escaping so a version repair does not
+  // rewrite every description in the manifest.
+  const escaped = JSON.stringify(manifest, null, 2).replace(
+    /[\u0080-\uffff]/g,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  );
+  writeFileSync(MANIFEST_PATH, escaped + '\n');
   console.log(`Repaired ${before} drift(s) in SDK_MANIFEST.json`);
   errors.length = 0;
   checked = 0;

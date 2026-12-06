@@ -1,6 +1,6 @@
 {
   "name": "@totemsdk/replication-holepunch",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Holepunch adapters for @totemsdk/replication — Hypercore logs, Hyperbee indexes and Corestore lifecycle",
   "main": "dist/cjs/index.js",
   "types": "dist/cjs/index.d.ts",

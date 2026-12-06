@@ -1,6 +1,6 @@
 {
   "name": "@totemsdk/edge-mavlink",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Edge runtime adapter for MAVLink — drone telemetry, heartbeat, commands, wire framing",
   "main": "dist/cjs/index.js",
   "types": "dist/cjs/index.d.ts",
