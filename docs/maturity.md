@@ -19,7 +19,7 @@
 | v1 | 13 |
 | rc | 53 |
 | beta | 4 |
-| alpha | 8 |
+| alpha | 9 |
 | excluded | 6 |
 
 | Support tier | Packages |
@@ -27,10 +27,10 @@
 | Tier 0 | 3 |
 | Tier 1 | 10 |
 | Tier 2 | 24 |
-| Outside production surface | 41 |
+| Outside production surface | 42 |
 | Excluded | 6 |
 
-Total: **78** publishable packages + **6** excluded entries = **84** workspace entries.
+Total: **79** publishable packages + **6** excluded entries = **85** workspace entries.
 
 ## Matrix
 
@@ -112,11 +112,12 @@ Total: **78** publishable packages + **6** excluded entries = **84** workspace e
 | `@totemsdk/qvac` | 0.3.1 | beta | outside | `packages/qvac` |
 | `@totemsdk/entity` | 0.2.0 | alpha | outside | `packages/entity` |
 | `@totemsdk/experience` | 0.3.0 | alpha | outside | `packages/experience` |
+| `@totemsdk/proof-anchor` | 0.1.0 | alpha | outside | `packages/proof-anchor` |
 | `@totemsdk/replication` | 0.2.0 | alpha | outside | `packages/replication` |
 | `@totemsdk/replication-holepunch` | 0.2.0 | alpha | outside | `packages/replication-holepunch` |
 | `@totem/sdk-tests` | 1.0.0 | excluded | excluded | `packages/sdk-tests` |
 | `@totemsdk/observability` | 0.1.0 | excluded | excluded | `extensions/observability` |
 | `totem-dapp-starter` | 0.1.0 | excluded | excluded | `extensions/totem-dapp-starter` |
-| `totem-extension` | 1.0.32 | excluded | excluded | `extensions/totem-extension` |
+| `totem-extension` | 1.0.37 | excluded | excluded | `extensions/totem-extension` |
 | `totem-pear-android-starter` | 0.1.0 | excluded | excluded | `extensions/totem-pear-android-starter` |
 | `totem-pwa-wallet` | 1.0.31 | excluded | excluded | `extensions/totem-pwa-wallet` |
