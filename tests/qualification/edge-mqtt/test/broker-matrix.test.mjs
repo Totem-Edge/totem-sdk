@@ -181,7 +181,9 @@ async function matrix(t, brokerName, startBroker) {
   await publish(client, 'allowed/device', JSON.stringify({ commandId: 'matrix', command: 'ping', createdAt: Date.now() }), 1);
   const [topic, payload] = await Promise.race([
     received,
-    delay(5000).then(() => { throw new Error(`${brokerName} did not deliver an allowed message`); }),
+    // 20 s, not 5: a loaded CI runner can take that long to hand the first
+    // PUBLISH to a freshly started broker. The assertion is unchanged.
+    delay(20_000).then(() => { throw new Error(`${brokerName} did not deliver an allowed message`); }),
   ]);
   assert.equal(topic, 'allowed/device');
   assert.match(payload.toString(), /"commandId":"matrix"/);
