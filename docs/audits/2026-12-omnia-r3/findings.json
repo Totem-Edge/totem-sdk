@@ -623,8 +623,10 @@
       "severity": "medium",
       "package": "omnia-host",
       "title": "SETTLEMENT_PROPOSAL is co-signed without binding the sending peer to a party of the channel it names",
-      "status": "open",
+      "status": "fixed",
+      "invariant": "AUTH-14",
       "probe": "probes/life-8-settlement-no-peer-binding.cjs",
+      "commit": "192ced7d",
       "mechanism": "The handler only requires that the channel exists (store.get(msg.channelId)), then signs. No peer.pubkey is compared with channel.parties. Every sibling path is bound (SPLICE_PROPOSAL isChannelPeer, FACTORY_FUNDING_REQUEST digest\u2192participant, FACTORY_FINALIZED peer\u2192participant, CHANNEL_PROPOSAL proposer signature). Any admitted peer can name any channel id in the host store with a settlement rebuilt from public terms and receive a valid WOTS co-signature and partial state; two-party eltoo still needs the counterparty's half, but the host discloses a bearer co-signature for a relationship it cannot authenticate.",
       "evidence": [
         "packages/omnia/src/integration.ts:1017",
