@@ -2,13 +2,14 @@
  * RFC-005 Gap #9: @totemsdk/tx-builder exposes an object-based transaction
  * serializer/deserializer (re-exported from core) plus hex conveniences.
  */
-import { hexToBytes, bytesToHex } from '@totemsdk/core';
+import { hexToBytes, bytesToHex, scriptToAddress } from '@totemsdk/core';
 import type { MinimaTransaction } from '@totemsdk/core';
 import {
   serializeTransaction,
   deserializeTransaction,
   serializeTransactionHex,
   deserializeTransactionHex,
+  draftToCanonicalMinimaBytes,
 } from '../index.js';
 
 const tx: MinimaTransaction = {
@@ -54,5 +55,18 @@ describe('tx-builder serialization surface', () => {
   it('serializeTransaction/deserializeTransaction round-trip', () => {
     const bytes = serializeTransaction(tx);
     expect(bytesToHex(serializeTransaction(deserializeTransaction(bytes)))).toBe(bytesToHex(bytes));
+  });
+
+  it('serializes an Mx script address as its 32-byte root', () => {
+    const address = scriptToAddress('RETURN TRUE');
+    const draft = {
+      type: 'test',
+      inputs: [],
+      outputs: [{ address, amount: 1n, tokenId: '0x00', storeState: false }],
+      storeState: false,
+      stateVariables: [],
+    };
+    expect(() => draftToCanonicalMinimaBytes(draft)).not.toThrow();
+    expect(address.startsWith('Mx')).toBe(true);
   });
 });

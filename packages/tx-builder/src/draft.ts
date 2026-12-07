@@ -11,7 +11,7 @@
  * version bump and cross-implementation tests.
  */
 
-import { MINIMA_DECIMALS, concat, sha3_256, writeMiniNumber } from '@totemsdk/core';
+import { MINIMA_DECIMALS, concat, decodeMx, sha3_256, writeMiniNumber } from '@totemsdk/core';
 import type { StateValue } from '@totemsdk/core/scripts';
 
 /** Sentinel coin ID for an output that is referenced by index. */
@@ -111,8 +111,13 @@ function writeMiniDataLocal(data: Uint8Array): Uint8Array {
   return out;
 }
 
-function writeHashToStreamLocal(hex: string): Uint8Array {
-  return writeMiniDataLocal(hexToBytesLocal(hex));
+function writeHashToStreamLocal(value: string): Uint8Array {
+  // The node may report an address as an Mx string (text-script addresses)
+  // while state drafts carry the same address in 0x-hex form. Both are the
+  // same 32-byte script root; serialize the bytes, not the text.
+  const trimmed = value.trim();
+  const bytes = /^mx/i.test(trimmed) ? decodeMx(trimmed) : hexToBytesLocal(trimmed);
+  return writeMiniDataLocal(bytes);
 }
 
 function writeMiniByteLocal(value: boolean | number): Uint8Array {
