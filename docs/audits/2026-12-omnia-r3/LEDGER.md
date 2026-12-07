@@ -74,7 +74,7 @@ What a provider may lie about, and which call sites trust it.
 | `R3-DEP-4` | medium | fixed `959608ee` | `minima-rpc` | A 200 with a non-JSON body is returned as data: string-as-coin-list and a false broadcast success | `probes/dep-4-nonjson-is-data.cjs` |
 | `R3-DEP-5` | high | fixed `53182fc2` | `chain-provider` | Confirmation depth is a bare provider integer: a future or zero block becomes a confirmation | `probes/dep-5-future-block-confirmed.cjs` |
 | `R3-DEP-6` | medium | fixed `b73ebd9f` | `chain-provider` | The deposit gate uses a prefix-tolerant amount parser: '1e6' passes and a negative claim disables the gate | `probes/dep-6-amount-parser-split.cjs` |
-| `R3-DEP-7` | high | fixed `a7ed6912` | `chain-provider` | Deposit verification reads coinproof.coin and discards coinproof.proof, so a fabricated coin is reported chain-confirmed | `probes/dep-7-deposit-ignores-coinproof.cjs` |
+| `R3-DEP-7` | high | fixed `c7cc2cda` | `chain-provider` | Deposit verification reads coinproof.coin and discards coinproof.proof, so a fabricated coin is reported chain-confirmed | `probes/dep-7-deposit-ignores-coinproof.cjs` |
 
 ## Notes
 

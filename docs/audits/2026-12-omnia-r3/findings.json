@@ -414,7 +414,7 @@
       "status": "fixed",
       "invariant": "EVIDENCE-22",
       "probe": "probes/dep-7-deposit-ignores-coinproof.cjs",
-      "commit": "a7ed6912",
+      "commit": "c7cc2cda",
       "mechanism": "MinimaRpcProvider.verifyDeposit documents coinexport as returning the full coin proof, then evaluates only exported.coinproof.coin: never coinproof.proof, never the class's getMmrRoot(), never verifyDepositMmrProof. The generic withDepositVerifier path goes through getCoin and does not request a proof at all. A hosted or compromised provider can answer for a coin that does not exist with a well-formed coin object and an unusable proof; every gate in evaluateDeposit passes from that object alone (owner, token, amount, depth from created + the caller's tip), so the probe gets valid:true, confirmed:true, confirmations:999 with zero cryptographic reads, while verifyDepositMmrProof rejects the same payload. Consumers: omnia/depositToPool feeds depositToPool, which activates an LP position with availableAmount = the claimed amount, and liquidity-bond uses the same verifier.",
       "evidence": [
         "packages/chain-provider/src/providers/minima-rpc.ts:96",
