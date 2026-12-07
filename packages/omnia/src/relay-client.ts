@@ -506,6 +506,11 @@ export function createRelayOmniaOperations(
     }
     const transaction = await chainProvider.getTransaction(close.settlementTxpowId);
     if (!transaction) return { ok: false, reason: 'the settlement transaction is not visible' };
+    // R3-DEP-1: the body must be the settlement we asked for.
+    const norm = (value: string): string => value.replace(/^0x/i, '').toLowerCase();
+    if (norm(transaction.txpowid) !== norm(close.settlementTxpowId)) {
+      return { ok: false, reason: 'the provider returned a different settlement transaction' };
+    }
     const mismatch = settlementOutputsMismatch(close.settlementTxHex, transaction);
     if (mismatch) return { ok: false, reason: mismatch };
     if (typeof transaction.block !== 'number') {

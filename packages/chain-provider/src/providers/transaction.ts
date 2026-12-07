@@ -28,7 +28,7 @@ export function sameCoinId(a: string, b: string): boolean {
 }
 
 /** Map a Minima `txpow` response into a {@link ChainTransaction}. */
-export function mapMinimaTransaction(txpowid: string, raw: unknown): ChainTransaction | null {
+export function mapMinimaTransaction(_txpowid: string, raw: unknown): ChainTransaction | null {
   const root = record(raw);
   if (!root) return null;
   if (root['found'] === false) return null;
@@ -84,7 +84,9 @@ export function mapMinimaTransaction(txpowid: string, raw: unknown): ChainTransa
       : undefined;
 
   return {
-    txpowid: text(txpow['txpowid']) ?? text(root['txpowid']) ?? txpowid,
+    // R3-DEP-1: never stamp the requested id onto a body that did not report
+    // one. Callers must be able to compare the reply id with the request.
+    txpowid: text(txpow['txpowid']) ?? text(root['txpowid']) ?? '',
     ...(block !== undefined ? { block } : {}),
     inputs,
     outputs,

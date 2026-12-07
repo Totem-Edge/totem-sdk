@@ -648,6 +648,12 @@ export async function recordUnilateralUpdateCoin(
   if (!transaction) {
     throw new Error(`Cannot prove update coin lineage: transaction ${updateTxpowId} is not visible`);
   }
+  // R3-DEP-1: the body must be the transaction we asked for.
+  if (normalizeHex(transaction.txpowid) !== normalizeHex(updateTxpowId)) {
+    throw new Error(
+      `Cannot prove update coin lineage: provider returned transaction ${transaction.txpowid} for ${updateTxpowId}`,
+    );
+  }
 
   // (1) The successor must be an output of that transaction, matched by the terms
   // the covenant enforces: exactly one output paying the channel script, in the
@@ -838,6 +844,12 @@ export async function confirmUnilateralSettlement(
   if (!transaction) {
     throw new Error(`Settlement transaction ${closeState.settlementTxpowId} is not visible on chain`);
   }
+  // R3-DEP-1: a body for another transaction is not the settlement.
+  if (normalizeHex(transaction.txpowid) !== normalizeHex(closeState.settlementTxpowId)) {
+    throw new Error(
+      `Settlement transaction ${closeState.settlementTxpowId} is not the body the provider returned (${transaction.txpowid})`,
+    );
+  }
   // OMN-140: the transaction must spend the update coin we recorded, and the
   // tip block counts as zero confirmations (shared confirmation definition).
   if (!closeState.updateCoinId) {
@@ -963,7 +975,7 @@ async function resolveUnilateralUpdateCoin(
 
   if (closeState?.updateTxpowId && typeof chainProvider.getTransaction === 'function') {
     const transaction = await chainProvider.getTransaction(closeState.updateTxpowId);
-    if (transaction) {
+    if (transaction && normalizeHex(transaction.txpowid) === normalizeHex(closeState.updateTxpowId)) {
       const matches = transaction.outputs.filter(
         (output) => transactionOutputMatchesChannel(channel, output, expectedAmount),
       );
@@ -1044,6 +1056,10 @@ export async function advanceUnilateralClose(
   }
   const settlement = await chainProvider.getTransaction(settlementTxpowId);
   if (!settlement) return { channel, step: 'none' };
+  // R3-DEP-1: do not confirm a body the provider labelled with another id.
+  if (normalizeHex(settlement.txpowid) !== normalizeHex(settlementTxpowId)) {
+    return { channel, step: 'none' };
+  }
   if (minConfirmations > 0) {
     if (settlement.block === undefined) return { channel, step: 'none' };
     const tip = await chainProvider.getTip();

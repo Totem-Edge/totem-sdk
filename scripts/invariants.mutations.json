@@ -598,6 +598,14 @@
       "config": "tests/jest/vtxo.cjs",
       "pattern": "changes the canonical bytes for a different destination or claim id"
     },
+    "EVIDENCE-25": {
+      "file": "packages/chain-provider/src/providers/transaction.ts",
+      "find": "    txpowid: text(txpow['txpowid']) ?? text(root['txpowid']) ?? '',",
+      "replace": "    txpowid: text(txpow['txpowid']) ?? text(root['txpowid']) ?? _txpowid,",
+      "test": "tests/unit/chain-provider/src/__tests__/r3-provider-identity.test.ts",
+      "config": "tests/jest/chain-provider.cjs",
+      "pattern": "does not label a transaction body with an id the node never reported"
+    },
     "CONC-14": {
       "file": "packages/omnia-host/src/api/methods.ts",
       "find": "      if (usedEvidence.includes(normalizedEvidence)) {\n        throw new Error('recovery evidence has already released an allocation');\n      }",

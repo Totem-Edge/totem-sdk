@@ -10,7 +10,7 @@
  * require x-api-key: 'totem-shared'. Use the apiKey config option accordingly.
  */
 
-import { mapMinimaTransaction } from './transaction.js';
+import { mapMinimaTransaction, sameCoinId } from './transaction.js';
 import { ChainUnavailableError } from '../errors.js';
 import type {
   ChainStateProvider,
@@ -130,9 +130,12 @@ export class HostedProvider implements ChainStateProvider {
         return true;
       })
       .map((u: any): Coin => ({
+        // R3-DEP-1: do not stamp the queried identity onto a response that did
+        // not carry one. An absent address must stay absent so the caller's
+        // owner check can reject it.
         coinid:      u.coinid ?? u.id ?? '',
         amount:      String(u.amount ?? '0'),
-        address:     u.address ?? query.address ?? '',
+        address:     u.address ?? '',
         miniaddress: u.miniaddress,
         tokenid:     u.tokenid ?? '0x00',
         token:       u.token,
@@ -150,8 +153,11 @@ export class HostedProvider implements ChainStateProvider {
       const coins = await this.rpc<any[]>(`coins coinid:${clean}`);
       const u = Array.isArray(coins) ? coins[0] : null;
       if (!u) return null;
+      const upstreamId = typeof u.coinid === 'string' ? u.coinid : '';
+      // R3-DEP-1: a reply for a different coin is not the requested coin.
+      if (upstreamId && !sameCoinId(upstreamId, coinId)) return null;
       return {
-        coinid:      u.coinid ?? coinId,
+        coinid:      upstreamId,
         amount:      String(u.amount ?? '0'),
         address:     u.address ?? '',
         miniaddress: u.miniaddress,
@@ -174,7 +180,9 @@ export class HostedProvider implements ChainStateProvider {
   async getProof(coinId: string): Promise<MMRProof> {
     const clean = sanitizeRpcParam(coinId, 'coinId');
     const data = await this.rpc<any>(`coinproof coinid:${clean}`);
-    return { coinid: coinId, data };
+    // R3-DEP-1: the proof's identity comes from the reply, not the request.
+    const upstreamId = typeof data?.coinid === 'string' ? data.coinid : '';
+    return { coinid: upstreamId, data };
   }
 
   /**

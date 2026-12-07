@@ -11,7 +11,7 @@
 import { hexToBytes, scriptToAddress } from '@totemsdk/core';
 import { ChainUnavailableError } from '../errors.js';
 import type { MinimaRpcClient } from '@totemsdk/minima-rpc';
-import { mapMinimaTransaction } from './transaction.js';
+import { mapMinimaTransaction, sameCoinId } from './transaction.js';
 import {
   parseSerializedCoinProof,
   serializedCoinMatches,
@@ -73,7 +73,11 @@ export class MinimaRpcProvider implements ChainStateProvider, DepositVerifier {
   async exportCoin(coinId: string): Promise<ExportedCoin | null> {
     const res = await this.client.coinExport(coinId);
     if (!res?.data) return null;
-    return { coinid: coinId, data: res.data };
+    // R3-DEP-1: label the proof with the coin the reply names, not the coin we
+    // asked for. A caller can then reject a substituted proof.
+    const coin = res.coinproof?.coin as { coinid?: unknown } | undefined;
+    const upstreamId = typeof coin?.coinid === 'string' ? coin.coinid : '';
+    return { coinid: upstreamId, data: res.data };
   }
 
   async getCoin(coinId: string): Promise<Coin | null> {
@@ -89,6 +93,8 @@ export class MinimaRpcProvider implements ChainStateProvider, DepositVerifier {
     }
     const coin = exported?.coinproof?.coin as unknown as Coin | undefined;
     if (coin) {
+      // R3-DEP-1: the reply must name the coin that was asked for.
+      if (typeof coin.coinid !== 'string' || !sameCoinId(coin.coinid, coinId)) return null;
       return { ...coin, spent: (coin as { spent?: boolean }).spent === true };
     }
     try {
@@ -208,7 +214,12 @@ export class MinimaRpcProvider implements ChainStateProvider, DepositVerifier {
   }
 
   async getProof(coinId: string): Promise<MMRProof> {
-    return this.client.mmrProof(coinId) as unknown as MMRProof;
+    const proof = await this.client.mmrProof(coinId) as unknown as MMRProof;
+    // R3-DEP-1: keep the reply's identity; never relabel it with the request.
+    const upstreamId = typeof (proof as { coinid?: unknown })?.coinid === 'string'
+      ? (proof as { coinid: string }).coinid
+      : '';
+    return { ...proof, coinid: upstreamId };
   }
 
   /**

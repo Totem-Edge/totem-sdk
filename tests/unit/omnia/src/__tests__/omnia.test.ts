@@ -2746,12 +2746,12 @@ describe('@totemsdk/omnia — unilateral close lifecycle', () => {
     expect(chainProvider.broadcastTxPoW).toHaveBeenCalledTimes(2);
 
     chainProvider.getTip.mockResolvedValueOnce({ block: started.contestDeadlineBlock + 1, hash: '0xconf' });
-    chainProvider.getTransaction.mockResolvedValueOnce({
-      txpowid: '0xsettle',
+    chainProvider.getTransaction.mockImplementationOnce(async (txpowid: string) => ({
+      txpowid,
       block: 100,
       inputs: [{ coinId: UPDATE_COIN }],
       outputs: settlementChainOutputs(signedState),
-    });
+    }));
     const confirmed = await confirmUnilateralSettlement(finalized.channel, chainProvider as any, 1);
     expect(confirmed.status).toBe('closed');
     expect(confirmed.unilateralClose?.status).toBe('settlement_confirmed');
@@ -2866,21 +2866,21 @@ describe('@totemsdk/omnia — unilateral close lifecycle', () => {
     const outputs = settlementChainOutputs(signedState);
 
     chainProvider.getTip.mockResolvedValue({ block: started.contestDeadlineBlock + 1, hash: '0xconf' });
-    chainProvider.getTransaction.mockResolvedValue({
-      txpowid: '0xsettle', block: 100, inputs: [{ coinId: '0xother' }], outputs,
-    });
+    chainProvider.getTransaction.mockImplementation(async (txpowid: string) => ({
+      txpowid, block: 100, inputs: [{ coinId: '0xother' }], outputs,
+    }));
     await expect(confirmUnilateralSettlement(broadcast.channel, chainProvider as any, 1))
       .rejects.toThrow(/does not spend update coin/);
 
-    chainProvider.getTransaction.mockResolvedValue({
-      txpowid: '0xsettle', block: started.contestDeadlineBlock + 1, inputs: [{ coinId: UPDATE_COIN }], outputs,
-    });
+    chainProvider.getTransaction.mockImplementation(async (txpowid: string) => ({
+      txpowid, block: started.contestDeadlineBlock + 1, inputs: [{ coinId: UPDATE_COIN }], outputs,
+    }));
     await expect(confirmUnilateralSettlement(broadcast.channel, chainProvider as any, 1))
       .rejects.toThrow(/0 confirmation/);
 
-    chainProvider.getTransaction.mockResolvedValue({
-      txpowid: '0xsettle', block: started.contestDeadlineBlock, inputs: [{ coinId: UPDATE_COIN }], outputs,
-    });
+    chainProvider.getTransaction.mockImplementation(async (txpowid: string) => ({
+      txpowid, block: started.contestDeadlineBlock, inputs: [{ coinId: UPDATE_COIN }], outputs,
+    }));
     const closed = await confirmUnilateralSettlement(broadcast.channel, chainProvider as any, 1);
     expect(closed.status).toBe('closed');
   });
@@ -2906,12 +2906,12 @@ describe('@totemsdk/omnia — unilateral close lifecycle', () => {
     const signed = signedState.closePackage!.settlement.txHex;
     const total = deserializeTxDraft(signed).outputs.reduce((sum, output) => sum + output.amount, 0n);
     chainProvider.getTip.mockResolvedValue({ block: started.contestDeadlineBlock + 2, hash: '0xconf' });
-    chainProvider.getTransaction.mockResolvedValue({
-      txpowid: '0xsettle',
+    chainProvider.getTransaction.mockImplementation(async (txpowid: string) => ({
+      txpowid,
       block: started.contestDeadlineBlock,
       inputs: [{ coinId: UPDATE_COIN }],
       outputs: [{ address: '0x' + 'ee'.repeat(32), amount: atomsToAmount(total), tokenId: '0x00' }],
-    });
+    }));
 
     await expect(confirmUnilateralSettlement(broadcast.channel, chainProvider as any, 1))
       .rejects.toThrow(/does not match the signed settlement/);
@@ -2942,12 +2942,12 @@ describe('@totemsdk/omnia — unilateral close lifecycle', () => {
     chainProvider.getTip.mockResolvedValue({ block: started.contestDeadlineBlock + 2, hash: '0xconf' });
 
     for (const block of [0, started.contestDeadlineBlock + 100]) {
-      chainProvider.getTransaction.mockResolvedValue({
-        txpowid: '0xsettle',
+      chainProvider.getTransaction.mockImplementation(async (txpowid: string) => ({
+        txpowid,
         block,
         inputs: [{ coinId: UPDATE_COIN }],
         outputs,
-      });
+      }));
       await expect(confirmUnilateralSettlement(broadcast.channel, chainProvider as any, 1))
         .rejects.toThrow(/confirmation/);
     }
@@ -2961,8 +2961,8 @@ describe('@totemsdk/omnia — unilateral close lifecycle', () => {
     const chainProvider = makeUnilateralProvider(updatedChannel.fundingAddress, signedState);
     // A body that does produce the successor, but names a different concrete
     // input: the output check passes, so the predecessor check is what fires.
-    chainProvider.getTransaction.mockResolvedValueOnce({
-      txpowid: '0xother',
+    chainProvider.getTransaction.mockImplementationOnce(async (txpowid: string) => ({
+      txpowid,
       block: 99,
       inputs: [{ coinId: '0x' + 'de'.repeat(32) }],
       outputs: [{
@@ -2971,7 +2971,7 @@ describe('@totemsdk/omnia — unilateral close lifecycle', () => {
         amount: atomsToAmount(1000n),
         tokenId: '0x00',
       }],
-    });
+    }));
     const started = await startUnilateralClose(
       { ...updatedChannel, latestState: signedState },
       chainProvider as any,
@@ -3010,15 +3010,15 @@ describe('@totemsdk/omnia — unilateral close lifecycle', () => {
     it('accepts a real body: decimal MINIMA amounts, placeholder input, no output coin ids', async () => {
       const { channel, signedState } = await signedChannel();
       const chainProvider = makeUnilateralProvider(channel.fundingAddress, signedState);
-      chainProvider.getTransaction.mockResolvedValueOnce({
-        txpowid: '0xupdate',
+      chainProvider.getTransaction.mockImplementationOnce(async (txpowid: string) => ({
+        txpowid,
         inputs: [{ coinId: COINID_ELTOO }],
         outputs: [{
           address: channel.fundingAddress,
           amount: atomsToAmount(1000n),
           tokenId: '0x00',
         }],
-      });
+      }));
       const started = await startClosing(chainProvider, signedState, channel);
 
       chainProvider.getTip.mockResolvedValueOnce({ block: 101, hash: '0x65' });
@@ -3030,8 +3030,8 @@ describe('@totemsdk/omnia — unilateral close lifecycle', () => {
     it('rejects when no output pays the channel script for the channel total', async () => {
       const { channel, signedState } = await signedChannel();
       const chainProvider = makeUnilateralProvider(channel.fundingAddress, signedState);
-      chainProvider.getTransaction.mockResolvedValueOnce({
-        txpowid: '0xupdate',
+      chainProvider.getTransaction.mockImplementationOnce(async (txpowid: string) => ({
+        txpowid,
         inputs: [{ coinId: COINID_ELTOO }],
         outputs: [{
           // Right address, wrong amount: a decoy must not satisfy lineage.
@@ -3039,7 +3039,7 @@ describe('@totemsdk/omnia — unilateral close lifecycle', () => {
           amount: atomsToAmount(999n),
           tokenId: '0x00',
         }],
-      });
+      }));
       const started = await startClosing(chainProvider, signedState, channel);
 
       chainProvider.getTip.mockResolvedValueOnce({ block: 101, hash: '0x65' });
@@ -3055,11 +3055,11 @@ describe('@totemsdk/omnia — unilateral close lifecycle', () => {
         amount: atomsToAmount(1000n),
         tokenId: '0x00',
       };
-      chainProvider.getTransaction.mockResolvedValueOnce({
-        txpowid: '0xupdate',
+      chainProvider.getTransaction.mockImplementationOnce(async (txpowid: string) => ({
+        txpowid,
         inputs: [{ coinId: COINID_ELTOO }],
         outputs: [output, { ...output }],
-      });
+      }));
       const started = await startClosing(chainProvider, signedState, channel);
 
       chainProvider.getTip.mockResolvedValueOnce({ block: 101, hash: '0x65' });
@@ -3070,8 +3070,8 @@ describe('@totemsdk/omnia — unilateral close lifecycle', () => {
     it('rejects when the matched output names a different coin than the one recorded', async () => {
       const { channel, signedState } = await signedChannel();
       const chainProvider = makeUnilateralProvider(channel.fundingAddress, signedState);
-      chainProvider.getTransaction.mockResolvedValueOnce({
-        txpowid: '0xupdate',
+      chainProvider.getTransaction.mockImplementationOnce(async (txpowid: string) => ({
+        txpowid,
         inputs: [{ coinId: COINID_ELTOO }],
         outputs: [{
           coinId: '0x' + 'dd'.repeat(32),
@@ -3079,7 +3079,7 @@ describe('@totemsdk/omnia — unilateral close lifecycle', () => {
           amount: atomsToAmount(1000n),
           tokenId: '0x00',
         }],
-      });
+      }));
       const started = await startClosing(chainProvider, signedState, channel);
 
       chainProvider.getTip.mockResolvedValueOnce({ block: 101, hash: '0x65' });
@@ -3169,15 +3169,15 @@ describe('@totemsdk/omnia — unilateral close lifecycle', () => {
       );
       const chainProvider = makeUnilateralProvider(channel.fundingAddress, signedState);
       const commitment = signedState.stateVariables.find(sv => sv.port === 102)!;
-      chainProvider.getTransaction.mockResolvedValueOnce({
-        txpowid: '0xupdate',
+      chainProvider.getTransaction.mockImplementationOnce(async (txpowid: string) => ({
+        txpowid,
         inputs: [{ coinId: COINID_ELTOO }],
         outputs: [{
           address: channel.fundingAddress,
           amount: atomsToAmount(1000n),
           tokenId: '0x00',
         }],
-      });
+      }));
       chainProvider.getCoins.mockResolvedValueOnce([{
         coinid: UPDATE_COIN,
         address: channel.fundingAddress,
@@ -3243,12 +3243,12 @@ describe('@totemsdk/omnia — unilateral close lifecycle', () => {
 
       // Persistent: the step probes the body, then `confirmUnilateralSettlement`
       // reads it again to prove the settlement spends the update coin.
-      chainProvider.getTransaction.mockResolvedValue({
-        txpowid: '0xsettle',
+      chainProvider.getTransaction.mockImplementation(async (txpowid: string) => ({
+        txpowid,
         block: deadline,
         inputs: [{ coinId: UPDATE_COIN }],
         outputs: settlementChainOutputs(signedState),
-      });
+      }));
       chainProvider.getTip.mockResolvedValue({ block: deadline + 1, hash: '0xconf' });
       const confirmed = await advanceUnilateralClose(finalized.channel, chainProvider as any);
 
