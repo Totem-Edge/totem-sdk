@@ -1,6 +1,6 @@
 # Omnia R3 — round record
 
-**Status:** Wave 3 in progress — `48fdf87e` 12, `df70d466` HOST-1/HOST-2, `8274d618` HOST-4, `5670f31b` AUTH-1, `b66db11b` HOST-6, `c7cc2cda` DEP-7, `ec1dca0c` AUTH-3, `192ced7d` HOST-8, `d3d8a6bb` HOST-12, `4ebbee99` ANC-11.
+**Status:** Wave 3 in progress — `48fdf87e` 12, `df70d466` HOST-1/HOST-2, `8274d618` HOST-4, `5670f31b` AUTH-1, `b66db11b` HOST-6, `c7cc2cda` DEP-7, `ec1dca0c` AUTH-3, `192ced7d` HOST-8, `d3d8a6bb` HOST-12, `4ebbee99` ANC-11, `eeee77df` HOST-5.
 **Contract:** [`SCOPE.md`](SCOPE.md).
 **Frozen commit:** `3c2e686f` (`test(audit): all 47 invariant rows now go red under mutation`).
 

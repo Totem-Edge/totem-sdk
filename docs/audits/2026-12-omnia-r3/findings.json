@@ -571,8 +571,10 @@
       "severity": "medium",
       "package": "omnia-host",
       "title": "The canonical VTXO claim preimage names no payee, so one signed claim authorises any destination",
-      "status": "open",
+      "status": "fixed",
+      "invariant": "EVIDENCE-24",
       "probe": "probes/host-5-claim-preimage-no-payee.cjs",
+      "commit": "eeee77df",
       "mechanism": "computeVtxoClaimPreimage binds pool, vtxo, token, amount, owner, signer, block, claimAmount, path, scope, htlc and preimage but no recipient, nonce or single-use marker. The host verifier correctly proves the signature belongs to signer (publicKey is only a hint, a 32-byte signer must verify against itself), but the signature says 'this VTXO may be claimed', not 'pay X'. A relayer or operator holding the owner's signed claim can attach it to its own payout address, and the same bytes are valid for any number of payouts in the same block/amount/scope. Latent: no payee consumer in the host yet.",
       "evidence": [
         "packages/vtxo/src/claim-policy.ts:101",

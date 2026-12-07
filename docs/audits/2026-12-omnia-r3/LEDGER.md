@@ -7,8 +7,8 @@ Source of truth: [`findings.json`](findings.json).
 
 | Severity | Count | | Status | Count |
 |---|---:|---|---|---:|
-| critical | 2 | | fixed | 33 |
-| high | 22 | | open | 2 |
+| critical | 2 | | fixed | 34 |
+| high | 22 | | open | 1 |
 | medium | 10 | | | |
 | low | 1 | | | |
 | **total** | **35** | | | |
@@ -57,7 +57,7 @@ Which verifier is supplied, which peer is bound, which lock a peer can choose.
 | `R3-HOST-2` | high | fixed `df70d466` | `omnia-host` | settlementInclusion confirms any provider body at the settlement txid and never checks the settlement outputs | `probes/host-2-inclusion-body-not-settlement.cjs` |
 | `R3-HOST-3` | high | fixed `c079e300` | `omnia-host` | Allocation recovery accepts a body it never bound to evidenceRef, and one payout can release every later allocation | `probes/host-3-allocation-evidence-unbound.cjs` |
 | `R3-HOST-4` | high | fixed `8274d618` | `omnia-host` | The default chain adapter drops verifyDeposit, so the host's deposit gate never reads a coin proof | `probes/host-4-default-adapter-drops-verifydeposit.cjs` |
-| `R3-HOST-5` | medium | open | `omnia-host` | The canonical VTXO claim preimage names no payee, so one signed claim authorises any destination | `probes/host-5-claim-preimage-no-payee.cjs` |
+| `R3-HOST-5` | medium | fixed `eeee77df` | `omnia-host` | The canonical VTXO claim preimage names no payee, so one signed claim authorises any destination | `probes/host-5-claim-preimage-no-payee.cjs` |
 | `R3-HOST-6` | high | fixed `b66db11b` | `omnia-host` | completeVtxoExit takes the required confirmation depth from the request, so a zero-confirmation exit becomes final | `probes/host-6-vtxo-exit-caller-depth.cjs` |
 | `R3-HOST-7` | high | fixed `74bb0a61` | `omnia-host` | The host builds a SignerPort for the RPC surface but never gives it to the peer handlers, so peer-driven signatures bypass custody/policy | `probes/life-7-signer-port-not-wired.cjs` |
 | `R3-HOST-8` | medium | fixed `192ced7d` | `omnia-host` | SETTLEMENT_PROPOSAL is co-signed without binding the sending peer to a party of the channel it names | `probes/life-8-settlement-no-peer-binding.cjs` |
@@ -80,4 +80,4 @@ What a provider may lie about, and which call sites trust it.
 
 - `R3-HOST-4` and `R3-DEP-7` are the two halves of the same deposit path; both
   are now fixed.
-- Remaining: HOST-5, DEP-1.
+- Remaining: DEP-1.
