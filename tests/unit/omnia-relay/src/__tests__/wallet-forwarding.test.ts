@@ -3,8 +3,26 @@
  */
 
 import { sha3_256, HTLCHelper } from '@totemsdk/core';
-import { DefaultEltooPaymentProgram, addHTLC } from '@totemsdk/omnia';
-import type { ChannelSigner, OmniaChannel, OmniaMessage, OmniaPeer, OmniaSwarm } from '@totemsdk/omnia';
+import { DefaultEltooPaymentProgram, addHTLC, verifyStateForCoSign } from '@totemsdk/omnia';
+import type {
+  ChannelSigner,
+  OmniaChannel,
+  OmniaMessage,
+  OmniaPeer,
+  OmniaSwarm,
+  SignedChannelState,
+} from '@totemsdk/omnia';
+
+// R3-AUTH-3: the hook verifies the counterparty-signed partial state before it
+// reads `forward`. These unit tests exercise the control flow; the signature
+// verifier itself is covered by the omnia suite and the R3 probe.
+jest.mock('@totemsdk/omnia', () => {
+  const actual = jest.requireActual('@totemsdk/omnia');
+  return {
+    ...actual,
+    verifyStateForCoSign: jest.fn(async () => ({ valid: true, errors: [] })),
+  };
+});
 import { createCleartextRoutingCodec, type RoutingHop } from '@totemsdk/omnia-router';
 import type { WotsLeaseProvider } from '@totemsdk/wots-lease';
 import type { ChainStateProvider } from '@totemsdk/chain-provider';
@@ -73,6 +91,24 @@ function makeChannel(p1: string, p2: string, balances: Record<string, bigint>): 
     createdAt: 1,
     updatedAt: 1,
   } as OmniaChannel;
+}
+
+/**
+ * A partial state signed by the remote party for the channel's next sequence.
+ * The signature bytes are opaque here because `verifyStateForCoSign` is mocked;
+ * the real verifier is exercised by the R3 probe and the omnia signature suite.
+ */
+function counterpartyState(channel: OmniaChannel, localDigest: string): Partial<SignedChannelState> {
+  const remote = channel.parties.find((party) => party.publicKeyDigest !== localDigest)!;
+  return {
+    sequence: channel.currentSequence + 1,
+    balances: { ...channel.balances },
+    pendingHTLCs: channel.pendingHTLCs,
+    stateVariables: [],
+    transactionHex: '0xdeadbeef',
+    signatures: { [remote.partyId]: new Uint8Array(32).fill(1) },
+    signingIndices: { [remote.partyId]: { addressIndex: 0, l1: 1, l2: 0 } },
+  } as unknown as Partial<SignedChannelState>;
 }
 
 /** A peer whose inbound messages the test can drive. */
@@ -144,7 +180,8 @@ async function setup() {
   const envelope = createCleartextRoutingCodec().build([
     { ...hop(outChannel.channelId, I, B, 90n), timeoutBlock: 100n },
   ]);
-  return { inChannel, outChannel, hashlock, channels, forwarding, envelope, errors };
+  const signedState = counterpartyState(channels.get(inChannel.channelId)!, I);
+  return { inChannel, outChannel, hashlock, channels, forwarding, envelope, errors, signedState };
 }
 
 const stateUpdate = (channelId: string, payload: Record<string, unknown>): OmniaMessage => ({
@@ -155,12 +192,16 @@ const stateUpdate = (channelId: string, payload: Record<string, unknown>): Omnia
 });
 
 describe('createWalletForwarding (RFC-035 B4 hook)', () => {
+  beforeEach(() => {
+    (verifyStateForCoSign as jest.Mock).mockResolvedValue({ valid: true, errors: [] });
+  });
+
   it('forwards when an inbound STATE_UPDATE carries a forward instruction', async () => {
-    const { inChannel, outChannel, hashlock, channels, forwarding, envelope } = await setup();
+    const { inChannel, outChannel, hashlock, channels, forwarding, envelope, signedState } = await setup();
     const remote = fakePeer();
     forwarding.bindPeer(remote.peer);
 
-    remote.deliver(stateUpdate(inChannel.channelId, { forward: { hashlock, envelope } }));
+    remote.deliver(stateUpdate(inChannel.channelId, { ...signedState, forward: { hashlock, envelope } }));
     await new Promise((resolve) => setTimeout(resolve, 10));
 
     expect(channels.get(outChannel.channelId)?.pendingHTLCs).toHaveLength(1);
@@ -181,13 +222,16 @@ describe('createWalletForwarding (RFC-035 B4 hook)', () => {
   });
 
   it('fails closed when no pending received HTLC matches the hashlock', async () => {
-    const { inChannel, outChannel, channels, forwarding, errors } = await setup();
+    const { inChannel, outChannel, channels, forwarding, errors, signedState } = await setup();
     const remote = fakePeer();
     forwarding.bindPeer(remote.peer);
 
     const unknownHashlock = '0x' + '99'.repeat(32);
     const envelope = createCleartextRoutingCodec().build([hop(outChannel.channelId, I, B, 90n)]);
-    remote.deliver(stateUpdate(inChannel.channelId, { forward: { hashlock: unknownHashlock, envelope } }));
+    remote.deliver(stateUpdate(inChannel.channelId, {
+      ...signedState,
+      forward: { hashlock: unknownHashlock, envelope },
+    }));
     await new Promise((resolve) => setTimeout(resolve, 10));
 
     expect(channels.get(outChannel.channelId)?.pendingHTLCs).toHaveLength(0);
@@ -210,13 +254,13 @@ describe('createWalletForwarding (RFC-035 B4 hook)', () => {
   });
 
   it('refuses a replayed instruction rather than locking a second outgoing HTLC', async () => {
-    const { inChannel, outChannel, hashlock, channels, forwarding, envelope, errors } = await setup();
+    const { inChannel, outChannel, hashlock, channels, forwarding, envelope, errors, signedState } = await setup();
     const remote = fakePeer();
     forwarding.bindPeer(remote.peer);
 
-    remote.deliver(stateUpdate(inChannel.channelId, { forward: { hashlock, envelope } }));
+    remote.deliver(stateUpdate(inChannel.channelId, { ...signedState, forward: { hashlock, envelope } }));
     await new Promise((resolve) => setTimeout(resolve, 10));
-    remote.deliver(stateUpdate(inChannel.channelId, { forward: { hashlock, envelope } }));
+    remote.deliver(stateUpdate(inChannel.channelId, { ...signedState, forward: { hashlock, envelope } }));
     await new Promise((resolve) => setTimeout(resolve, 10));
 
     expect(channels.get(outChannel.channelId)?.pendingHTLCs).toHaveLength(1);
@@ -226,30 +270,53 @@ describe('createWalletForwarding (RFC-035 B4 hook)', () => {
   });
 
   it('stops handling once the peer is unbound', async () => {
-    const { inChannel, outChannel, hashlock, channels, forwarding, envelope } = await setup();
+    const { inChannel, outChannel, hashlock, channels, forwarding, envelope, signedState } = await setup();
     const remote = fakePeer();
     const unbind = forwarding.bindPeer(remote.peer);
     expect(remote.bound()).toBe(true);
 
     unbind();
     expect(remote.bound()).toBe(false);
-    remote.deliver(stateUpdate(inChannel.channelId, { forward: { hashlock, envelope } }));
+    remote.deliver(stateUpdate(inChannel.channelId, { ...signedState, forward: { hashlock, envelope } }));
     await new Promise((resolve) => setTimeout(resolve, 10));
 
     expect(channels.get(outChannel.channelId)?.pendingHTLCs).toHaveLength(0);
   });
 
-  // ── OMN-195 ──────────────────────────────────────────────────────────────
-  it('drops an instruction from a peer that is not the channel counterparty', async () => {
+  // ── R3-AUTH-3: the signature is the identity, not `peer.pubkey` ──────────
+  it('ignores an unsigned forward instruction before any signing', async () => {
     const { inChannel, outChannel, hashlock, channels, forwarding, envelope, errors } = await setup();
-    // B is the next hop, not a party to the inbound channel; only A is.
-    const stranger = fakePeer(B);
-    forwarding.bindPeer(stranger.peer);
+    const remote = fakePeer();
+    forwarding.bindPeer(remote.peer);
 
-    stranger.deliver(stateUpdate(inChannel.channelId, { forward: { hashlock, envelope } }));
+    remote.deliver(stateUpdate(inChannel.channelId, { forward: { hashlock, envelope } }));
     await new Promise((resolve) => setTimeout(resolve, 10));
 
-    // No outgoing HTLC and no journaled obligation: nothing was signed.
+    expect(channels.get(outChannel.channelId)?.pendingHTLCs).toHaveLength(0);
+    expect(forwarding.forwarder.links().size).toBe(0);
+    expect(errors).toEqual([
+      {
+        reason: 'invalid-forward',
+        channelId: inChannel.channelId,
+        hashlock,
+        error: 'forward instruction is not carried by a signed partial state',
+      },
+    ]);
+  });
+
+  it('drops an instruction whose state is signed by a non-party', async () => {
+    const { inChannel, outChannel, hashlock, channels, forwarding, envelope, errors, signedState } = await setup();
+    const foreign = {
+      ...signedState,
+      signatures: { intruder: new Uint8Array(32) },
+      signingIndices: { intruder: { addressIndex: 0, l1: 1, l2: 0 } },
+    };
+    const remote = fakePeer();
+    forwarding.bindPeer(remote.peer);
+
+    remote.deliver(stateUpdate(inChannel.channelId, { ...foreign, forward: { hashlock, envelope } }));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
     expect(channels.get(outChannel.channelId)?.pendingHTLCs).toHaveLength(0);
     expect(forwarding.forwarder.links().size).toBe(0);
     expect(errors).toEqual([
@@ -257,54 +324,68 @@ describe('createWalletForwarding (RFC-035 B4 hook)', () => {
     ]);
   });
 
-  it('drops a peer whose key differs from the channel counterparty by a channel-id probe', async () => {
-    const { inChannel, hashlock, forwarding, envelope, errors } = await setup();
-    // A peer that knows the channel id and hashlock but holds no channel key.
-    const probe = fakePeer('0x' + 'ee'.repeat(32));
-    forwarding.bindPeer(probe.peer);
+  it('drops an instruction whose state is signed by the local party', async () => {
+    const { inChannel, outChannel, hashlock, channels, forwarding, envelope, errors, signedState } = await setup();
+    const local = {
+      ...signedState,
+      signatures: { second: new Uint8Array(32) },
+      signingIndices: { second: { addressIndex: 0, l1: 1, l2: 0 } },
+    };
+    const remote = fakePeer();
+    forwarding.bindPeer(remote.peer);
 
-    probe.deliver(stateUpdate(inChannel.channelId, { forward: { hashlock, envelope } }));
+    remote.deliver(stateUpdate(inChannel.channelId, { ...local, forward: { hashlock, envelope } }));
     await new Promise((resolve) => setTimeout(resolve, 10));
 
+    expect(channels.get(outChannel.channelId)?.pendingHTLCs).toHaveLength(0);
+    expect(forwarding.forwarder.links().size).toBe(0);
     expect(errors).toEqual([
       { reason: 'not-counterparty', channelId: inChannel.channelId, hashlock },
     ]);
   });
-});
 
-// R2-RTR-2: `peer.pubkey` is the transport identity. On the native swarm it is
-// the ed25519 transport key, not the channel signing digest, so binding it to
-// `publicKeyDigest` never matched and every genuine forward was dropped.
-describe('R2-RTR-2 counterparty binding uses the transport identity', () => {
-  it('accepts the counterparty that presents its declared transport key', async () => {
-    const { inChannel, hashlock, forwarding, envelope, errors } = await setup();
-    // The inbound channel's remote party advertises a transport key that is not
-    // its signing digest.
-    const remote = inChannel.parties.find((party) => party.publicKeyDigest !== I)!;
-    const transportKey = '0x' + 'ab'.repeat(32);
-    (remote as { transportPubkey?: string }).transportPubkey = transportKey;
+  it('drops an instruction whose signed state is not the next sequence', async () => {
+    const { inChannel, outChannel, hashlock, channels, forwarding, envelope, errors, signedState } = await setup();
+    const stale = { ...signedState, sequence: (signedState.sequence as number) - 1 };
+    const remote = fakePeer();
+    forwarding.bindPeer(remote.peer);
 
-    const peer = fakePeer(transportKey);
-    forwarding.bindPeer(peer.peer);
-    peer.deliver(stateUpdate(inChannel.channelId, { forward: { hashlock, envelope } }));
+    remote.deliver(stateUpdate(inChannel.channelId, { ...stale, forward: { hashlock, envelope } }));
     await new Promise((resolve) => setTimeout(resolve, 10));
 
-    expect(errors).toEqual([]);
+    expect(channels.get(outChannel.channelId)?.pendingHTLCs).toHaveLength(0);
+    expect(forwarding.forwarder.links().size).toBe(0);
+    expect(errors).toEqual([
+      {
+        reason: 'invalid-forward',
+        channelId: inChannel.channelId,
+        hashlock,
+        error: expect.stringMatching(/next sequence/),
+      },
+    ]);
   });
 
-  it('still rejects a peer that presents the signing digest instead of the transport key', async () => {
-    const { inChannel, hashlock, forwarding, envelope, errors } = await setup();
-    const remote = inChannel.parties.find((party) => party.publicKeyDigest !== I)!;
-    const transportKey = '0x' + 'cd'.repeat(32);
-    (remote as { transportPubkey?: string }).transportPubkey = transportKey;
+  it('drops an instruction whose signed state fails verification', async () => {
+    const { inChannel, outChannel, hashlock, channels, forwarding, envelope, errors, signedState } = await setup();
+    (verifyStateForCoSign as jest.Mock).mockResolvedValueOnce({
+      valid: false,
+      errors: ['invalid WOTS signature for party first'],
+    });
+    const remote = fakePeer();
+    forwarding.bindPeer(remote.peer);
 
-    const peer = fakePeer(remote.publicKeyDigest);
-    forwarding.bindPeer(peer.peer);
-    peer.deliver(stateUpdate(inChannel.channelId, { forward: { hashlock, envelope } }));
+    remote.deliver(stateUpdate(inChannel.channelId, { ...signedState, forward: { hashlock, envelope } }));
     await new Promise((resolve) => setTimeout(resolve, 10));
 
+    expect(channels.get(outChannel.channelId)?.pendingHTLCs).toHaveLength(0);
+    expect(forwarding.forwarder.links().size).toBe(0);
     expect(errors).toEqual([
-      { reason: 'not-counterparty', channelId: inChannel.channelId, hashlock },
+      {
+        reason: 'invalid-forward',
+        channelId: inChannel.channelId,
+        hashlock,
+        error: expect.stringMatching(/failed verification/),
+      },
     ]);
   });
 });
@@ -314,13 +395,16 @@ describe('R2-RTR-2 counterparty binding uses the transport identity', () => {
 // the strictly-earlier rule and every such forward threw.
 describe('R2-RTR-5 the wallet does not reuse the incoming timeout', () => {
   it('forwards an unstamped route with a strictly earlier deadline', async () => {
-    const { inChannel, outChannel, hashlock, channels, forwarding, errors } = await setup();
+    const { inChannel, outChannel, hashlock, channels, forwarding, errors, signedState } = await setup();
     const remote = fakePeer();
     forwarding.bindPeer(remote.peer);
 
     // Same route, but no per-hop timeout stamped by the sender.
     const unstamped = createCleartextRoutingCodec().build([hop(outChannel.channelId, I, B, 90n)]);
-    remote.deliver(stateUpdate(inChannel.channelId, { forward: { hashlock, envelope: unstamped } }));
+    remote.deliver(stateUpdate(inChannel.channelId, {
+      ...signedState,
+      forward: { hashlock, envelope: unstamped },
+    }));
     await new Promise((resolve) => setTimeout(resolve, 10));
 
     expect(errors).toEqual([]);
@@ -353,6 +437,7 @@ describe('R2-RTR-9 cross-asset forwarding is reachable from the wallet hook', ()
       [inChannel.channelId, incoming.channel],
       [outChannel.channelId, outChannel],
     ]);
+    const signedState = counterpartyState(channels.get(inChannel.channelId)!, I);
     const errors: unknown[] = [];
     const verifySwapQuote = jest.fn(async () => true);
     // A non-fresh object: the pre-fix options type has no verifier, and the test
@@ -377,6 +462,7 @@ describe('R2-RTR-9 cross-asset forwarding is reachable from the wallet hook', ()
       { ...hop(outChannel.channelId, I, B, 90n), tokenId: OUT_TOKEN, timeoutBlock: 100n },
     ]);
     remote.deliver(stateUpdate(inChannel.channelId, {
+      ...signedState,
       forward: {
         hashlock,
         envelope,
@@ -416,6 +502,7 @@ describe('R2-RTR-9 cross-asset forwarding is reachable from the wallet hook', ()
       [inChannel.channelId, incoming.channel],
       [outChannel.channelId, outChannel],
     ]);
+    const signedState = counterpartyState(channels.get(inChannel.channelId)!, I);
     const errors: unknown[] = [];
     const forwarding = createWalletForwarding({
       channels,
@@ -435,6 +522,7 @@ describe('R2-RTR-9 cross-asset forwarding is reachable from the wallet hook', ()
       { ...hop(outChannel.channelId, I, B, 90n), tokenId: OUT_TOKEN, timeoutBlock: 100n },
     ]);
     remote.deliver(stateUpdate(inChannel.channelId, {
+      ...signedState,
       forward: {
         hashlock,
         envelope,

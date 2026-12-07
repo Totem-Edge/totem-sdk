@@ -533,6 +533,14 @@
       "config": "tests/jest/omnia-host.cjs",
       "pattern": "refuses unbounded auto-approve"
     },
+    "AUTH-13": {
+      "file": "packages/omnia-relay/src/wallet-forwarding.ts",
+      "find": "      if (!signedState) {",
+      "replace": "      if (false) {",
+      "test": "tests/unit/omnia-relay/src/__tests__/wallet-forwarding.test.ts",
+      "config": "tests/jest/omnia-relay.cjs",
+      "pattern": "ignores an unsigned forward instruction before any signing"
+    },
     "EVIDENCE-21": {
       "file": "packages/omnia-host/src/verifiers.ts",
       "find": "    if (normalizeHex(transaction.txpowid) !== evidenceRef) {",
