@@ -303,9 +303,10 @@
       "severity": "medium",
       "package": "chain-provider",
       "title": "Provider adapters synthesise identity fields callers compare, making response binding unprovable",
-      "status": "open",
+      "status": "fixed",
       "probe": "probes/dep-1-request-echo-identity.cjs",
-      "invariant": "EVIDENCE-3",
+      "invariant": "EVIDENCE-25",
+      "commit": "c44f71f9",
       "mechanism": "Fields used as evidence are filled from the request when upstream omits them: HostedProvider.getCoins uses u.address ?? query.address, getCoin uses u.coinid ?? coinId, MinimaRpcProvider.exportCoin returns the requested coinid, and mapMinimaTransaction falls back to the requested txpowid. A provider can answer an unknown id with a real confirmed body; the SDK labels it with the requested id and no call site compares the returned id.",
       "evidence": [
         "packages/chain-provider/src/providers/hosted.ts:134",

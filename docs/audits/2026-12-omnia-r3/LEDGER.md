@@ -7,8 +7,8 @@ Source of truth: [`findings.json`](findings.json).
 
 | Severity | Count | | Status | Count |
 |---|---:|---|---|---:|
-| critical | 2 | | fixed | 34 |
-| high | 22 | | open | 1 |
+| critical | 2 | | fixed | 35 |
+| high | 22 | | open | 0 |
 | medium | 10 | | | |
 | low | 1 | | | |
 | **total** | **35** | | | |
@@ -68,7 +68,7 @@ What a provider may lie about, and which call sites trust it.
 
 | Id | Sev | Status | Package | Finding | Probe |
 |---|---|---|---|---|---|
-| `R3-DEP-1` | medium | open | `chain-provider` | Provider adapters synthesise identity fields callers compare, making response binding unprovable | `probes/dep-1-request-echo-identity.cjs` |
+| `R3-DEP-1` | medium | fixed `c44f71f9` | `chain-provider` | Provider adapters synthesise identity fields callers compare, making response binding unprovable | `probes/dep-1-request-echo-identity.cjs` |
 | `R3-DEP-2` | high | fixed `b73ebd9f` | `chain-provider` | getAddressInfo never binds the returned WOTS key to the address, so any key can speak for any address | `probes/dep-2-addressinfo-key-unbound.cjs` |
 | `R3-DEP-3` | high | fixed `44a4199f` | `chain-provider` | Transport failures are erased to null, so a 500/timeout is reported as a reorged anchor | `probes/dep-3-rpc-error-is-reorged.cjs` |
 | `R3-DEP-4` | medium | fixed `959608ee` | `minima-rpc` | A 200 with a non-JSON body is returned as data: string-as-coin-list and a false broadcast success | `probes/dep-4-nonjson-is-data.cjs` |
@@ -80,4 +80,4 @@ What a provider may lie about, and which call sites trust it.
 
 - `R3-HOST-4` and `R3-DEP-7` are the two halves of the same deposit path; both
   are now fixed.
-- Remaining: DEP-1.
+- Remaining: none.
