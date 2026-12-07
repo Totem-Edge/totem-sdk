@@ -262,8 +262,10 @@
       "severity": "high",
       "package": "omnia-relay",
       "title": "A forward instruction is honoured from an unsigned STATE_UPDATE whose only identity is the relay's unauthenticated env.from header",
-      "status": "open",
+      "status": "fixed",
+      "invariant": "AUTH-13",
       "probe": "probes/spl-3-unsigned-forward-instruction.cjs",
+      "commit": "ec1dca0c",
       "mechanism": "bindPeer acts on payload.forward after a shape check; the only identity gate is isCounterparty, comparing peer.pubkey with a party key. On the relay that value is attacker-chosen: relay keys a peer entry from msg.env.from and delivers the frame on it, and server.ts lets any client subscribe to any topic and republishes env verbatim. A peer C publishes a frame to the victim's topic with from = the honest counterparty's key and a forward instruction naming C on another channel; the victim peels it, locks an HTLC up to the incoming amount to C and signs a state update \u2014 a double-lock plus a spent leaf, on an instruction the counterparty never sent.",
       "evidence": [
         "packages/omnia-relay/src/wallet-forwarding.ts:193",
