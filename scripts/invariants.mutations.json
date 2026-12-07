@@ -543,7 +543,7 @@
     },
     "EVIDENCE-22": {
       "file": "packages/chain-provider/src/providers/minima-rpc.ts",
-      "find": "      if (!verifyDepositCoinProof(coin, proof, params.expectedMmrRoot)) {",
+      "find": "      if (!proofVerified && !verifyDepositCoinProof(coin, proof, params.expectedMmrRoot)) {",
       "replace": "      if (false) {",
       "test": "tests/unit/chain-provider/src/__tests__/verify-deposit.test.ts",
       "config": "tests/jest/chain-provider.cjs",

@@ -3,8 +3,12 @@ import {
   amountToAtoms,
   bytesToHex,
   createMMRDataLeafNode,
+  javaHashAllObjects,
   minimaCoinFromJson,
+  parseDecimalToMiniNumber,
   serializeCoin,
+  writeMiniData,
+  writeMiniNumber,
 } from '@totemsdk/core';
 import {
   depositAddressFor,
@@ -377,6 +381,110 @@ describe('R3-DEP-7 deposit verification uses the coin proof', () => {
     expect(client.coinExport).toHaveBeenCalledWith(PROOF_COIN_ID);
     expect(await provider.getMmrRoot()).toBe('0xROOT');
     expect(provider.depositAddressFor('MxLP').startsWith('Mx')).toBe(true);
+  });
+
+  it('verifies the serialized CoinProof at the amount scale the JSON view strips', async () => {
+    const jsonCoin = { ...coin, amount: '0.5' };
+    const serializedCoin = { ...coin, amount: '0.500' };
+    const minimaCoin = minimaCoinFromJson(serializedCoin);
+    const amount = parseDecimalToMiniNumber(minimaCoin.amount);
+    const coinBytes = serializeCoin(minimaCoin);
+    const root = bytesToHex(javaHashAllObjects(
+      new Uint8Array([0x00, 0x01, 0x00]),
+      coinBytes,
+      writeMiniNumber(amount.unscaledValue, amount.scale),
+    ));
+    // Coin bytes + empty MMRProof (blocktime 0, zero chunks).
+    const serialized = new Uint8Array([
+      ...coinBytes,
+      ...writeMiniNumber(0n, 0),
+      ...writeMiniNumber(0n, 0),
+    ]);
+    const client = {
+      coinExport: jest.fn().mockResolvedValue({
+        coinid: jsonCoin.coinid,
+        data: bytesToHex(serialized),
+        coinproof: { coin: jsonCoin },
+      }),
+      megammr: jest.fn().mockResolvedValue({ size: '8', block: 42, hash: '0xROOT' }),
+    } as unknown as MinimaRpcClient;
+    const provider = new MinimaRpcProvider(client);
+
+    const result = await provider.verifyDeposit({
+      coinId: PROOF_COIN_ID,
+      ownerAddress: PROOF_OWNER,
+      claimedAmount: '0.5',
+      expectedMmrRoot: root,
+      chainTip: 101,
+      minConfirmations: 1,
+    });
+
+    expect(result.valid).toBe(true);
+    expect(result.confirmed).toBe(true);
+  });
+
+  it('verifies a multi-chunk proof and sums fractional values at the widest scale', async () => {
+    const jsonCoin = { ...coin, amount: '0.5' };
+    const sibling = {
+      ...coin,
+      coinid: SIBLING_COIN_ID,
+      address: SIBLING_ADDRESS,
+      amount: '0.25',
+      mmrentry: '2',
+    };
+    const left = minimaCoinFromJson({ ...coin, amount: '0.500' });
+    const right = minimaCoinFromJson(sibling);
+    const leftBytes = serializeCoin(left);
+    const rightBytes = serializeCoin(right);
+    const leftAmount = parseDecimalToMiniNumber(left.amount);
+    const rightAmount = parseDecimalToMiniNumber(right.amount);
+    const leftLeaf = javaHashAllObjects(
+      new Uint8Array([0x00, 0x01, 0x00]),
+      leftBytes,
+      writeMiniNumber(leftAmount.unscaledValue, leftAmount.scale),
+    );
+    const rightLeaf = javaHashAllObjects(
+      new Uint8Array([0x00, 0x01, 0x00]),
+      rightBytes,
+      writeMiniNumber(rightAmount.unscaledValue, rightAmount.scale),
+    );
+    const sumScale = Math.max(leftAmount.scale, rightAmount.scale);
+    const sumUnscaled = leftAmount.unscaledValue * 10n ** BigInt(sumScale - leftAmount.scale)
+      + rightAmount.unscaledValue * 10n ** BigInt(sumScale - rightAmount.scale);
+    const root = bytesToHex(javaHashAllObjects(
+      new Uint8Array([0x00, 0x01, 0x01]),
+      writeMiniData(leftLeaf),
+      writeMiniData(rightLeaf),
+      writeMiniNumber(sumUnscaled, sumScale),
+    ));
+    const serialized = new Uint8Array([
+      ...leftBytes,
+      ...writeMiniNumber(0n, 0), // blocktime
+      ...writeMiniNumber(1n, 0), // one chunk
+      0, // sibling is on the right
+      ...writeMiniData(rightLeaf),
+      ...writeMiniNumber(rightAmount.unscaledValue, rightAmount.scale),
+    ]);
+    const client = {
+      coinExport: jest.fn().mockResolvedValue({
+        coinid: jsonCoin.coinid,
+        data: bytesToHex(serialized),
+        coinproof: { coin: jsonCoin },
+      }),
+      megammr: jest.fn().mockResolvedValue({ size: '8', block: 42, hash: '0xROOT' }),
+    } as unknown as MinimaRpcClient;
+    const provider = new MinimaRpcProvider(client);
+
+    const result = await provider.verifyDeposit({
+      coinId: PROOF_COIN_ID,
+      ownerAddress: PROOF_OWNER,
+      claimedAmount: '0.5',
+      expectedMmrRoot: root,
+      chainTip: 101,
+      minConfirmations: 1,
+    });
+
+    expect(result.valid).toBe(true);
   });
 
   it('rejects a fabricated coin whose coinproof is unusable', async () => {

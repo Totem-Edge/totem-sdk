@@ -8,10 +8,15 @@
  * `amountToAtoms()` from `@totemsdk/core`.
  */
 
-import { scriptToAddress } from '@totemsdk/core';
+import { hexToBytes, scriptToAddress } from '@totemsdk/core';
 import { ChainUnavailableError } from '../errors.js';
 import type { MinimaRpcClient } from '@totemsdk/minima-rpc';
 import { mapMinimaTransaction } from './transaction.js';
+import {
+  parseSerializedCoinProof,
+  serializedCoinMatches,
+  verifySerializedCoinProof,
+} from '../coin-proof.js';
 import type {
   ChainStateProvider,
   ChainTransaction,
@@ -151,7 +156,25 @@ export class MinimaRpcProvider implements ChainStateProvider, DepositVerifier {
           reason: 'deposit proof requires an independently supplied MMR root',
         };
       }
-      if (!verifyDepositCoinProof(coin, proof, params.expectedMmrRoot)) {
+
+      // Prefer the serialized CoinProof: it preserves the MiniNumber scales the
+      // JSON view strips, so it both verifies fractional amounts and binds the
+      // proof to the coin the gate evaluated. Fall back to the JSON chunk proof
+      // for providers that only return `coinproof.proof`.
+      let proofVerified = false;
+      const serializedHex = typeof exported?.data === 'string'
+        ? exported.data.trim().replace(/^0x/i, '')
+        : '';
+      if (serializedHex.length > 0 && serializedHex.length % 2 === 0 && /^[0-9a-f]+$/i.test(serializedHex)) {
+        try {
+          const parsed = parseSerializedCoinProof(hexToBytes(serializedHex));
+          proofVerified = serializedCoinMatches(parsed, coin)
+            && verifySerializedCoinProof(parsed, params.expectedMmrRoot);
+        } catch {
+          proofVerified = false;
+        }
+      }
+      if (!proofVerified && !verifyDepositCoinProof(coin, proof, params.expectedMmrRoot)) {
         return {
           ...evaluated,
           valid: false,
