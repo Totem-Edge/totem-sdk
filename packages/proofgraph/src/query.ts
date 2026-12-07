@@ -12,6 +12,7 @@ import type {
   ProofGraphEdgeType,
   ProofGraphAnchorStatus,
 } from './types.js';
+import { subjectIdFromNodeData } from './subject.js';
 
 /**
  * Find a node by its composed node ID (type:refId) or by refId alone.
@@ -268,10 +269,22 @@ export function getAnchorHistory(graph: ProofGraph, proofId: string): ProofGraph
 }
 
 
-/** Anchors that support a domain fact (Omnia channel, VTXO pool, ...). */
+/**
+ * Anchors that support a domain fact (Omnia channel, VTXO pool, ...).
+ *
+ * R3-ANC-11: an edge only counts when the subject node's own binding fields
+ * hash to the edge target. A forged or imported edge that points at free text
+ * is ignored, not reported as support.
+ */
 export function findAnchorsForSubject(graph: ProofGraph, subjectId: string): ProofGraphNode[] {
   const anchorRefs = new Set(
-    graph.edges.filter((e) => e.type === 'supports' && e.to === subjectId).map((e) => e.from),
+    graph.edges
+      .filter((edge) => {
+        if (edge.type !== 'supports' || edge.to !== subjectId) return false;
+        const subject = graph.nodes.find((node) => node.type === 'subject' && node.refId === edge.to);
+        return subjectIdFromNodeData(subject?.data) === edge.to;
+      })
+      .map((edge) => edge.from),
   );
   return graph.nodes.filter((n) => n.type === 'anchor' && anchorRefs.has(n.refId));
 }

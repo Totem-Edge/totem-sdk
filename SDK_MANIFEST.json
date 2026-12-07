@@ -1875,6 +1875,7 @@
         "@totemsdk/omnia-router": "^0.7.1",
         "@totemsdk/omnia-splice": "^0.5.1",
         "@totemsdk/p2p-hub": "^0.1.1",
+        "@totemsdk/proofgraph": "^1.1.2",
         "@totemsdk/storage": "^0.4.0",
         "@totemsdk/tx-builder": "^0.4.1",
         "@totemsdk/vtxo": "^0.12.1",

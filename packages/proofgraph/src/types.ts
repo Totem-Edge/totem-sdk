@@ -136,7 +136,19 @@ export interface AnchorInput {
   status?: ProofGraphAnchorStatus;
   /** Optional fact the anchor supports, e.g. an Omnia channel or VTXO pool. */
   subjectKind?: 'omnia-channel' | 'vtxo-pool' | 'omnia-transaction' | 'vtxo-epoch' | string;
+  /**
+   * Human label for the subject. R3-ANC-11: this is never the graph key; the
+   * key is `computeAnchorSubjectId({ kind, chainId, txId/coinId, ... })`.
+   */
   subjectId?: string;
+  /** Coin/UTXO the subject names, when it is not identified by `txId`. */
+  coinId?: string;
+  /** State port the subject names. */
+  subjectPort?: number;
+  /** Owner public key digest / address the subject names. */
+  subjectOwner?: string;
+  /** Commitment to the state the subject names (sequence, root, digest, ...). */
+  subjectState?: string;
   chainId?: string;
   block?: number;
   confirmations?: number;

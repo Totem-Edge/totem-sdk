@@ -44,6 +44,7 @@ module.exports = {
     '^@totemsdk/root-identity$': '<rootDir>/packages/root-identity/src/index.ts',
     '^@totemsdk/authority$': '<rootDir>/packages/authority/src/index.ts',
     '^@totemsdk/proof$': '<rootDir>/packages/proof/src/index.ts',
+    '^@totemsdk/proofgraph$': '<rootDir>/packages/proofgraph/src/index.ts',
     '^@totemsdk/core/wasm$': '<rootDir>/packages/core/src/wasm-sync.ts',
     '^@totemsdk/core/scripts$': '<rootDir>/packages/core/src/scripts/index.ts',
     '^@totemsdk/core$': '<rootDir>/packages/core/src/index.ts',

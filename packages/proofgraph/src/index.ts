@@ -64,6 +64,15 @@ export {
 } from './canonical.js'; // canonicalJson / toHex re-exported from @totemsdk/proof
 
 export {
+  DEFAULT_ANCHOR_CHAIN_ID,
+  computeAnchorSubjectId,
+  buildAnchorSubject,
+  subjectIdFromNodeData,
+  verifyAnchorSubjectBindings,
+} from './subject.js';
+export type { AnchorSubjectInput, AnchorSubjectBinding } from './subject.js';
+
+export {
   createProofGraph,
   setGraphMetadata,
   buildEdge,

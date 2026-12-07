@@ -1530,6 +1530,9 @@ importers:
       '@totemsdk/p2p-hub':
         specifier: workspace:^
         version: link:../p2p-hub
+      '@totemsdk/proofgraph':
+        specifier: workspace:^
+        version: link:../proofgraph
       '@totemsdk/storage':
         specifier: workspace:^
         version: link:../storage

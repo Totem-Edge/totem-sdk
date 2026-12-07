@@ -22,6 +22,7 @@ import type {
 import { computeNodeId, computeEdgeId, computeProofGraphId } from './canonical.js';
 import { normalizeEvidenceHash } from './evidence.js';
 import { carriesAnchorState, deriveAnchorStatus } from './anchor.js';
+import { buildAnchorSubject, DEFAULT_ANCHOR_CHAIN_ID } from './subject.js';
 
 function makeNode(
   type: ProofGraphNodeType,
@@ -365,7 +366,17 @@ export function addAnchor(
   graph: ProofGraph,
   anchor: AnchorInput,
 ): ProofGraph {
-  const { hash, proofId, subjectKind, subjectId, ...rest } = anchor;
+  const {
+    hash,
+    proofId,
+    subjectKind,
+    subjectId,
+    coinId,
+    subjectPort,
+    subjectOwner,
+    subjectState,
+    ...rest
+  } = anchor;
   const existing = graph.nodes.find((node) => node.type === 'anchor' && node.refId === hash);
   // `hash` is the node identity, never part of its data. Drop a stale one so a
   // poisoned observation cannot fail the identity check when it is replaced.
@@ -385,6 +396,7 @@ export function addAnchor(
     ...base,
     ...(subjectKind ? { subjectKind } : {}),
     ...(subjectId ? { subjectId } : {}),
+    ...(coinId ? { coinId } : {}),
     ...rest,
     status,
   };
@@ -394,9 +406,35 @@ export function addAnchor(
   if (proofId !== undefined) {
     newEdges.push(makeEdge('anchored_to', proofId, hash, proofId));
   }
-  if (subjectId !== undefined) {
-    newNodes.push(makeNode('subject', subjectId, subjectKind ? { subjectKind } : undefined));
-    newEdges.push(makeEdge('supports', hash, subjectId, proofId));
+
+  // R3-ANC-11: a subject is bound to the exact fact it names and is immutable
+  // for the life of the anchor. A second addAnchor for the same hash cannot
+  // re-point the anchor at another channel or coin.
+  const existingSubject = graph.edges.find((edge) => edge.type === 'supports' && edge.from === hash);
+  const wantsSubject = subjectKind !== undefined
+    || subjectId !== undefined
+    || coinId !== undefined
+    || subjectPort !== undefined
+    || subjectOwner !== undefined
+    || subjectState !== undefined;
+  if (wantsSubject && !existingSubject) {
+    try {
+      const subject = buildAnchorSubject({
+        kind: subjectKind ?? 'custom',
+        chainId: anchor.chainId ?? DEFAULT_ANCHOR_CHAIN_ID,
+        ...(anchor.txId ? { txId: anchor.txId } : {}),
+        ...(coinId ? { coinId } : {}),
+        ...(subjectPort !== undefined ? { port: subjectPort } : {}),
+        ...(subjectOwner ? { owner: subjectOwner } : {}),
+        ...(subjectState ? { state: subjectState } : {}),
+        ...(subjectId ? { label: subjectId } : {}),
+      });
+      newNodes.push(makeNode('subject', subject.id, subject.data));
+      newEdges.push(makeEdge('supports', hash, subject.id, proofId));
+    } catch {
+      // No txId/coinId means there is no bindable fact. Record the anchor but
+      // do not create a free-text edge; a later observation may bind it.
+    }
   }
   return rebuild(graph, newNodes, newEdges);
 }

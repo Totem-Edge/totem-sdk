@@ -295,6 +295,120 @@ describe('R3-ANC-7 confirmed anchors are derived from observations', () => {
   });
 });
 
+// ── R3-ANC-11 ────────────────────────────────────────────────────────────────
+
+describe('R3-ANC-11 anchor subjects are hash-bound and immutable', () => {
+  const HASH = 'sha3:r3-anc-11-root';
+  const binding = {
+    kind: 'omnia-channel',
+    chainId: 'minima',
+    txId: '0x' + '11'.repeat(32),
+  };
+
+  it('derives the subject from the fact and refuses to re-point an anchor', () => {
+    let graph = addAnchor(createProofGraph(), {
+      hash: HASH,
+      provider: 'minima-node',
+      txId: binding.txId,
+      status: 'confirmed',
+      confirmations: 10,
+      subjectKind: binding.kind,
+      subjectId: 'channel-alice-bob',
+    });
+    const subjectId = computeAnchorSubjectId(binding);
+    expect(findAnchorsForSubject(graph, subjectId).map((n) => n.refId)).toEqual([HASH]);
+    expect(graph.nodes.find((n) => n.refId === subjectId)?.data).toMatchObject({
+      subjectKind: 'omnia-channel',
+      chainId: 'minima',
+      txId: binding.txId,
+    });
+
+    // A second addAnchor names a different channel but cannot move the edge.
+    graph = addAnchor(graph, {
+      hash: HASH,
+      provider: 'minima-node',
+      subjectKind: 'omnia-channel',
+      subjectId: 'channel-alice-carol',
+    });
+    expect(findAnchorsForSubject(graph, subjectId).map((n) => n.refId)).toEqual([HASH]);
+    expect(graph.edges.filter((e) => e.type === 'supports')).toHaveLength(1);
+  });
+
+  it('findAnchorsForSubject ignores an edge whose subject does not hash from its fields', () => {
+    const forged = frozen({
+      nodes: [
+        {
+          id: `anchor:${HASH}`,
+          type: 'anchor',
+          refId: HASH,
+          createdAt: 1,
+          data: { txId: binding.txId, confirmations: 10, status: 'confirmed' },
+        },
+        {
+          id: 'subject:channel-free-text',
+          type: 'subject',
+          refId: 'channel-free-text',
+          createdAt: 1,
+          data: { subjectKind: 'omnia-channel', chainId: 'minima', txId: binding.txId },
+        },
+      ],
+      edges: [{
+        id: 'edge-forged-subject',
+        type: 'supports',
+        from: HASH,
+        to: 'channel-free-text',
+      }],
+    });
+    expect(findAnchorsForSubject(forged, 'channel-free-text')).toEqual([]);
+  });
+
+  it('verifyProofGraphAnchors rejects a forged subject binding', async () => {
+    const forged = frozen({
+      nodes: [
+        {
+          id: `anchor:${HASH}`,
+          type: 'anchor',
+          refId: HASH,
+          createdAt: 1,
+          data: { txId: binding.txId, confirmations: 10, status: 'confirmed' },
+        },
+        {
+          id: 'subject:channel-free-text',
+          type: 'subject',
+          refId: 'channel-free-text',
+          createdAt: 1,
+          data: { subjectKind: 'omnia-channel', chainId: 'minima', txId: binding.txId },
+        },
+      ],
+      edges: [{
+        id: 'edge-forged-subject',
+        type: 'supports',
+        from: HASH,
+        to: 'channel-free-text',
+      }],
+    });
+    const result = await verifyProofGraphAnchors(forged, {
+      async verify() { return { valid: true, status: 'confirmed' }; },
+    });
+    expect(result.valid).toBe(false);
+    expect(result.invalidAnchors).toContain(HASH);
+  });
+
+  it('importProofGraph rejects a subject node whose id is not its field hash', () => {
+    const forged = frozen({
+      nodes: [{
+        id: 'subject:channel-free-text',
+        type: 'subject',
+        refId: 'channel-free-text',
+        createdAt: 1,
+        data: { subjectKind: 'omnia-channel', chainId: 'minima', txId: binding.txId },
+      }],
+      edges: [],
+    });
+    expect(() => importProofGraph(JSON.stringify(forged))).toThrow(/subject id|binding fields/i);
+  });
+});
+
 // silence unused import until the later blocks land
 void exportProofGraph;
 void findAnchorsByStatus;

@@ -11,6 +11,7 @@
 import * as proofModule from '@totemsdk/proof';
 import type { SignedProof } from '@totemsdk/proof';
 import { addAnchor } from './graph.js';
+import { verifyAnchorSubjectBindings } from './subject.js';
 import type {
   AnchorVerificationInput,
   AnchorVerifier,
@@ -125,6 +126,11 @@ export async function verifyProofGraphAnchors(
     } catch {
       invalidAnchors.push(node.refId);
     }
+  }
+  // R3-ANC-11: a subject edge must be the hash of the subject node's fields.
+  const subjects = verifyAnchorSubjectBindings(graph);
+  for (const ref of subjects.invalid) {
+    if (!invalidAnchors.includes(ref)) invalidAnchors.push(ref);
   }
   return {
     checked,

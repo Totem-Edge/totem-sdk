@@ -11,6 +11,7 @@
 
 import type { ProofGraph, ProofGraphNode, ProofGraphEdge, ProofGraphNodeType, ProofGraphEdgeType } from './types.js';
 import { recomputeGraphId, computeNodeId } from './canonical.js';
+import { subjectIdFromNodeData } from './subject.js';
 
 const VALID_NODE_TYPES: ReadonlySet<string> = new Set([
   'proof', 'identity', 'identity-claim', 'manifest', 'address',
@@ -78,6 +79,19 @@ function validateNode(node: unknown, index: number): asserts node is ProofGraphN
         || typeof confirmations !== 'number' || !Number.isFinite(confirmations) || confirmations < 1) {
         throw new Error(
           `importProofGraph: nodes[${index}] anchor is confirmed without a txId and confirmation depth`,
+        );
+      }
+    }
+  }
+  if (String(n.type) === 'subject' && n.data !== undefined && n.data !== null) {
+    const data = n.data as Record<string, unknown>;
+    // R3-ANC-11: a bound subject node's refId is the hash of its own fields.
+    // Legacy proof subjects (no subjectKind/chainId) are left alone.
+    if (data['subjectKind'] !== undefined || data['chainId'] !== undefined) {
+      const derived = subjectIdFromNodeData(data);
+      if (!derived || derived !== n.refId) {
+        throw new Error(
+          `importProofGraph: nodes[${index}] subject id "${n.refId}" is not the hash of its binding fields`,
         );
       }
     }

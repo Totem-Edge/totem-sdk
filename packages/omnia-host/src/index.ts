@@ -37,6 +37,10 @@ export type {
   MfaVerificationResult,
   TotpOptions,
 } from './mfa.js';
+export {
+  computeOmniaChannelAnchorSubject,
+  computeOmniaTransactionAnchorSubject,
+} from './anchor-subject.js';
 export { createTotemNodeAdapter } from './chain/totem-node-adapter.js';
 export type { TotemNodeAdapter, TotemNodeAdapterOptions, ConfirmationOptions } from './chain/totem-node-adapter.js';
 export { InProcessRoutingProvider } from './router/routing-provider.js';

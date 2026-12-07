@@ -41,6 +41,7 @@
     "@totemsdk/omnia-splice": "workspace:^",
     "@totemsdk/vtxo": "workspace:^",
     "@totemsdk/p2p-hub": "workspace:^",
+    "@totemsdk/proofgraph": "workspace:^",
     "@totemsdk/storage": "workspace:^",
     "@totemsdk/tx-builder": "workspace:^",
     "@totemsdk/wots-lease": "workspace:^",

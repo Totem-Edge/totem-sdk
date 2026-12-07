@@ -1,6 +1,7 @@
 import {
   addAnchor,
   addProof,
+  computeAnchorSubjectId,
   createProofGraph,
   findAnchorsByStatus,
   findProofsByAnchor,
@@ -114,12 +115,22 @@ describe('cross-service anchor subjects', () => {
       subjectKind: 'vtxo-pool',
       subjectId: 'pool-xyz',
     });
-    expect(findAnchorsForSubject(graph, 'channel-abc').map((n) => n.refId)).toEqual(['hash-omnia']);
-    expect(findAnchorsForSubject(graph, 'pool-xyz').map((n) => n.refId)).toEqual(['hash-vtxo']);
-    expect(graph.nodes.find((n) => n.refId === 'channel-abc')?.type).toBe('subject');
+    const channelSubject = computeAnchorSubjectId({
+      kind: 'omnia-channel',
+      chainId: 'minima',
+      txId: 'tx-omnia',
+    });
+    const poolSubject = computeAnchorSubjectId({
+      kind: 'vtxo-pool',
+      chainId: 'minima',
+      txId: 'tx-vtxo',
+    });
+    expect(findAnchorsForSubject(graph, channelSubject).map((n) => n.refId)).toEqual(['hash-omnia']);
+    expect(findAnchorsForSubject(graph, poolSubject).map((n) => n.refId)).toEqual(['hash-vtxo']);
+    expect(graph.nodes.find((n) => n.refId === channelSubject)?.type).toBe('subject');
     expect(graph.edges.filter((e) => e.type === 'supports').map((e) => e.to)).toEqual([
-      'channel-abc',
-      'pool-xyz',
+      channelSubject,
+      poolSubject,
     ]);
   });
 });
