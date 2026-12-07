@@ -96,7 +96,8 @@
     "gate:proof-anchor": "node scripts/proof-anchor-f1-gate.mjs",
     "audit:mutations": "node scripts/mutate-invariants.mjs",
     "audit:mutations:report": "node scripts/mutate-invariants.mjs --report",
-    "audit:mutations:strict": "node scripts/mutate-invariants.mjs --strict"
+    "audit:mutations:strict": "node scripts/mutate-invariants.mjs --strict",
+    "audit:scope": "node scripts/audit-delta-scope.mjs"
   },
   "devDependencies": {
     "@types/jest": "^30.0.0",

@@ -8,6 +8,13 @@ Human release policy lives in [docs/RELEASE-PROCESS.md](docs/RELEASE-PROCESS.md)
 This note records the operational lessons from the multi-package trains; follow
 it when you are asked to "run the release train".
 
+Security audits are a **risk-based programme**, not an unbounded
+"audit until zero findings" loop. Read [docs/audits/PROGRAM.md](docs/audits/PROGRAM.md)
+before starting a round; generate the next delta scope with
+`node scripts/audit-delta-scope.mjs`. The regression half is already in CI
+(wiring, invariants, mutations, audit ledger, ports, types). High/critical and
+wire/state/custody fixes still require human approval.
+
 ## Running a multi-package release train
 
 A train is a set of packages that must reach npm in dependency order. The

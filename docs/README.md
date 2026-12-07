@@ -111,6 +111,8 @@
 
 | Document | Description |
 |----------|-------------|
+| [Audit programme](audits/PROGRAM.md) | Risk-based cadence, delta triggers, exit criteria and accepted-risk register; generate the next scope with `node scripts/audit-delta-scope.mjs` |
+| [Omnia R3 (2026-12)](audits/2026-12-omnia-r3/README.md) | Delta audit of anchoring, authorization, host trust and dependency boundary — 35 findings, all fixed; ledger, probes and mutation-proven invariants |
 | [SDK Audit (archived)](archive/SDK_AUDIT-2026-02-ARCHIVED.md) | Historical Feb 2026 package audit; superseded by the README maturity table |
 | [Wallet ⇄ connect parity (2026-09)](audits/wallet-connect-parity-2026-09.md) | Extension vs PWA coverage of `@totemsdk/connect` methods; parity/task list and Axia API recommendations (`scripts/audit-wallet-connect-parity.mjs`) |
 | [KISSVM / recursive-MAST / tx-builder adversarial audit (2026-09)](audits/kissvm-recursive-mast-adversarial-2026-09.md) | Independent adversarial audit — 3 Critical / 11 High / 16 Medium; the second pass on the RFC-016 surface; remediation contract in RFC-018 |

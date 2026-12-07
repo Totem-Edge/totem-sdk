@@ -3,6 +3,24 @@
 This directory holds audit records. An audit is a dated, scoped, adversarial
 review with findings that someone is expected to close.
 
+## Programme
+
+[`PROGRAM.md`](PROGRAM.md) is the standing policy: risk-based delta rounds,
+quarterly adversarial passes, external audits at major releases, exit criteria
+and the accepted-risk register. It is not an unbounded "audit until zero
+findings" loop.
+
+Generate the file/team skeleton for the next delta round with:
+
+```sh
+node scripts/audit-delta-scope.mjs
+node scripts/audit-delta-scope.mjs --since <last-integration-commit> \
+  --out docs/audits/YYYY-MM-subject/SCOPE.md
+```
+
+Accepted medium/low risks belong in [`ACCEPTED-RISKS.md`](ACCEPTED-RISKS.md),
+with an owner and expiry; the finding itself stays `open` in `findings.json`.
+
 ## Convention
 
 One directory per audit, named `<YYYY-MM>-<subject>`:
