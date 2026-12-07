@@ -541,6 +541,23 @@
       "config": "tests/jest/omnia-relay.cjs",
       "pattern": "ignores an unsigned forward instruction before any signing"
     },
+    "AUTH-14": {
+      "edits": [
+        {
+          "file": "packages/omnia/src/integration.ts",
+          "find": "  // R3-HOST-8: a settlement co-signature is bearer authority for the named\n  // channel. Only a party of that channel may ask for it.\n  if (config.isChannelPeer && !config.isChannelPeer(channel, peer.pubkey)) {",
+          "replace": "  // R3-HOST-8: a settlement co-signature is bearer authority for the named\n  // channel. Only a party of that channel may ask for it.\n  if (false) {"
+        },
+        {
+          "file": "packages/omnia/src/integration.ts",
+          "find": "  if (channel && config.isChannelPeer && !config.isChannelPeer(channel, peer.pubkey)) {",
+          "replace": "  if (false) {"
+        }
+      ],
+      "test": "tests/unit/omnia/src/__tests__/omnia-messaging.test.ts",
+      "config": "tests/jest/omnia.cjs",
+      "pattern": "SETTLEMENT_PROPOSAL: rejects a sender that is not a channel party"
+    },
     "EVIDENCE-21": {
       "file": "packages/omnia-host/src/verifiers.ts",
       "find": "    if (normalizeHex(transaction.txpowid) !== evidenceRef) {",

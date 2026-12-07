@@ -615,7 +615,7 @@ describe('EVIDENCE-9 host integration wiring', () => {
     const replies: any[] = [];
     let boundHandler: ((msg: any) => void) | undefined;
     const peer = {
-      pubkey: 'alice',
+      pubkey: alice.publicKeyDigest,
       channelId: channel.channelId,
       sendMessage: jest.fn(async (msg: any) => { replies.push(msg); }),
       onMessage: jest.fn((cb: (msg: any) => void) => {

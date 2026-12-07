@@ -111,6 +111,13 @@ export interface OmniaIntegrationConfig {
   /** Consent policy for inbound peer states. Defaults to defaultCoSignPolicy. */
   coSignPolicy?: CoSignPolicy;
   /**
+   * R3-HOST-8: bind the peer that delivers a `STATE_UPDATE` or
+   * `SETTLEMENT_PROPOSAL` to a party of the channel it names. The host supplies
+   * its `isChannelPeer`; without it the integration cannot authenticate the
+   * sender and the host must not expose peer-driven co-signing.
+   */
+  isChannelPeer?: (channel: OmniaChannel, peerPubkey: string) => boolean;
+  /**
    * R2-CON-3: the caller's per-channel mutation coordinator. Inbound
    * `STATE_UPDATE` and `SETTLEMENT_PROPOSAL` handlers read the channel, await
    * verification/signing, then write it back; without the same lock the RPC and
@@ -723,6 +730,13 @@ async function _handleStateUpdateSerialized(
     _sendError(peer, msg.channelId, msg.nonce, `Unknown channel: ${msg.channelId}`);
     return;
   }
+  // R3-HOST-8: the channel id is public; the sender is not authenticated by it.
+  // Reject a co-sign request from a peer that is not a party before the replay
+  // cache, verification or any signature.
+  if (config.isChannelPeer && !config.isChannelPeer(channel, peer.pubkey)) {
+    _sendError(peer, msg.channelId, msg.nonce, 'STATE_UPDATE is not from a channel party');
+    return;
+  }
 
   const signedState = msg.payload as SignedChannelState;
   signedState.programTransition = canonicalizeProgramTransition(signedState.programTransition);
@@ -1027,8 +1041,15 @@ async function _handleSettlementProposal(
     _sendAck(peer, msg.channelId, msg.nonce);
     return;
   }
-  if (!store.get(msg.channelId)) {
+  const channel = store.get(msg.channelId);
+  if (!channel) {
     _sendError(peer, msg.channelId, msg.nonce, `Unknown channel: ${msg.channelId}`);
+    return;
+  }
+  // R3-HOST-8: a settlement co-signature is bearer authority for the named
+  // channel. Only a party of that channel may ask for it.
+  if (config.isChannelPeer && !config.isChannelPeer(channel, peer.pubkey)) {
+    _sendError(peer, msg.channelId, msg.nonce, 'SETTLEMENT_PROPOSAL is not from a channel party');
     return;
   }
   // R2-CON-6: the replay check, the sequence reservation and the signature were
@@ -1085,6 +1106,10 @@ async function _handleSettlementProposalLocked(
   config: OmniaIntegrationConfig,
 ): Promise<void> {
   const channel = store.get(msg.channelId);
+  if (channel && config.isChannelPeer && !config.isChannelPeer(channel, peer.pubkey)) {
+    _sendError(peer, msg.channelId, msg.nonce, 'SETTLEMENT_PROPOSAL is not from a channel party');
+    return;
+  }
 
   if (channel) {
     const payload = msg.payload as Partial<SettlementSigningRequest> & { signRequest?: boolean };

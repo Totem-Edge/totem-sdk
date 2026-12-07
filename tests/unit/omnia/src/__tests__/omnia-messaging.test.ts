@@ -1100,6 +1100,51 @@ describe('bindPeerIntegration', () => {
     peerB.disconnect();
   });
 
+  it('SETTLEMENT_PROPOSAL: rejects a sender that is not a channel party (R3-HOST-8)', async () => {
+    const [sideA, sideB] = createInMemoryPair();
+    const peerA = new OmniaPeerImpl(sideA, { pubkey: '0xSRV' });
+    const peerB = new OmniaPeerImpl(sideB, { pubkey: '0xCLI' });
+
+    const fakeLeaseProvider = { reserveKeyUse: jest.fn() };
+    const store: ChannelStore = new Map([[
+      'ch-settle8',
+      {
+        channelId: 'ch-settle8',
+        status: 'active',
+        parties: [{ partyId: 'alice', publicKeyDigest: '0xALICE' }],
+        localSigner: null,
+      } as any,
+    ]]);
+
+    const errors: OmniaMessage[] = [];
+    const acks: OmniaMessage[] = [];
+    bindPeerIntegration(peerA, store, {
+      leaseProvider: fakeLeaseProvider,
+      isChannelPeer: (channel, peerPubkey) =>
+        channel.parties.some((party) => party.publicKeyDigest === peerPubkey),
+    });
+    peerB.onMessage(msg => {
+      if (msg.type === 'ERROR') errors.push(msg);
+      if (msg.type === 'ACK') acks.push(msg);
+    });
+
+    await peerB.sendMessage({
+      type: 'SETTLEMENT_PROPOSAL',
+      channelId: 'ch-settle8',
+      nonce: 12,
+      payload: { partyAddresses: { alice: 'MxAAA', bob: 'MxBBB' } },
+    });
+    await waitNextTick(8);
+
+    expect(errors).toHaveLength(1);
+    expect((errors[0].payload as any).error).toMatch(/not from a channel party/);
+    expect(acks).toHaveLength(0);
+    expect(mockProposeSettlement).not.toHaveBeenCalled();
+
+    peerA.disconnect();
+    peerB.disconnect();
+  });
+
   it('SETTLEMENT_PROPOSAL: sends ERROR for unknown channel when leaseProvider is set', async () => {
     const [sideA, sideB] = createInMemoryPair();
     const peerA = new OmniaPeerImpl(sideA, { pubkey: '0xSRV' });

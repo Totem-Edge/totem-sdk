@@ -1476,6 +1476,10 @@ export function createOmniaHost(
         onChannelAccepted,
         onStateUpdated,
         onSettlementProposed,
+        // R3-HOST-8: a channel id is public; bind the sender to a party before
+        // any state or settlement co-signature is produced.
+        isChannelPeer: (channel: OmniaChannel, peerPubkey: string) =>
+          isChannelPeer(channel, peerPubkey, localParticipant?.publicKeyDigest),
         // R2-CON-3: inbound channel mutations share the RPC/peer lock.
         withChannelLock,
         ...(hostStateStore
