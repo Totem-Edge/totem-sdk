@@ -118,6 +118,14 @@ export interface ClaimWitness {
   scope?: 'claim' | 'transfer';
   /** Vesting claim amount. */
   claimAmount?: bigint;
+  /**
+   * R3-HOST-5: the payout destination the claim authorises. Without it the
+   * canonical preimage says only "this signer may claim", not "pay this
+   * address", so one signature would authorise any recipient.
+   */
+  destination?: string;
+  /** Single-use claim id/nonce, so a redeemed claim cannot be replayed. */
+  claimId?: string;
 }
 
 /** One claimed signer signature. Hex strings (with or without `0x`). */

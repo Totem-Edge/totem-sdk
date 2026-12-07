@@ -106,6 +106,10 @@ export function computeVtxoClaimPreimage(
     vtxo.amount.toString(),
     vtxo.owner,
     signer,
+    // R3-HOST-5: the signature authorises a payee and a single claim id, not
+    // just "some claim by this signer".
+    witness.destination ?? '',
+    witness.claimId ?? '',
     ctx.block.toString(),
     witness.claimAmount !== undefined ? witness.claimAmount.toString() : '',
     witness.path ?? '',

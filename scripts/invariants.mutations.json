@@ -590,6 +590,14 @@
       "config": "tests/jest/proofgraph.cjs",
       "pattern": "derives the subject from the fact and refuses to re-point an anchor"
     },
+    "EVIDENCE-24": {
+      "file": "packages/vtxo/src/claim-policy.ts",
+      "find": "    witness.destination ?? '',\n    witness.claimId ?? '',",
+      "replace": "    witness.claimId ?? '',",
+      "test": "tests/unit/vtxo/src/__tests__/claim-verification.test.ts",
+      "config": "tests/jest/vtxo.cjs",
+      "pattern": "changes the canonical bytes for a different destination or claim id"
+    },
     "CONC-14": {
       "file": "packages/omnia-host/src/api/methods.ts",
       "find": "      if (usedEvidence.includes(normalizedEvidence)) {\n        throw new Error('recovery evidence has already released an allocation');\n      }",

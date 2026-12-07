@@ -66,6 +66,29 @@ function signedWitness(
   };
 }
 
+describe('R3-HOST-5 claim preimage binds the payee and claim id', () => {
+  it('changes the canonical bytes for a different destination or claim id', () => {
+    const vtxo = setup();
+    const ctx: VtxoClaimContext = { block: 1 };
+    const base: VtxoClaimWitness = {
+      signers: ['alice'],
+      destination: 'MxOWNER',
+      claimId: 'claim-1',
+    };
+    const owner = computeVtxoClaimPreimage(vtxo, base, ctx, 'alice');
+    const relayer = computeVtxoClaimPreimage(
+      vtxo,
+      { ...base, destination: 'MxRELAYER' },
+      ctx,
+      'alice',
+    );
+    const replay = computeVtxoClaimPreimage(vtxo, { ...base, claimId: 'claim-2' }, ctx, 'alice');
+
+    expect(Buffer.from(owner).equals(Buffer.from(relayer))).toBe(false);
+    expect(Buffer.from(owner).equals(Buffer.from(replay))).toBe(false);
+  });
+});
+
 describe('OMN-007 — claim signatures are required', () => {
   it('rejects a bare signer name list (the reported reproduction)', async () => {
     const vtxo = setup();
