@@ -1480,6 +1480,10 @@ export function createOmniaHost(
         // any state or settlement co-signature is produced.
         isChannelPeer: (channel: OmniaChannel, peerPubkey: string) =>
           isChannelPeer(channel, peerPubkey, localParticipant?.publicKeyDigest),
+        // R3-HOST-12: the contest-delay escape hatch is a test/dev decision,
+        // never an ambient environment read. A network-facing host pins it off;
+        // an embedder that needs it passes the integration config directly.
+        allowShortContestDelay: false,
         // R2-CON-3: inbound channel mutations share the RPC/peer lock.
         withChannelLock,
         ...(hostStateStore

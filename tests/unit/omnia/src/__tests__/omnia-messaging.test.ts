@@ -637,6 +637,54 @@ describe('bindPeerIntegration', () => {
   });
 
 
+  it('CHANNEL_PROPOSAL: does not read OMNIA_ALLOW_SHORT_CONTEST_DELAY from the environment (R3-HOST-12)', async () => {
+    const previous = process.env.OMNIA_ALLOW_SHORT_CONTEST_DELAY;
+    process.env.OMNIA_ALLOW_SHORT_CONTEST_DELAY = '1';
+    try {
+      const [sideA, sideB] = createInMemoryPair();
+      const peerA = new OmniaPeerImpl(sideA, { pubkey: '0xSERVER' });
+      const peerB = new OmniaPeerImpl(sideB, { pubkey: '0xCLIENT' });
+      mockAcceptChannel.mockReturnValue({
+        channelId: 'ch-012',
+        fundingTxId: 'tx-012',
+        fundingCoinId: 'coin-012',
+        fundingScript: 'script',
+        fundingAddress: 'addr',
+        tokenId: '0x00',
+        tokenScale: 0,
+        totalValue: 1000n,
+        parties: [],
+        balances: { alice: 500n, bob: 500n },
+        currentSequence: 0,
+        pendingHTLCs: [],
+        status: 'open' as const,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        latestState: null,
+      });
+
+      const store: ChannelStore = new Map();
+      bindPeerIntegration(peerA, store, {});
+      await peerB.sendMessage({
+        type: 'CHANNEL_PROPOSAL',
+        channelId: 'ch-012',
+        nonce: 1,
+        payload: { channelId: 'ch-012' },
+      });
+      await waitNextTick(6);
+
+      expect(mockAcceptChannel).toHaveBeenCalledTimes(1);
+      const options = mockAcceptChannel.mock.calls[0][3] as { allowShortContestDelay?: boolean };
+      expect(options.allowShortContestDelay).toBe(false);
+
+      peerA.disconnect();
+      peerB.disconnect();
+    } finally {
+      if (previous === undefined) delete process.env.OMNIA_ALLOW_SHORT_CONTEST_DELAY;
+      else process.env.OMNIA_ALLOW_SHORT_CONTEST_DELAY = previous;
+    }
+  });
+
   it('OMN-040: an opening proposal cannot reset an existing channel', async () => {
     const [sideA, sideB] = createInMemoryPair();
     const peerA = new OmniaPeerImpl(sideA, { pubkey: '0xSRV' });

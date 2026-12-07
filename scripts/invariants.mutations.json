@@ -558,6 +558,14 @@
       "config": "tests/jest/omnia.cjs",
       "pattern": "SETTLEMENT_PROPOSAL: rejects a sender that is not a channel party"
     },
+    "AUTH-15": {
+      "file": "packages/omnia/src/integration.ts",
+      "find": "      requireProposerSignature: config.requireProposerSignature ?? true,\n      // R3-HOST-12: the opt-in is a config decision, never an ambient\n      // environment read. A host that wants it passes the field explicitly.\n      allowShortContestDelay: config.allowShortContestDelay === true,",
+      "replace": "      requireProposerSignature: config.requireProposerSignature ?? true,\n      allowShortContestDelay: process.env.OMNIA_ALLOW_SHORT_CONTEST_DELAY === '1',",
+      "test": "tests/unit/omnia/src/__tests__/omnia-messaging.test.ts",
+      "config": "tests/jest/omnia.cjs",
+      "pattern": "does not read OMNIA_ALLOW_SHORT_CONTEST_DELAY from the environment"
+    },
     "EVIDENCE-21": {
       "file": "packages/omnia-host/src/verifiers.ts",
       "find": "    if (normalizeHex(transaction.txpowid) !== evidenceRef) {",
