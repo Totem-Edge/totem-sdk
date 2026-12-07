@@ -44,8 +44,10 @@
       "severity": "high",
       "package": "proofgraph",
       "title": "The Omnia/VTXO anchor subject is unauthenticated free text and can be re-pointed at any channel or coin",
-      "status": "open",
+      "status": "fixed",
+      "invariant": "EVIDENCE-23",
       "probe": "probes/pg-10-subject-not-bound.cjs",
+      "commit": "4ebbee99",
       "mechanism": "subjectKind/subjectId are plain strings with no chainId, txId, coin or port. addAnchor adds a supports edge to whatever subjectId it is given, and because the anchor node is deduped by hash but edges are not, a second addAnchor links the same confirmed hash to another subject. findAnchorsForSubject matches the edge alone. No Omnia/VTXO code mentions proofgraph, so no adapter recomputes a subject from local state.",
       "evidence": [
         "packages/proofgraph/src/types.ts:96",

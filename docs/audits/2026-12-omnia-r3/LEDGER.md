@@ -7,8 +7,8 @@ Source of truth: [`findings.json`](findings.json).
 
 | Severity | Count | | Status | Count |
 |---|---:|---|---|---:|
-| critical | 2 | | fixed | 32 |
-| high | 22 | | open | 3 |
+| critical | 2 | | fixed | 33 |
+| high | 22 | | open | 2 |
 | medium | 10 | | | |
 | low | 1 | | | |
 | **total** | **35** | | | |
@@ -24,7 +24,7 @@ Anchor identity and observation.
 |---|---|---|---|---|---|
 | `R3-ANC-1` | high | fixed `48fdf87e` | `proof-anchor` | recover() blind-writes 'ambiguous' over a concurrent submission and drops its txId | `probes/anc-1-recover-clobbers-submitted.cjs` |
 | `R3-ANC-10` | critical | fixed `48fdf87e` | `proofgraph` | The hash that is verified comes from node.data, not refId — one root is validated by another transaction | `probes/pg-9-verified-hash-not-refid.cjs` |
-| `R3-ANC-11` | high | open | `proofgraph` | The Omnia/VTXO anchor subject is unauthenticated free text and can be re-pointed at any channel or coin | `probes/pg-10-subject-not-bound.cjs` |
+| `R3-ANC-11` | high | fixed `4ebbee99` | `proofgraph` | The Omnia/VTXO anchor subject is unauthenticated free text and can be re-pointed at any channel or coin | `probes/pg-10-subject-not-bound.cjs` |
 | `R3-ANC-12` | medium | fixed `48fdf87e` | `proofgraph` | Imported graphs may carry duplicate ids/refIds and contradicting anchor records; queries disagree | `probes/pg-11-import-identity.cjs` |
 | `R3-ANC-2` | high | fixed `48fdf87e` | `proof-anchor` | A check() computed before a reorg overwrites 'reorged' back to 'confirmed' | `probes/anc-2-stale-check-resurrects-reorg.cjs` |
 | `R3-ANC-3` | high | fixed `48fdf87e` | `proof-anchor` | FinalityPolicy.minConfirmations is enforced only inside the native adapter | `probes/anc-3-integritas-confirms-without-depth.cjs` |
@@ -80,4 +80,4 @@ What a provider may lie about, and which call sites trust it.
 
 - `R3-HOST-4` and `R3-DEP-7` are the two halves of the same deposit path; both
   are now fixed.
-- Remaining: HOST-5, DEP-1, ANC-11.
+- Remaining: HOST-5, DEP-1.
