@@ -43,9 +43,12 @@ const run = configured ? describe : describe.skip;
 run('live-node deposit verification', () => {
   it('confirms an unspent owned coin as a valid deposit', async () => {
     const provider = new MinimaRpcProvider(client());
+    const root = await provider.getMmrRoot();
+    expect(root).toBeTruthy();
     const result = await provider.verifyDeposit({
       coinId: COIN_ID as string,
       ownerAddress: OWNER as string,
+      expectedMmrRoot: root as string,
     });
     expect(result.exists).toBe(true);
     expect(result.valid).toBe(true);
@@ -54,9 +57,11 @@ run('live-node deposit verification', () => {
 
   it('fails validation for a different owner address', async () => {
     const provider = new MinimaRpcProvider(client());
+    const root = await provider.getMmrRoot();
     const result = await provider.verifyDeposit({
       coinId: COIN_ID as string,
       ownerAddress: 'MxFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF',
+      ...(root ? { expectedMmrRoot: root } : {}),
     });
     expect(result.valid).toBe(false);
     expect(result.ownedByOwner).toBe(false);
@@ -66,8 +71,9 @@ run('live-node deposit verification', () => {
     const provider = new MinimaRpcProvider(client());
     const root = await provider.getMmrRoot();
     // Offline anchoring is best-effort (#4): a fresh node may not have built its
-    // megammr tree yet, in which case the SDK degrades to null (live verifyDeposit
-    // remains the load-bearing path) rather than inventing a root.
+    // megammr tree yet, in which case the SDK degrades to null rather than
+    // inventing a root. Live verifyDeposit requires a caller-supplied root
+    // (R3-DEP-7), so a node without one fails closed.
     expect(root === null || typeof root === 'string').toBe(true);
     if (root !== null) {
       expect((root as string).length).toBeGreaterThan(0);

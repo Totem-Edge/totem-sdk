@@ -318,6 +318,8 @@ export interface LiquidityFunding {
   confirmedAt?: number;
   txpowId?: string;
   mmrProof?: unknown;
+  /** 32-byte MMR root the verifier must check this funding's proof against. */
+  mmrRoot?: string;
 }
 
 /**
@@ -332,6 +334,8 @@ export interface LiquidityChainFundingVerifier {
     ownerAddress: string;
     tokenId?: string;
     claimedAmount?: string;
+    /** R3-DEP-7: root the caller trusts independently of the provider. */
+    expectedMmrRoot?: string;
   }): Promise<{ valid: boolean; reason?: string; error?: unknown }>;
 }
 

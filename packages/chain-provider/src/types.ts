@@ -92,6 +92,12 @@ export interface VerifyDepositParams {
   minConfirmations?: number;
   /** Authoritative chain tip, required with `minConfirmations`. */
   chainTip?: number;
+  /**
+   * 32-byte MMR root the caller trusts independently of the provider (0x-hex).
+   * A deposit is only proof-backed when this is supplied: the provider verifies
+   * the coin's `coinproof.proof` against it and fails closed otherwise. R3-DEP-7.
+   */
+  expectedMmrRoot?: string;
 }
 
 /** Granular result of a deposit-funding check. `valid` is the all-gates AND. */

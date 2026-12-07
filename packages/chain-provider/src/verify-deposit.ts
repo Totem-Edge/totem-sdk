@@ -8,7 +8,20 @@
  * re-validate a deposit without reaching the node.
  */
 
-import { amountToAtoms, bytesToHex, decodeMx, hexToBytes, sha3_256, toHex, verifyMMRProof } from '@totemsdk/core';
+import {
+  amountToAtoms,
+  bytesToHex,
+  calculateProofRoot,
+  createMMRDataLeafNode,
+  decodeMx,
+  hexToBytes,
+  minimaCoinFromJson,
+  parseMMRProofFromHex,
+  serializeCoin,
+  sha3_256,
+  toHex,
+  verifyMMRProof,
+} from '@totemsdk/core';
 import { confirmationDepth } from './chain-confirmation.js';
 import type {
   ChainStateProvider,
@@ -192,6 +205,111 @@ export function verifyDepositMmrProof(
   return verifyMMRProof(leafPubkey, proofJson, expectedRoot as never);
 }
 
+/** Decode a JSON/wire MMR value without guessing: anything unrecognised is null. */
+function proofBytes(value: unknown): Uint8Array | null {
+  if (value instanceof Uint8Array) return value;
+  if (Array.isArray(value) && value.every((b) => Number.isInteger(b) && b >= 0 && b <= 255)) {
+    return Uint8Array.from(value as number[]);
+  }
+  if (typeof value === 'string') {
+    const hex = value.replace(/^0x/i, '').trim();
+    if (hex.length > 0 && hex.length % 2 === 0 && /^[0-9a-f]*$/i.test(hex)) {
+      return hexToBytes(hex);
+    }
+  }
+  return null;
+}
+
+function proofValue(value: unknown): bigint | null {
+  if (typeof value === 'bigint') return value;
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 0) return BigInt(value);
+  if (typeof value === 'string' && /^\d+$/.test(value)) return BigInt(value);
+  return null;
+}
+
+/**
+ * Normalize the node's `coinproof.proof` into the chunk proof the verifier
+ * consumes. The field is `unknown` in the RPC contract: totem-node may return
+ * `{ chunks }`, a `proofchain` array, or the serialized hex payload. Anything
+ * else is invalid, never a reason to skip the check. R3-DEP-7.
+ */
+export function normalizeMmrChunkProof(value: unknown): MmrChunkProof | null {
+  let candidate = value;
+  if (candidate && typeof candidate === 'object' && !(candidate instanceof Uint8Array) && !Array.isArray(candidate)) {
+    const record = candidate as Record<string, unknown>;
+    if (Array.isArray(record.chunks)) candidate = record.chunks;
+    else if (Array.isArray(record.proofchain)) candidate = record.proofchain;
+    else if (record.data !== undefined) candidate = record.data;
+  }
+
+  if (typeof candidate === 'string' || candidate instanceof Uint8Array) {
+    const bytes = proofBytes(candidate);
+    if (!bytes) return null;
+    try {
+      return parseMMRProofFromHex(bytes).proof;
+    } catch {
+      return null;
+    }
+  }
+
+  if (!Array.isArray(candidate)) return null;
+  const chunks: MmrChunkProof['chunks'] = [];
+  for (const raw of candidate) {
+    if (!raw || typeof raw !== 'object') return null;
+    const chunk = raw as Record<string, unknown>;
+    const mmrData = chunk.mmrData as Record<string, unknown> | undefined;
+    if (!mmrData) return null;
+    const data = proofBytes(mmrData.data);
+    const amount = mmrData.value === undefined ? 0n : proofValue(mmrData.value);
+    if (!data || amount === null) return null;
+    chunks.push({
+      isLeft: chunk.isLeft === true,
+      mmrData: { data, value: amount },
+    });
+  }
+  return { chunks };
+}
+
+/**
+ * Rebuild the MMR leaf Minima hashes for a coin proof:
+ * `MMRData.CreateMMRDataLeafNode(coin, coin.amount)`. The leaf is the serialized
+ * coin, not the bare coin id; the sum value is the coin amount. R3-DEP-7.
+ */
+function coinProofLeaf(coin: Coin): { data: Uint8Array; value: bigint } | null {
+  try {
+    const json = { ...coin } as Record<string, unknown>;
+    if (typeof json.address === 'string' && !/^0x/i.test(json.address)) {
+      json.address = bytesToHex(decodeMx(json.address));
+    }
+    const minimaCoin = minimaCoinFromJson(json);
+    return createMMRDataLeafNode(serializeCoin(minimaCoin), amountToAtoms(minimaCoin.amount));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Verify a coin's exported MMR proof against a root the caller trusts
+ * independently of the provider. Returns false for a missing, malformed or
+ * mismatched proof — the deposit gate must fail closed, not fall back to the
+ * provider's `coin` object. R3-DEP-7.
+ */
+export function verifyDepositCoinProof(
+  coin: Coin,
+  proof: unknown,
+  expectedRoot: string | Uint8Array,
+): boolean {
+  const leaf = coinProofLeaf(coin);
+  const chunks = normalizeMmrChunkProof(proof);
+  const root = typeof expectedRoot === 'string' ? rootBytesOf(expectedRoot) : expectedRoot;
+  if (!leaf || !chunks || !root || root.length !== 32) return false;
+  try {
+    return bytesEqual(calculateProofRoot(leaf, chunks), root);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Deterministic, domain-separated funding address for an LP deposit. In
  * production this is the channel/pool script address the LP pays into and the
@@ -214,10 +332,16 @@ export function depositAddressFor(lp: string, opts?: DepositAddressOptions): str
  * root (concrete providers override `getMmrRoot`).
  */
 export function withDepositVerifier(provider: ChainStateProvider): ChainStateProvider & DepositVerifier {
+  // R3-DEP-7: a provider that can attest a coin proof must be the path used;
+  // the generic `getCoin` check cannot see `coinproof.proof`. Delegate the
+  // caller-supplied MMR root through instead of silently dropping it.
+  const ownVerifier = (provider as unknown as { verifyDeposit?: (params: VerifyDepositParams) => Promise<DepositVerification> }).verifyDeposit;
+  const ownRoot = (provider as unknown as { getMmrRoot?: () => Promise<string | null> }).getMmrRoot;
   const verifier: DepositVerifier = {
-    verifyDeposit: (params: VerifyDepositParams) => verifyDeposit(provider, params),
+    verifyDeposit: (params: VerifyDepositParams) =>
+      typeof ownVerifier === 'function' ? ownVerifier.call(provider, params) : verifyDeposit(provider, params),
     depositAddressFor,
-    getMmrRoot: async () => null,
+    getMmrRoot: async () => (typeof ownRoot === 'function' ? ownRoot.call(provider) : null),
     verifyMmrDeposit: (params) => Promise.resolve(verifyDepositMmrProof(params.leafPubkey, params.proof, params.expectedRoot)),
   };
   // Prototype-chain the wrapper onto the provider so class methods stay

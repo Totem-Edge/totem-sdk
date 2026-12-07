@@ -48,6 +48,8 @@ export interface CommitToPoolParams {
   /** The real coin (utxo) the LP claims as funding — never a free-form string. */
   underlyingUtxoRef?: string;
   txpowId?: string;
+  /** 32-byte MMR root the verifier checks the funding proof against (R3-DEP-7). */
+  expectedMmrRoot?: string;
   metadata?: Record<string, unknown>;
 }
 
@@ -68,6 +70,8 @@ export interface DepositToPoolParams {
   /** The coin that funds the deposit on-chain (deep proof when combined with tx-builder). */
   underlyingUtxoRef?: string;
   txpowId?: string;
+  /** 32-byte MMR root the verifier checks the funding proof against (R3-DEP-7). */
+  expectedMmrRoot?: string;
   underlyingRefs?: {
     omniaChannelId?: string;
     factoryId?: string;
@@ -92,6 +96,7 @@ export function commitToPool(params: CommitToPoolParams): { commitment: Liquidit
         amount,
         status: 'declared',
         txpowId: params.txpowId,
+        ...(params.expectedMmrRoot ? { mmrRoot: params.expectedMmrRoot } : {}),
       }
     : undefined;
   const createParams: CreateLiquidityCommitmentParams = {

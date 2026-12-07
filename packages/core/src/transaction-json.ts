@@ -108,6 +108,14 @@ function coin(input: JsonCoin): MinimaCoin {
   }
 }
 
+/** Convert one node JSON coin into the serializable `MinimaCoin` shape. */
+export function minimaCoinFromJson(input: unknown): MinimaCoin {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new Error('minimaCoinFromJson: expected a coin object');
+  }
+  return coin(input as JsonCoin);
+}
+
 /** Convert the legacy JSON transaction shape into the TS object shape. */
 export function minimaTransactionFromJson(json: string): MinimaTransaction {
   const parsed = JSON.parse(json) as JsonTransaction

@@ -541,6 +541,14 @@
       "config": "tests/jest/omnia-host.cjs",
       "pattern": "accepts an included transaction that pays the position address"
     },
+    "EVIDENCE-22": {
+      "file": "packages/chain-provider/src/providers/minima-rpc.ts",
+      "find": "      if (!verifyDepositCoinProof(coin, proof, params.expectedMmrRoot)) {",
+      "replace": "      if (false) {",
+      "test": "tests/unit/chain-provider/src/__tests__/verify-deposit.test.ts",
+      "config": "tests/jest/chain-provider.cjs",
+      "pattern": "rejects a fabricated coin whose coinproof is unusable"
+    },
     "CONC-14": {
       "file": "packages/omnia-host/src/api/methods.ts",
       "find": "      if (usedEvidence.includes(normalizedEvidence)) {\n        throw new Error('recovery evidence has already released an allocation');\n      }",

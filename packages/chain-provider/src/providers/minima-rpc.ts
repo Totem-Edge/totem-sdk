@@ -28,7 +28,7 @@ import type {
   VerifyDepositParams,
   DepositVerification,
 } from '../types.js';
-import { depositAddressFor, evaluateDeposit, notFoundResult } from '../verify-deposit.js';
+import { depositAddressFor, evaluateDeposit, notFoundResult, verifyDepositCoinProof } from '../verify-deposit.js';
 
 export class MinimaRpcProvider implements ChainStateProvider, DepositVerifier {
   constructor(private readonly client: MinimaRpcClient) {}
@@ -124,11 +124,41 @@ export class MinimaRpcProvider implements ChainStateProvider, DepositVerifier {
     try {
       const exported = await this.client.coinExport(params.coinId);
       const coin = exported?.coinproof?.coin as unknown as Coin | undefined;
+      // R3-DEP-7: read the proof even when we later fail closed. The coin
+      // object is provider-asserted; only the MMR proof can attest it.
+      const proof = exported?.coinproof?.proof;
       const spent = coin?.spent === true;
       if (!coin) {
         return notFoundResult(`coin ${params.coinId} not found on chain`);
       }
-      return evaluateDeposit(coin, spent, params);
+      const evaluated = evaluateDeposit(coin, spent, params);
+
+      const requested = params.coinId.replace(/^0x/i, '').toLowerCase();
+      const exportedId = typeof exported?.coinid === 'string'
+        ? exported.coinid.replace(/^0x/i, '').toLowerCase()
+        : '';
+      const coinId = typeof coin.coinid === 'string'
+        ? coin.coinid.replace(/^0x/i, '').toLowerCase()
+        : '';
+      if ((exportedId && exportedId !== requested) || (coinId && coinId !== requested)) {
+        return { ...evaluated, valid: false, reason: 'coin export does not match the requested coin id' };
+      }
+
+      if (!params.expectedMmrRoot) {
+        return {
+          ...evaluated,
+          valid: false,
+          reason: 'deposit proof requires an independently supplied MMR root',
+        };
+      }
+      if (!verifyDepositCoinProof(coin, proof, params.expectedMmrRoot)) {
+        return {
+          ...evaluated,
+          valid: false,
+          reason: 'deposit coin proof is missing or does not verify against the supplied MMR root',
+        };
+      }
+      return evaluated;
     } catch (error) {
       return {
         valid: false,

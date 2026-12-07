@@ -1,4 +1,11 @@
-import { MMRTree } from '@totemsdk/core';
+import {
+  MMRTree,
+  amountToAtoms,
+  bytesToHex,
+  createMMRDataLeafNode,
+  minimaCoinFromJson,
+  serializeCoin,
+} from '@totemsdk/core';
 import {
   depositAddressFor,
   evaluateDeposit,
@@ -257,6 +264,30 @@ describe('withDepositVerifier', () => {
     expect(typeof verifier.depositAddressFor('MxLP')).toBe('string');
   });
 
+  it('delegates to a provider that can attest the coin proof (R3-DEP-7)', async () => {
+    const proofCoin = {
+      ...baseCoin,
+      coinid: PROOF_COIN_ID,
+      address: PROOF_OWNER,
+      miniaddress: PROOF_OWNER,
+      created: '100',
+    };
+    const { proof, root } = proofForCoin(proofCoin);
+    const verifier = withDepositVerifier(new MinimaRpcProvider(proofClient(proofCoin, proof)));
+
+    const result = await verifier.verifyDeposit({
+      coinId: PROOF_COIN_ID,
+      ownerAddress: PROOF_OWNER,
+      claimedAmount: '100000',
+      expectedMmrRoot: root,
+      chainTip: 101,
+      minConfirmations: 1,
+    });
+
+    expect(result.valid).toBe(true);
+    expect(await verifier.getMmrRoot()).toBe('0xROOT');
+  });
+
   it('keeps class prototype methods and `this` reachable (AUD-039)', async () => {
     class ClassProvider {
       constructor(
@@ -280,25 +311,133 @@ describe('withDepositVerifier', () => {
   });
 });
 
-describe('MinimaRpcProvider deposit verifier', () => {
-  it('uses coinexport for the live check and megammr for the MMR root', async () => {
-    const client = {
-      coinExport: jest.fn().mockResolvedValue({
-        coinid: '0xC1',
-        data: '',
-        coinproof: { coin: { ...baseCoin, mmrentry: '5' } },
-      }),
-      megammr: jest.fn().mockResolvedValue({ size: '8', block: 42, hash: '0xROOT' }),
-    } as unknown as MinimaRpcClient;
+const PROOF_COIN_ID = `0x${'11'.repeat(32)}`;
+const PROOF_OWNER = `0x${'55'.repeat(32)}`;
+const SIBLING_COIN_ID = `0x${'22'.repeat(32)}`;
+const SIBLING_ADDRESS = `0x${'66'.repeat(32)}`;
+
+/** The MMR leaf Minima hashes for a coin proof: serialized coin + amount. */
+function coinLeaf(coin: Record<string, unknown>) {
+  const minimaCoin = minimaCoinFromJson(coin);
+  return createMMRDataLeafNode(serializeCoin(minimaCoin), amountToAtoms(minimaCoin.amount));
+}
+
+/** Build the coinproof payload a node would return for a coin in a two-leaf MMR. */
+function proofForCoin(coin: Record<string, unknown>): { proof: unknown; root: string } {
+  const tree = new MMRTree();
+  tree.addLeaf(coinLeaf(coin));
+  tree.addLeaf(coinLeaf({
+    ...coin,
+    coinid: SIBLING_COIN_ID,
+    address: SIBLING_ADDRESS,
+    amount: '1',
+    mmrentry: '2',
+  }));
+  const root = tree.getRoot();
+  if (!root) throw new Error('MMR tree has no root');
+  return { proof: tree.getProof(0), root: bytesToHex(root.data) };
+}
+
+function proofClient(coin: Record<string, unknown>, proof: unknown): MinimaRpcClient {
+  return {
+    coinExport: jest.fn().mockResolvedValue({
+      coinid: coin.coinid,
+      data: '',
+      coinproof: { coin, proof },
+    }),
+    megammr: jest.fn().mockResolvedValue({ size: '8', block: 42, hash: '0xROOT' }),
+  } as unknown as MinimaRpcClient;
+}
+
+describe('R3-DEP-7 deposit verification uses the coin proof', () => {
+  const coin = {
+    ...baseCoin,
+    coinid: PROOF_COIN_ID,
+    address: PROOF_OWNER,
+    miniaddress: PROOF_OWNER,
+    created: '100',
+  };
+
+  it('accepts a coin whose proof verifies against the caller-supplied MMR root', async () => {
+    const { proof, root } = proofForCoin(coin);
+    const client = proofClient(coin, proof);
     const provider = new MinimaRpcProvider(client);
 
-    const result = await provider.verifyDeposit({ coinId: '0xC1', ownerAddress: 'MxLP', claimedAmount: '100000' });
+    const result = await provider.verifyDeposit({
+      coinId: PROOF_COIN_ID,
+      ownerAddress: PROOF_OWNER,
+      claimedAmount: '100000',
+      expectedMmrRoot: root,
+      chainTip: 101,
+      minConfirmations: 1,
+    });
+
     expect(result.valid).toBe(true);
     expect(result.confirmed).toBe(true);
-    expect(client.coinExport).toHaveBeenCalledWith('0xC1');
-
+    expect(client.coinExport).toHaveBeenCalledWith(PROOF_COIN_ID);
     expect(await provider.getMmrRoot()).toBe('0xROOT');
     expect(provider.depositAddressFor('MxLP').startsWith('Mx')).toBe(true);
+  });
+
+  it('rejects a fabricated coin whose coinproof is unusable', async () => {
+    const provider = new MinimaRpcProvider(proofClient(coin, { chunks: [] }));
+    const result = await provider.verifyDeposit({
+      coinId: PROOF_COIN_ID,
+      ownerAddress: PROOF_OWNER,
+      claimedAmount: '100000',
+      expectedMmrRoot: `0x${'00'.repeat(32)}`,
+      chainTip: 101,
+      minConfirmations: 1,
+    });
+
+    expect(result.valid).toBe(false);
+    expect(result.reason).toMatch(/proof/i);
+  });
+
+  it('rejects a fabricated coin whose coinproof has no proof at all', async () => {
+    const provider = new MinimaRpcProvider(proofClient(coin, undefined));
+    const result = await provider.verifyDeposit({
+      coinId: PROOF_COIN_ID,
+      ownerAddress: PROOF_OWNER,
+      claimedAmount: '100000',
+      expectedMmrRoot: `0x${'00'.repeat(32)}`,
+      chainTip: 101,
+      minConfirmations: 1,
+    });
+
+    expect(result.valid).toBe(false);
+    expect(result.reason).toMatch(/proof/i);
+  });
+
+  it('fails closed when no independent MMR root is supplied', async () => {
+    const { proof } = proofForCoin(coin);
+    const provider = new MinimaRpcProvider(proofClient(coin, proof));
+    const result = await provider.verifyDeposit({
+      coinId: PROOF_COIN_ID,
+      ownerAddress: PROOF_OWNER,
+      claimedAmount: '100000',
+      chainTip: 101,
+      minConfirmations: 1,
+    });
+
+    expect(result.valid).toBe(false);
+    expect(result.reason).toMatch(/MMR root/i);
+  });
+
+  it('rejects a proof that verifies against a different root', async () => {
+    const { proof } = proofForCoin(coin);
+    const provider = new MinimaRpcProvider(proofClient(coin, proof));
+    const result = await provider.verifyDeposit({
+      coinId: PROOF_COIN_ID,
+      ownerAddress: PROOF_OWNER,
+      claimedAmount: '100000',
+      expectedMmrRoot: `0x${'33'.repeat(32)}`,
+      chainTip: 101,
+      minConfirmations: 1,
+    });
+
+    expect(result.valid).toBe(false);
+    expect(result.reason).toMatch(/proof/i);
   });
 });
 

@@ -3293,8 +3293,15 @@ function registerPreparedPayMethods(
     if (!context.pools || !context.poolPositions) throw new Error('Pool stores are not configured');
     const poolId = requiredString(params, 'poolId');
     const lpAddress = requiredString(params, 'lpAddress');
+    const expectedMmrRoot = typeof params.mmrRoot === 'string'
+      ? params.mmrRoot
+      : typeof params.expectedMmrRoot === 'string'
+        ? params.expectedMmrRoot
+        : undefined;
     const verifier = {
-      verifyDeposit: async (request: { coinId: string; tokenId?: string; claimedAmount?: string }) => {
+      verifyDeposit: async (request: {
+        coinId: string; tokenId?: string; claimedAmount?: string; expectedMmrRoot?: string;
+      }) => {
         const chain = context.chainProvider;
         if (!chain) return { valid: false, reason: 'no chain provider' };
         // OMN-030: use the real deposit contract when the provider implements
@@ -3303,12 +3310,14 @@ function registerPreparedPayMethods(
           verifyDeposit?: (params: {
             coinId: string; ownerAddress: string; tokenId?: string; claimedAmount?: string;
             requireConfirmed?: boolean; minConfirmations?: number; chainTip?: number;
+            expectedMmrRoot?: string;
           }) => Promise<{ valid: boolean; reason?: string; confirmed?: boolean }>;
         };
         const chainTip = typeof chain.getTip === 'function'
           ? (await chain.getTip()).block
           : undefined;
         if (typeof depositVerifier.verifyDeposit === 'function') {
+          const mmrRoot = request.expectedMmrRoot ?? expectedMmrRoot;
           // OMN-054: a liquidity deposit must be chain-confirmed at depth.
           const result = await depositVerifier.verifyDeposit({
             coinId: request.coinId,
@@ -3318,6 +3327,7 @@ function registerPreparedPayMethods(
             requireConfirmed: true,
             minConfirmations: 1,
             ...(chainTip !== undefined ? { chainTip } : {}),
+            ...(mmrRoot ? { expectedMmrRoot: mmrRoot } : {}),
           });
           if (result.valid && result.confirmed === false) {
             return { valid: false, reason: 'coin is not chain-confirmed' };
@@ -3363,6 +3373,7 @@ function registerPreparedPayMethods(
         underlyingUtxoRef: typeof params.underlyingUtxoRef === 'string' ? params.underlyingUtxoRef : undefined,
         underlyingRefs: params.underlyingRefs as never,
         metadata: params.metadata as Record<string, unknown> | undefined,
+        ...(expectedMmrRoot ? { expectedMmrRoot } : {}),
         chainProvider: verifier as never,
       }, stored.registry);
       commitPoolRegistry(poolId, deposited.state, expectedRevision);

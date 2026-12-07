@@ -58,6 +58,7 @@ export async function acceptLiquidityCommitment(
       ownerAddress: commitment.lpAddress,
       tokenId: assetToTokenId(commitment.asset),
       claimedAmount: atomsToAmount(commitment.amount),
+      ...(commitment.funding.mmrRoot ? { expectedMmrRoot: commitment.funding.mmrRoot } : {}),
     });
     if (!verified.valid) {
       throw new Error(`cannot accept a commitment whose funding failed on-chain verification: ${verified.reason ?? 'unknown reason'}`);
@@ -122,6 +123,7 @@ async function doVerifyLiquidityCommitment(
         ownerAddress: commitment.lpAddress,
         tokenId: assetToTokenId(commitment.asset),
         claimedAmount: atomsToAmount(commitment.amount),
+        ...(commitment.funding.mmrRoot ? { expectedMmrRoot: commitment.funding.mmrRoot } : {}),
       });
       if (!verified.valid) {
         return {
@@ -161,6 +163,7 @@ export async function confirmLiquidityCommitment(
     ownerAddress: commitment.lpAddress,
     tokenId: assetToTokenId(commitment.asset),
     claimedAmount: atomsToAmount(commitment.amount),
+    ...(commitment.funding.mmrRoot ? { expectedMmrRoot: commitment.funding.mmrRoot } : {}),
   });
   if (!verified.valid) {
     return { ...commitment, funding: { ...commitment.funding, status: 'invalid' } };

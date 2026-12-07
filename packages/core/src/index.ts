@@ -150,6 +150,7 @@ export {
   precomputeTransactionCoinID,
   rollCoinId,
   minimaTransactionFromJson,
+  minimaCoinFromJson,
 } from './transaction-json.js';
 export {
   serializeTransaction as serializeTransactionWasm,
