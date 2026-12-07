@@ -494,8 +494,10 @@
       "severity": "low",
       "package": "omnia-host",
       "title": "allowShortContestDelay is reachable from a bare environment variable on the network-facing host",
-      "status": "open",
+      "status": "fixed",
+      "invariant": "AUTH-15",
       "probe": "probes/life-12-short-contest-delay-env.cjs",
+      "commit": "d3d8a6bb",
       "mechanism": "createOmniaIntegration defaults the hatch to process.env.OMNIA_ALLOW_SHORT_CONTEST_DELAY === '1'. lifecycle passes no value and loadConfigFromEnv has no key, so the decision is absent from the operator config, unlogged and not tied to readOnly. A host whose unit file carries the variable accepts a CHANNEL_PROPOSAL with contestDelayBlocks: 1, letting the peer pick the window that protects against its own old-state publication.",
       "evidence": [
         "packages/omnia/src/integration.ts:482",

@@ -7,8 +7,8 @@ Source of truth: [`findings.json`](findings.json).
 
 | Severity | Count | | Status | Count |
 |---|---:|---|---|---:|
-| critical | 2 | | fixed | 31 |
-| high | 22 | | open | 4 |
+| critical | 2 | | fixed | 32 |
+| high | 22 | | open | 3 |
 | medium | 10 | | | |
 | low | 1 | | | |
 | **total** | **35** | | | |
@@ -53,7 +53,7 @@ Which verifier is supplied, which peer is bound, which lock a peer can choose.
 | `R3-HOST-1` | critical | fixed `df70d466` | `omnia-host` | FACTORY_CLOSE_FINALIZED binds the split but not the transaction: a peer closes the factory with any mined txid | `probes/host-1-factory-close-txid-unbound.cjs` |
 | `R3-HOST-10` | medium | fixed `d12b4a0a` | `omnia-host` | The factory-lock key is taken from the peer's channelId, so messages for one factory never share a critical section | `probes/life-10-factory-lock-key-peer-chosen.cjs` |
 | `R3-HOST-11` | medium | fixed `da38dd6f` | `omnia-host` | OMNIA_FACTORY_AUTO_APPROVE=true alone is an unbounded, any-peer authorisation for factory signing | `probes/life-11-auto-approve-without-bound.cjs` |
-| `R3-HOST-12` | low | open | `omnia-host` | allowShortContestDelay is reachable from a bare environment variable on the network-facing host | `probes/life-12-short-contest-delay-env.cjs` |
+| `R3-HOST-12` | low | fixed `d3d8a6bb` | `omnia-host` | allowShortContestDelay is reachable from a bare environment variable on the network-facing host | `probes/life-12-short-contest-delay-env.cjs` |
 | `R3-HOST-2` | high | fixed `df70d466` | `omnia-host` | settlementInclusion confirms any provider body at the settlement txid and never checks the settlement outputs | `probes/host-2-inclusion-body-not-settlement.cjs` |
 | `R3-HOST-3` | high | fixed `c079e300` | `omnia-host` | Allocation recovery accepts a body it never bound to evidenceRef, and one payout can release every later allocation | `probes/host-3-allocation-evidence-unbound.cjs` |
 | `R3-HOST-4` | high | fixed `8274d618` | `omnia-host` | The default chain adapter drops verifyDeposit, so the host's deposit gate never reads a coin proof | `probes/host-4-default-adapter-drops-verifydeposit.cjs` |
@@ -80,4 +80,4 @@ What a provider may lie about, and which call sites trust it.
 
 - `R3-HOST-4` and `R3-DEP-7` are the two halves of the same deposit path; both
   are now fixed.
-- Remaining: HOST-5/12, DEP-1, ANC-11.
+- Remaining: HOST-5, DEP-1, ANC-11.
