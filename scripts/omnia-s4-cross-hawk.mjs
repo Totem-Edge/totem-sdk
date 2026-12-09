@@ -34,6 +34,11 @@ const MINIMA_RPC_PASSWORD = process.env.MINIMA_RPC_PASSWORD ?? 'test';
 const RPC_TOKEN_A = process.env.RPC_TOKEN_A ?? process.env.RPC_TOKEN ?? 'test';
 const RPC_TOKEN_B = process.env.RPC_TOKEN_B ?? process.env.RPC_TOKEN ?? 'test';
 const CONTEST_DELAY = Number(process.env.S4_CONTEST_DELAY ?? 2);
+// The v2 settlement branch requires `@COINAGE GTE contestDelayBlocks`, so the
+// wait defaults to the contest delay. `S4_SETTLE_COINAGE` can lower it for a
+// legacy/short-delay script. A short-chain node prunes old coin exports, so it
+// must run with a large enough `-testchainlength` for the delay being used.
+const SETTLE_COINAGE = Number(process.env.S4_SETTLE_COINAGE ?? CONTEST_DELAY);
 const PAY_AMOUNT = process.env.S4_PAY_AMOUNT ?? '1';
 const JSON_ONLY = process.argv.includes('--json');
 
@@ -108,7 +113,9 @@ async function main() {
     operationId: `s4-open-${Date.now()}`,
     remotePartyId: whoB.identityId,
     remotePublicKeyDigest: whoB.publicKeyDigest,
+    remoteTransportPubkey: whoB.transportPubkey,
     remoteAddressIndex: 0,
+    remoteSettlementAddress: whoB.settlementAddress,
     localAmount,
     remoteAmount,
     fundingCoinId: coin.coinid,
@@ -142,15 +149,16 @@ async function main() {
   log('A seq', stateA.currentSequence, JSON.stringify(stateA.balances));
   log('B seq', stateB.currentSequence, JSON.stringify(stateB.balances));
 
-  // The eltoo contest delay is relative to the funding coin's @COINAGE, which is
-  // evaluated at the next block; wait delay + 1 blocks before settling.
+  // @COINAGE is evaluated at the next block. The settlement branch asserts
+  // `@COINAGE GTE contestDelayBlocks`, so wait for the configured settle coinage
+  // before exporting the proof.
   const freshCoin = () => node(NODE_A, `coinexport coinid:${stateA.fundingCoinId}`);
   let created = Number((await freshCoin())?.coinproof?.coin?.created ?? 0);
   for (let i = 0; i < 300; i += 1) {
     const tip = await node(NODE_A, 'getchaintip');
     const age = Number(tip.block) - created;
-    if (i % 5 === 0) log('channel coinage', age, '/', CONTEST_DELAY + 1);
-    if (age >= CONTEST_DELAY + 1) break;
+    if (i % 5 === 0) log('channel coinage', age, '/', SETTLE_COINAGE);
+    if (age >= SETTLE_COINAGE) break;
     await sleep(2_000);
     created = Number((await freshCoin())?.coinproof?.coin?.created ?? created);
   }
