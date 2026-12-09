@@ -46,6 +46,23 @@ describe('R3-DEP-3 chain reads distinguish failure from absence', () => {
     });
   });
 
+  it('treats the node\'s not-found answer as absence, not unavailability', async () => {
+    // A funding output is not in the chain index until its transaction is
+    // mined. The opening flow polls for it, so "Coin not found" must be null,
+    // while a genuine transport failure above still throws.
+    const notFound = Object.assign(
+      new Error('Minima command failed: Coin not found coinid : 0xabc'),
+      { minimaError: 'Coin not found coinid : 0xabc' },
+    );
+    const provider = providerWith({
+      coinExport: async () => {
+        throw notFound;
+      },
+      coins: async () => [],
+    });
+    await expect(provider.getCoin('0xabc')).resolves.toBeNull();
+  });
+
   it('returns null when a successful coin export carries no coin', async () => {
     const provider = providerWith({
       coinExport: async () => ({ coinproof: {} }),

@@ -88,6 +88,14 @@ export class MinimaRpcProvider implements ChainStateProvider, DepositVerifier {
     try {
       exported = await this.client.coinExport(coinId);
     } catch (error) {
+      // A node-level "not found" is a definitive answer: the coin is not in the
+      // chain index (yet). That includes a funding output that was broadcast but
+      // not mined, which the opening flow polls for. Only a transport or parse
+      // failure is "unreadable" (R3-DEP-3), so keep that distinction here.
+      const minimaError = (error as { minimaError?: unknown }).minimaError;
+      if (typeof minimaError === 'string' && /not found/i.test(minimaError)) {
+        return null;
+      }
       // R3-DEP-3: a transport/parse failure is not "the coin is absent".
       throw new ChainUnavailableError('coin export', { cause: error });
     }
