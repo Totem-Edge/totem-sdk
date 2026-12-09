@@ -23,6 +23,7 @@ import type { OmniaChannel, ChannelSigner, OmniaMessage, OmniaSwarm } from '@tot
 import type { ChainStateProvider } from '@totemsdk/chain-provider';
 import {
   createCleartextRoutingCodec,
+  verifyBlindedId,
   type RoutingEnvelopeCodec,
 } from '@totemsdk/omnia-router';
 import type { WotsLeaseProvider } from '@totemsdk/wots-lease';
@@ -104,6 +105,11 @@ export interface MultiHopForwarderOptions {
   swarm: OmniaSwarm;
   /** Envelope codec; defaults to the cleartext codec. */
   codec?: RoutingEnvelopeCodec;
+  /**
+   * RFC-068: this hop's X25519 onion private key. Required when `codec` is the
+   * classical onion codec; ignored by the cleartext codec.
+   */
+  onionPrivateKey?: string;
   onForward?: (info: { hashlock: string; via: string; outChannelId: string; outHtlcId: string }) => void;
   /** OMN-153: extra blocks on top of the two contest windows. Default 1. */
   recoveryMarginBlocks?: number;
@@ -307,7 +313,10 @@ export interface MultiHopForwarder {
 
 export function createMultiHopForwarder(options: MultiHopForwarderOptions): MultiHopForwarder {
   const codec = options.codec ?? createCleartextRoutingCodec();
-  const self = { publicKeyDigest: options.signer.publicKeyDigest };
+  const self = {
+    publicKeyDigest: options.signer.publicKeyDigest,
+    ...(options.onionPrivateKey ? { onionPrivateKey: options.onionPrivateKey } : {}),
+  };
   const links = new Map<string, HtlcLink>();
 
   const findChannelTo = (via: string, channelId?: string): OmniaChannel | undefined => {
@@ -371,13 +380,35 @@ export function createMultiHopForwarder(options: MultiHopForwarderOptions): Mult
       throw new Error(`incoming HTLC ${params.inHtlcId} hashlock does not match the forward`);
     }
 
-    const peel = codec.peel(params.envelope, self);
+    // RFC-068: an onion layer is bound to the payment hashlock and to an
+    // optional expiry. Fetch the tip only when the codec actually needs it.
+    const peelContext = codec.pathPrivacy === 'onion'
+      ? {
+          paymentId: params.hashlock,
+          ...(options.chainProvider.getTip
+            ? { currentBlock: BigInt((await options.chainProvider.getTip()).block) }
+            : {}),
+        }
+      : { paymentId: params.hashlock };
+    const peel = codec.peel(params.envelope, self, peelContext);
     if (peel.kind === 'invalid') {
       // OMN-119: a malformed envelope is refused; it never makes this relay the
       // recipient of a payment it did not earn.
       throw new Error(`invalid routing envelope: ${peel.reason}`);
     }
     if (peel.kind === 'final') {
+      // RFC-068: a blinded path names a blinded receiver id. Verify it against
+      // this hop before treating the payment as delivered, so a sender cannot
+      // redirect a blinded payment to a different final node.
+      if (peel.blinded && peel.receiverId) {
+        const valid = verifyBlindedId({
+          blindedId: peel.receiverId,
+          receiverId: self.publicKeyDigest,
+          paymentId: params.hashlock,
+          expiresAtBlock: peel.expiresAtBlock ?? 0n,
+        });
+        if (!valid) throw new Error('blinded receiver id does not match this hop');
+      }
       // Recipient hop: settle only when the application can supply the
       // preimage. Otherwise the HTLC stays pending and the caller sees an
       // explicit non-terminal `final` result.

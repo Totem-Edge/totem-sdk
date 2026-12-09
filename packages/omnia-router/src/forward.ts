@@ -27,14 +27,65 @@ export interface ForwardHop {
 
 export type PeelResult =
   /** This node is the recipient — no onward hop. */
-  | { kind: 'final' }
+  | {
+    kind: 'final';
+    /** RFC-068: receiver id (a blinded id on a blinded path). */
+    receiverId?: string;
+    /** RFC-068: true when `receiverId` is a blinded id, not the real party id. */
+    blinded?: boolean;
+    /** RFC-068: absolute block after which the path is void. */
+    expiresAtBlock?: bigint;
+    /** Opaque per-layer id, for replay deduplication. */
+    layerId?: string;
+    /** RFC-068: key for an authenticated, route-hiding failure packet. */
+    failureKey?: string;
+  }
   /** Forward to `next`; `onward` is the remaining envelope for that hop (absent at the last hop). */
-  | { kind: 'forward'; next: ForwardHop; onward?: string }
+  | {
+    kind: 'forward';
+    next: ForwardHop;
+    onward?: string;
+    layerId?: string;
+    failureKey?: string;
+  }
   /**
    * OMN-119: the envelope could not be decoded. This is NOT a final hop — an
    * intermediary must refuse it rather than become the recipient.
    */
-  | { kind: 'invalid'; reason: string };
+  | { kind: 'invalid'; reason: string; code?: string };
+
+/**
+ * RFC-068 sender context. The cleartext codec ignores it; the onion codec
+ * requires a payment id and the destination hops' onion public keys.
+ */
+export interface EnvelopeBuildContext {
+  /** Payment/HTLC identity bound into every layer (replay domain). */
+  paymentId?: string;
+  /** Absolute block after which the path is void (0 / absent = no expiry). */
+  expiresAtBlock?: bigint;
+  /** Blinded or real receiver id placed in the final layer. */
+  receiverId?: string;
+  /** Marks `receiverId` as a blinded id rather than the real party id. */
+  blinded?: boolean;
+  /** Onion public key for the final receiver, when it is not in `onionKeys`. */
+  receiverOnionKey?: string;
+  /** Onion public key per hop id (the key of the node that peels that layer). */
+  onionKeys?: Record<string, string>;
+}
+
+/** RFC-068 forwarder context. */
+export interface EnvelopePeelContext {
+  /** Payment/HTLC identity the layer is bound to. */
+  paymentId?: string;
+  /** Current chain tip, used to enforce the path expiry carried in the layer. */
+  currentBlock?: bigint;
+}
+
+export interface EnvelopePeelSelf {
+  publicKeyDigest: string;
+  /** RFC-068: this hop's X25519 private key. */
+  onionPrivateKey?: string;
+}
 
 export interface RoutingEnvelopeCodec {
   /**
@@ -44,9 +95,13 @@ export interface RoutingEnvelopeCodec {
    */
   readonly pathPrivacy: 'cleartext' | 'onion';
   /** Sender: build the envelope from the onward hops (already excludes the first hop). */
-  build(hops: (RoutingHop | SwapHop)[]): string;
+  build(hops: (RoutingHop | SwapHop)[], context?: EnvelopeBuildContext): string;
   /** Forwarder: peel one hop for `self`. */
-  peel(envelope: string, self: { publicKeyDigest: string }): PeelResult;
+  peel(
+    envelope: string,
+    self: EnvelopePeelSelf,
+    context?: EnvelopePeelContext,
+  ): PeelResult;
 }
 
 /**

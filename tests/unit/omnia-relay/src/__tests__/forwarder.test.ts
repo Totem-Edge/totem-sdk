@@ -5,7 +5,12 @@
 import { sha3_256, HTLCHelper } from '@totemsdk/core';
 import { DefaultEltooPaymentProgram, addHTLC } from '@totemsdk/omnia';
 import type { ChannelSigner, OmniaChannel, OmniaPeer, OmniaMessage, OmniaSwarm } from '@totemsdk/omnia';
-import { createCleartextRoutingCodec, type RoutingHop } from '@totemsdk/omnia-router';
+import {
+  createCleartextRoutingCodec,
+  createOnionRoutingCodec,
+  generateOnionKeyPair,
+  type RoutingHop,
+} from '@totemsdk/omnia-router';
 import type { WotsLeaseProvider } from '@totemsdk/wots-lease';
 import type { ChainStateProvider } from '@totemsdk/chain-provider';
 import { createMultiHopForwarder } from '../forwarder.js';
@@ -137,6 +142,74 @@ describe('createMultiHopForwarder (RFC-035 B4)', () => {
     expect(swarm.connectToPeer).toHaveBeenCalledWith(B, outChannel.channelId);
     expect(sendMessage).toHaveBeenCalled();
     expect(forwarder.links().size).toBe(1);
+  });
+
+  it('forwards an RFC-068 onion layer and hands the next hop only its own layer', async () => {
+    const sendMessage = jest.fn(async (_m: unknown) => {});
+    const swarm = swarmWithPeer(sendMessage);
+    const outChannel = makeChannel(I, B, { first: 500n, second: 500n });
+    const inChannel = makeChannel(A, I, { first: 500n, second: 500n });
+    const lp = lease();
+    const sg = signer(I);
+    const { hash: hashlock } = HTLCHelper.generateSecret();
+    const incoming = await addHTLC(
+      inChannel,
+      { amount: 100n, hashlock, timeoutBlock: 110n, direction: 'received', counterpartPublicKeyDigest: A },
+      lp,
+      sg,
+    );
+    const channels = new Map([
+      [inChannel.channelId, incoming.channel],
+      [outChannel.channelId, outChannel],
+    ]);
+
+    const iKeys = generateOnionKeyPair();
+    const bKeys = generateOnionKeyPair();
+    const codec = createOnionRoutingCodec();
+    const forwarder = createMultiHopForwarder({
+      channels,
+      leaseProvider: lp,
+      signer: sg,
+      swarm,
+      codec,
+      onionPrivateKey: iKeys.privateKey,
+      chainProvider: chainProviderAt(10n),
+      linkJournal: memoryJournal(),
+    });
+
+    const envelope = codec.build([hop(outChannel.channelId, I, B, 90n)], {
+      paymentId: hashlock,
+      onionKeys: { [I]: iKeys.publicKey, [B]: bKeys.publicKey },
+      expiresAtBlock: 200n,
+    });
+    const result = await forwarder.forwardIncoming({
+      inChannelId: inChannel.channelId,
+      inHtlcId: incoming.htlcId,
+      hashlock,
+      envelope,
+      timeoutBlock: 100n,
+    });
+
+    expect(result.status).toBe('forwarded');
+    expect(sendMessage).toHaveBeenCalled();
+    const sent = sendMessage.mock.calls[0][0] as {
+      payload?: { forward?: { envelope?: string } };
+    };
+    const onward = sent.payload?.forward?.envelope;
+    expect(onward).toMatch(/^onion1\./);
+
+    // B can open the final layer; I cannot.
+    const final = codec.peel(
+      onward!,
+      { publicKeyDigest: B, onionPrivateKey: bKeys.privateKey },
+      { paymentId: hashlock, currentBlock: 10n },
+    );
+    expect(final.kind).toBe('final');
+    expect(codec.peel(
+      onward!,
+      { publicKeyDigest: I, onionPrivateKey: iKeys.privateKey },
+      { paymentId: hashlock, currentBlock: 10n },
+    ).kind).toBe('invalid');
   });
 
   it('rejects a nonexistent incoming HTLC before locking outgoing liquidity', async () => {

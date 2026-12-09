@@ -1,6 +1,7 @@
 # RFC-068 — Omnia Onion Forwarding and Blinded Receiving Paths
 
-**Status:** Proposed — implementation not started; authenticated onion profile
+**Status:** Implemented (classical profile) — independent review and a live
+multi-hop run are still required before any privacy claim.
 **Priority:** P1 (privacy and routing)
 **Created:** 2026-10-21
 **Authors:** Totem SDK Contributors
@@ -206,7 +207,51 @@ Stop or redesign if:
 
 ---
 
-## 10. Open questions
+## 10. Implementation (2026-12-09)
+
+The classical profile and blinded paths are implemented in
+`packages/omnia-router/src/onion.ts`, behind the existing
+`RoutingEnvelopeCodec` seam. The cleartext codec remains the default; callers
+select the onion codec explicitly.
+
+- **Construction:** X25519 per-hop ECDH, HKDF-SHA256 with the profile, payment
+  id, position and expiry as domain separation, ChaCha20-Poly1305 with a
+  fresh nonce per layer. The public envelope carries the profile, hop position,
+  expiry, a random layer id, the ephemeral public key and the ciphertext. The
+  AAD binds the payment id, so a layer cannot be replayed in another payment.
+- **Bounds:** at most 16 hops, 64 KiB per envelope, 4 KiB plaintext per layer,
+  padded to 256-byte buckets. Unknown versions or profiles fail closed.
+- **Blinded paths:** `createBlindedPath` binds the introduction point, expiry,
+  a blinded receiver id (`sha3`-style SHA-256 domain-separated hash of the real
+  receiver, payment and expiry) and the encrypted path material. The sender
+  sees only the introduction point and the blinded id; the final hop returns
+  the blinded id so the receiver can verify it with `verifyBlindedId`.
+- **Failure packets:** `createOnionFailurePacket` carries only a code and a
+  16-byte HMAC tag derived from the failing layer's key. `buildWithKeys` returns
+  the per-layer failure keys the sender retains, and `matchOnionFailure` uses
+  them to identify the hop without exposing the downstream route.
+- **Forwarder:** `createMultiHopForwarder` accepts `onionPrivateKey` and passes
+  the payment hashlock and current block into `peel`, so expiry is enforced
+  before an outgoing HTLC is locked. At a blinded final hop it verifies the
+  blinded receiver id against its own participant key before delivery.
+
+**Tests:** `tests/unit/omnia-router/src/__tests__/onion.test.ts` and a real
+forwarder test in `tests/unit/omnia-relay/src/__tests__/forwarder.test.ts`
+cover per-hop peeling, wrong-key and cross-payment rejection, tampering,
+unknown profiles, expiry, oversized/truncated envelopes, blinded paths,
+failure packets and 2/5/10-hop size and processing budgets.
+
+**Explicit non-claims:** this profile is not post-quantum confidential, not
+traffic-analysis resistant and not "anonymous". It hides the downstream route
+from a forwarding peer; it does not hide timing, sizes, adjacent peers or
+on-chain settlement.
+
+**Still required before the RFC's promotion gate:** a live multi-hop run with
+real peers, independent cryptographic review of the construction and test
+vectors, onion-key discovery/rotation (open question 3), host sender wiring so
+routes carry onion keys, and p50/p95/p99 measurements on the target edge class.
+
+## 11. Open questions
 
 1. Which classical AEAD/KEM construction and nonce discipline pass review?
 2. Is a blinded path required for the first product, or is per-hop confidentiality

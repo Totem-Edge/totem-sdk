@@ -73,9 +73,45 @@ export type {
   ReconcileSettlementIntentsParams,
 } from './settlement-recovery.js';
 
-// RFC-035 B4 — pluggable forwarding envelopes (cleartext now; onion behind the same seam).
+// RFC-035 B4 / RFC-068 — pluggable forwarding envelopes.
+// The cleartext codec provides no path privacy; the onion codec is the
+// classical (non-PQ) per-hop confidential profile.
 export { createCleartextRoutingCodec } from './forward.js';
-export type { RoutingEnvelopeCodec, ForwardHop, PeelResult } from './forward.js';
+export type {
+  RoutingEnvelopeCodec,
+  ForwardHop,
+  PeelResult,
+  EnvelopeBuildContext,
+  EnvelopePeelContext,
+  EnvelopePeelSelf,
+} from './forward.js';
+export {
+  createOnionRoutingCodec,
+  generateOnionKeyPair,
+  onionPublicKey,
+  createBlindedPath,
+  parseBlindedPath,
+  verifyBlindedId,
+  createOnionFailurePacket,
+  matchOnionFailure,
+  OnionEnvelopeError,
+  ONION_PROFILE,
+  BLINDED_PROFILE,
+  ONION_PREFIX,
+  BLINDED_PREFIX,
+  ONION_FAILURE_PREFIX,
+} from './onion.js';
+export type {
+  OnionRoutingCodec,
+  OnionBuiltEnvelope,
+  OnionKeyPair,
+  BlindedPath,
+  CreateBlindedPathParams,
+  OnionFailure,
+  MatchedOnionFailure,
+  OnionErrorCode,
+  OnionRoute,
+} from './onion.js';
 
 export {
   createDurableRouterLedger,
