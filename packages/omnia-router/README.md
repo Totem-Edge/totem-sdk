@@ -87,6 +87,43 @@ await announceSwap({
 });
 ```
 
+### Onion forwarding and blinded paths (RFC-068)
+
+The cleartext `RoutingEnvelopeCodec` is the default and provides no path
+privacy. The classical onion profile encrypts one layer per hop with X25519 +
+HKDF-SHA256 + ChaCha20-Poly1305:
+
+```typescript
+import {
+  createOnionRoutingCodec,
+  generateOnionKeyPair,
+  createBlindedPath,
+  parseBlindedPath,
+} from '@totemsdk/omnia-router';
+
+const codec = createOnionRoutingCodec();
+const { envelope, failureKeys } = codec.buildWithKeys(onwardHops, {
+  paymentId: hashlock,          // binds every layer to this payment
+  onionKeys: onionKeysByParty,  // each hop advertises its X25519 public key
+  expiresAtBlock,
+});
+
+const peeled = codec.peel(
+  envelope,
+  { publicKeyDigest: self, onionPrivateKey },
+  { paymentId: hashlock, currentBlock },
+);
+```
+
+`createBlindedPath` returns an introduction point plus a blinded receiver id;
+the sender never learns the receiver's full route. `createOnionFailurePacket`
+and `matchOnionFailure` implement bounded, route-hiding failures using the
+`failureKeys` retained at build time.
+
+**Scope:** this is a *classical* profile. It is not post-quantum confidential,
+not traffic-analysis resistant, and not "anonymous". Production labelling
+requires the RFC-068 evidence gate and independent cryptographic review.
+
 ## See also
 
 - [`@totemsdk/omnia`](https://www.npmjs.com/package/@totemsdk/omnia) — channel state machine powering each hop
