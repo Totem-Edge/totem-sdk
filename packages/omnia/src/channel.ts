@@ -600,7 +600,16 @@ export async function acceptChannel(
       if (!peerParty.transportPubkey) {
         throw new Error('Proposal remote party is not bound to an authenticated transport identity');
       }
-      if (normalizeDigest(peerParty.transportPubkey) !== normalizeDigest(options.remoteTransportPubkey)) {
+      // The native (Hyperswarm) transport authenticates with its ed25519 noise
+      // key, but the self-hosted relay routes and authenticates peers by the
+      // participant digest itself (`peer.pubkey` is the relay `from`, which the
+      // swarm advertises as `localPubkey`). Accept either binding: both values
+      // are committed by the signed proposal, so matching one still proves the
+      // sender is the party it claims to be on the transport in use.
+      const authenticatedPeer = normalizeDigest(options.remoteTransportPubkey);
+      const matchesTransport = normalizeDigest(peerParty.transportPubkey) === authenticatedPeer;
+      const matchesParticipant = normalizeDigest(peerParty.publicKeyDigest) === authenticatedPeer;
+      if (!matchesTransport && !matchesParticipant) {
         throw new Error('Proposal remote party does not match the authenticated peer');
       }
     }

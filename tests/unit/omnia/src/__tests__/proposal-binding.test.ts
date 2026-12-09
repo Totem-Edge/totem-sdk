@@ -69,6 +69,17 @@ describe('channel proposal identity binding', () => {
     })).rejects.toThrow(/authenticated peer/i);
   });
 
+  it('accepts the participant digest as the authenticated peer on relay transports', async () => {
+    // A self-hosted relay identifies a peer by the participant key it
+    // advertises (`localPubkey`), not by the native ed25519 transport key. The
+    // proposal commits both, so the digest is an equally strong binding there.
+    const channel = await accept({
+      localPublicKeyDigest: bob.publicKeyDigest,
+      remoteTransportPubkey: alice.publicKeyDigest,
+    });
+    expect(channel.parties.map((p) => p.partyId)).toEqual(['bob', 'alice']);
+  });
+
   it('rejects a peer-chosen settlement address for the local party (OMN-129)', async () => {
     const attacker = '0x' + 'dd'.repeat(32);
     const local = '0x' + 'cc'.repeat(32);
