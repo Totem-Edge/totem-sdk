@@ -732,6 +732,46 @@ the raw channel id in `STATE(103)`, while the eltoo v2 script pins
 before the fix must be re-funded; re-run the AWS A/B settlement on the patched
 release.
 
+### 2026-12-09 — local L3 S4 on a Hawk private chain: open + pay pass, settlement not exercised
+
+**Environment:** macOS, `hawk-node 1.0.100-TEST-TEST.0`; node A
+`-solo -testchainlength 512` (P2P 19015, RPC 19019), node B
+`-test -testchainlength 512 -connect 127.0.0.1:19015 -no-mining` (19017/19021);
+self-hosted relay `ws://127.0.0.1:9300`; hosts 50052/50053 with seeds
+`0x11…`/`0x22…`; contest delay 256.
+
+```text
+open      channel 0x8db458f9154769537f6337b6dbb4a56b
+A active  fundingCoin 0xe0a2e5e5ac4d2d896ba46724303b2973634de5960a285ac08ed279c11784dfac
+pay 0.05  seq 1
+A        599999999.95 / 400000000.05
+B        599999999.95 / 400000000.05
+```
+
+**Fixed while running this:**
+
+- `795c1e29` — relay-backed peers were rejected at `CHANNEL_OPEN_COSIGN`.
+  A relay authenticates `peer.pubkey` by the participant digest it advertises,
+  not by the native ed25519 transport key; `acceptChannel` now accepts either
+  binding (both are committed by the signed proposal).
+- `8e48d5c8` — `getCoin` treated the node's `Coin not found` reply as
+  `ChainUnavailableError`, so the post-broadcast funding poll aborted and
+  reported a published open as failed. A definitive not-found is now `null`;
+  transport/parse failures still throw (R3-DEP-3).
+- `8c48a6eb` — the Hawk S4 harness now sends the acceptor's settlement address
+  and transport key, follows `S4_SETTLE_COINAGE`, and documents the
+  `-testchainlength` requirement.
+
+**Not exercised — settlement.** The v2 settlement branch asserts
+`@COINAGE GTE contestDelayBlocks` (256 here). This test chain's difficulty ramps
+to roughly one block per 10 seconds; 140 forced empty-TxPoW posts advanced only
+about 50 blocks, so reaching 256 is not practical in a test window. The default
+`-testchainlength 32` also prunes old coin exports after ~32 blocks; raising it
+to 512 keeps the proof available but does not speed the chain. Settle attempts
+at coinage 1 therefore fail script verification by construction, not as a new
+v2 defect. The 256-block close protection was left intact rather than weakened
+for the harness.
+
 ## Run log
 
 | Date | Stage | Transport | SDK commit | Result | Evidence |
