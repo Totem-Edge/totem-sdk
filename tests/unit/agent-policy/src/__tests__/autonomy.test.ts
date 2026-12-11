@@ -1,4 +1,4 @@
-import { GrantBoundAutonomyPolicy } from '../grant-bound-autonomy.js';
+import { GrantBoundAutonomyPolicy, mandateUsageDelta } from '../grant-bound-autonomy.js';
 import { MemoryRunStateStore } from '../run-state-store.js';
 import { createAutonomyPolicy, checkRunLimits, checkTransition, checkObligations, evaluateGrantRequirement } from '../autonomy.js';
 import { reduceToCanonicalAction, summarizeStepSpend } from '../omnia-rebalance-slice.js';
@@ -42,13 +42,17 @@ async function makeResolver() {
   return { resolver: { resolve: (id: string) => (id === doc.id ? graph : undefined) } as AuthorityIdentityResolver, identityId: doc.id };
 }
 
-function makeMandateProof(identityId: string, scope: string): SignedProof {
+function makeMandateProof(
+  identityId: string,
+  scope: string,
+  usageLimit: { maxCount?: number; maxTotal?: string; windowMs?: number } = { maxCount: 100 },
+): SignedProof {
   const mandate = createAgentMandate({
     grantor: ADDR_ROOT,
     grantee: ADDR_AGENT,
     principal: identityId,
     scope,
-    usageLimit: { maxCount: 100 },
+    usageLimit,
     issuedAt: 0,
   });
   const unsigned = createProof({
@@ -82,13 +86,19 @@ const PROFILE: AutonomyProfile = {
   boundaryFailure: 'request_narrow_grant',
 };
 
-async function makePolicy(_allowed: string[] = []) {
+async function makePolicy(
+  _allowed: string[] = [],
+  options: {
+    usageLimit?: { maxCount?: number; maxTotal?: string; windowMs?: number };
+    profile?: AutonomyProfile;
+  } = {},
+) {
   const { resolver, identityId } = await makeResolver();
   PRINCIPAL_ID = identityId;
-  const mandate = makeMandateProof(identityId, '*');
+  const mandate = makeMandateProof(identityId, '*', options.usageLimit);
   let policy: GrantBoundAutonomyPolicy;
   policy = new GrantBoundAutonomyPolicy({
-    autonomyProfiles: { 'channel-rebalance': PROFILE },
+    autonomyProfiles: { 'channel-rebalance': options.profile ?? PROFILE },
     mandateResolver: async (id) => (id === 'totem:mandate:owner' || id === 'totem:mandate:op' ? mandate : undefined),
     identityResolver: resolver,
     stateStore: new MemoryRunStateStore({ now: () => 1000 }),
@@ -116,6 +126,23 @@ function step(action: string, stepId = `${action}-1`, nonce = stepId, overrides:
 }
 
 // ── unit: autonomy helpers ──────────────────────────────────────────────────
+
+describe('mandateUsageDelta', () => {
+  it('derives the mandate amount from the verified spend effects', () => {
+    expect(mandateUsageDelta({
+      spends: [
+        { tokenId: '0x00', amount: '400' },
+        { tokenId: '0x00', amount: '400' },
+      ],
+      fees: [],
+      channels: [],
+    })).toEqual({ count: 1, amount: '800' });
+  });
+
+  it('returns undefined when the action has no spend effect', () => {
+    expect(mandateUsageDelta({ spends: [], fees: [], channels: [] })).toBeUndefined();
+  });
+});
 
 describe('checkRunLimits', () => {
   it('rejects maxSteps', () => {
@@ -350,6 +377,46 @@ describe('GrantBoundAutonomyPolicy — rebalance run', () => {
     expect(r.outcome).toBe('requires_human');
     const rejected = r as { suggestedGrant?: { bindToRunId: string } };
     expect(rejected.suggestedGrant?.bindToRunId).toBe('run-d');
+  });
+
+  it('enforces mandate maxTotal from verified spend effects', async () => {
+    const profile: AutonomyProfile = {
+      ...PROFILE,
+      runLimits: { ...PROFILE.runLimits, maxGrossSpend: { tokenId: '0x00', amount: '1000' } },
+    };
+    const { policy } = await makePolicy([], {
+      usageLimit: { maxCount: 100, maxTotal: '700' },
+      profile,
+    });
+    await policy.openRun({ runId: 'run-total', agentId: ADDR_AGENT, principal: PRINCIPAL_ID, grantProofIds: ['totem:mandate:owner'], profileId: 'channel-rebalance' });
+
+    const sim = await policy.authorizeAndReserve({
+      runId: 'run-total', stepId: 'sim-1', nonce: 'sim-1', action: step('simulate'), evidence: { simulation: { ok: true } },
+    });
+    expect(sim.outcome).toBe('approved');
+    await policy.commit({ reservationId: (sim as { reservationId: string }).reservationId, executionProof: { sim: 'ok' } });
+
+    const first = await policy.authorizeAndReserve({
+      runId: 'run-total', stepId: 'pay-1', nonce: 'pay-1',
+      action: step('pay', 'pay-1', 'pay-1', {
+        effects: { spends: [{ tokenId: '0x00', amount: '400' }], channels: [{ channelId: 'ch-7', operation: 'pay' }] },
+      }),
+      evidence: { simulation: { ok: true } },
+    });
+    expect(first.outcome).toBe('approved');
+    const firstAuth = first as { reservationId: string; usageDeltas?: Array<{ delta: { amount?: string } }> };
+    expect(firstAuth.usageDeltas?.[0].delta.amount).toBe('400');
+    await policy.commit({ reservationId: firstAuth.reservationId, executionProof: { tx: '0x1' } });
+
+    const second = await policy.authorizeAndReserve({
+      runId: 'run-total', stepId: 'pay-2', nonce: 'pay-2',
+      action: step('pay', 'pay-2', 'pay-2', {
+        effects: { spends: [{ tokenId: '0x00', amount: '400' }], channels: [{ channelId: 'ch-7', operation: 'pay' }] },
+      }),
+      evidence: { simulation: { ok: true } },
+    });
+    expect(second.outcome).toBe('requires_human');
+    expect((second as { reason: string }).reason).toContain('no mandate authorized');
   });
 
   it('aborts failed steps and enforces the failure budget', async () => {

@@ -176,8 +176,8 @@ function compareDecimal(a: string, b: string): number {
 
 function assertActualWithinReserved(
   actual: ActualConsumptionV1,
-  reservedEffects?: StepEffects,
-  reservedUsageDeltas?: ReservedUsageDelta[],
+  reservedEffects: StepEffects | undefined,
+  reservedUsageDeltas: ReservedUsageDelta[],
 ): void {
   const reservedSpends = sumAmounts(reservedEffects?.spends ?? []);
   for (const [tokenId, amount] of sumAmounts(actual.spends)) {
@@ -201,25 +201,31 @@ function assertActualWithinReserved(
     }
   }
 
-  if (reservedUsageDeltas) {
-    const reservedByMandate = new Map(reservedUsageDeltas.map((u) => [u.mandateId, u.delta]));
-    for (const usage of actual.mandateUsage) {
-      const reserved = reservedByMandate.get(usage.mandateId);
-      if (!reserved) {
-        throw new Error(`settlement: mandate ${usage.mandateId} was not reserved`);
+  const reservedByMandate = new Map(reservedUsageDeltas.map((u) => [u.mandateId, u.delta]));
+  for (const usage of actual.mandateUsage) {
+    const reserved = reservedByMandate.get(usage.mandateId);
+    if (!reserved) {
+      throw new Error(`settlement: mandate ${usage.mandateId} was not reserved`);
+    }
+    if (!Number.isInteger(usage.count) || usage.count < 0) {
+      throw new Error(`settlement: mandate ${usage.mandateId} count must be a non-negative integer`);
+    }
+    if (usage.count > reserved.count) {
+      throw new Error(`settlement: mandate ${usage.mandateId} count ${usage.count} exceeds reserved ${reserved.count}`);
+    }
+    if (usage.amount !== undefined) {
+      assertDecimalString(usage.amount, `mandate ${usage.mandateId} amount`);
+      if (reserved.amount === undefined || compareDecimal(usage.amount, reserved.amount) > 0) {
+        throw new Error(`settlement: mandate ${usage.mandateId} amount ${usage.amount} exceeds reserved`);
       }
-      if (!Number.isInteger(usage.count) || usage.count < 0) {
-        throw new Error(`settlement: mandate ${usage.mandateId} count must be a non-negative integer`);
-      }
-      if (usage.count > reserved.count) {
-        throw new Error(`settlement: mandate ${usage.mandateId} count ${usage.count} exceeds reserved ${reserved.count}`);
-      }
-      if (usage.amount !== undefined) {
-        assertDecimalString(usage.amount, `mandate ${usage.mandateId} amount`);
-        if (reserved.amount === undefined || compareDecimal(usage.amount, reserved.amount) > 0) {
-          throw new Error(`settlement: mandate ${usage.mandateId} amount ${usage.amount} exceeds reserved`);
-        }
-      }
+    } else if (reserved.amount !== undefined) {
+      // RFC-022-A: an unmetered amount must never be interpreted as zero and
+      // silently release reserved mandate budget. Fail closed; the host can
+      // reconcile or report a measured amount.
+      throw new Error(
+        `settlement: mandate ${usage.mandateId} amount is required because `
+        + `the reservation reserved ${reserved.amount}`,
+      );
     }
   }
 }
@@ -227,8 +233,8 @@ function assertActualWithinReserved(
 /** Validate a settlement instruction against the reservation it settles. */
 export function assertSettlementInstruction(
   instruction: SettlementInstructionV1,
-  reservedEffects?: StepEffects,
-  reservedUsageDeltas?: ReservedUsageDelta[],
+  reservedEffects: StepEffects | undefined,
+  reservedUsageDeltas: ReservedUsageDelta[],
 ): void {
   if (instruction.schema !== 'totem:act:settlement/v1') {
     throw new Error(`settlement: unsupported schema ${String(instruction.schema)}`);

@@ -22,6 +22,12 @@ export interface EvaluateAuthorityParams {
   now: number;
   graceMs?: number;
   policyVersion?: string;
+  /**
+   * Authoritative usage delta, when the caller has already derived it from
+   * canonical operation effects. Falls back to `calculateUsageDelta(action)`
+   * (which reads `constraints.amount`) for callers that only have an intent.
+   */
+  usageDelta?: { count: number; amount?: string };
 }
 
 export interface EvaluateAuthorityResult {
@@ -43,7 +49,7 @@ export function evaluateAuthority(params: EvaluateAuthorityParams): EvaluateAuth
   } = params;
 
   const intentId = computeActionIntentId(action);
-  const usageDelta = calculateUsageDelta(action);
+  const usageDelta = params.usageDelta ?? calculateUsageDelta(action);
   const mandateBody = mandate.payload?.mandate as MandateBody | undefined;
 
   const mandateVerification = verifyMandate(mandate, identityResolver, now, graceMs ?? 0, mandateStatus);

@@ -977,6 +977,9 @@ permission to view the referenced material.
   (added the environment⊥control-origin invariant).
 - **Unchanged** — §1–§25 reuse rules, package-boundary constraints and the Phase-0-only
   authorisation. No production implementation is authorised by this amendment.
+- **Added §33 / Amendment D** — Episode provenance correspondence: `environment` and
+  `controlOrigin` are derived summaries of the covered activities; seal and verify reject a
+  contradiction (finding 6.3).
 
 ---
 
@@ -993,3 +996,33 @@ training/evaluation engine. Episode verification remains ProofGraph-free.
 This supersedes the "not yet authorised" clause in §25 for the thin package only. §22 Phase-0
 remains the basis for later phases and the broader domain; Outcome B/C remains available if the
 thin package proves duplicative.
+
+---
+
+## 33. Amendment D — Episode provenance correspondence (2026-12-11)
+
+The Episode's `environment` and `controlOrigin` are **summaries of the covered
+activities**, not independent labels. The §19 orthogonality invariant is
+preserved: environment is never inferred from control origin, or vice versa.
+
+Normative rules:
+
+- `deriveEnvironment(entries)` returns `unknown` if any activity is `unknown`;
+  the single declared mode when all activities agree; `hybrid` for any mixture
+  of `real`/`simulated`/`hybrid`; otherwise `unknown`.
+- `deriveControlOrigin(entries)` returns the single declared origin when all
+  activities agree, and `mixed` otherwise. A control handover is represented as
+  a `mixed` Episode, not by silently choosing one of the origins.
+- `sealEpisode` MUST refuse a summary that contradicts the records.
+- `verifyEpisodeEntries` MUST add `ENVIRONMENT_CLASSIFICATION_MISMATCH` and
+  `CONTROL_ORIGIN_CLASSIFICATION_MISMATCH` when the Episode metadata does not
+  match the covered records, even if the episode id was recomputed over the
+  forged metadata. A consumer MUST treat either reason as invalid evidence.
+
+This is a verification-semantics change, not new storage: the Episode id still
+binds the summary and the interval commitment. Synthetic activity can no longer
+be re-sealed as a `real` Episode and accepted by the Experience verifier alone.
+
+Implementation: `packages/experience/src/episode.ts`; tests in
+`tests/unit/experience/episode.test.ts` and
+`tests/experiment/evidence/evidence.test.mjs` (finding 6.3).

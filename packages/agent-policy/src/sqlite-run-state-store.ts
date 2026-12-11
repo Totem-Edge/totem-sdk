@@ -443,7 +443,7 @@ export class SqliteRunStateStore implements RunStateStore, GrantUsageStore {
         this.setMandateUsageStatus(tx, instruction.reservationId, 'unknown');
       }
 
-      assertSettlementInstruction(instruction, record.effects, record.usageDeltas);
+      assertSettlementInstruction(instruction, record.effects, record.usageDeltas ?? []);
 
       const reserved = sumReservedUsage(record.usageDeltas);
       const actualUsage = instruction.actual

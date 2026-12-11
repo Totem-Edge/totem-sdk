@@ -241,6 +241,9 @@ export class MemoryRunStateStore implements RunStateStore {
     res.status = 'committed';
     res.receipt = receipt;
     this.receipts.set(reservationId, receipt);
+    // RFC-022-A A21: the mandate usage row follows the reservation transition
+    // in both authorities (SQLite already did this).
+    this.setMandateUsageStatus(reservationId, 'committed');
 
     const run = this.runs.get(res.runId);
     if (run) {
@@ -265,6 +268,7 @@ export class MemoryRunStateStore implements RunStateStore {
     if (res.status !== 'reserved') return;
     res.status = 'aborted';
     res.abortReason = reason;
+    this.setMandateUsageStatus(reservationId, 'aborted');
     const run = this.runs.get(res.runId);
     if (run) {
       run.totals.abortedSteps += 1;
@@ -304,6 +308,7 @@ export class MemoryRunStateStore implements RunStateStore {
       if (res.status === 'reserved' && now > res.expiresAt) {
         // Outcome-unknown — hold the budget until the host reconciles.
         res.status = 'unknown';
+        this.setMandateUsageStatus(res.reservationId, 'unknown');
         if (res.abortReason === undefined) res.abortReason = 'reservation expired';
       }
       if (res.status === 'unknown') {
@@ -328,6 +333,7 @@ export class MemoryRunStateStore implements RunStateStore {
     if (outcome === 'definitely-not-executed') {
       res.status = 'aborted';
       res.abortReason = opts?.reason ?? 'reconciled: definitely not executed';
+      this.setMandateUsageStatus(reservationId, 'aborted');
       const run = this.runs.get(res.runId);
       if (run) {
         run.totals.abortedSteps += 1;
@@ -350,6 +356,9 @@ export class MemoryRunStateStore implements RunStateStore {
     res.status = 'committed';
     res.receipt = receipt;
     this.receipts.set(reservationId, receipt);
+    // RFC-022-A A21: the mandate usage row follows the reservation transition
+    // in both authorities (SQLite already did this).
+    this.setMandateUsageStatus(reservationId, 'committed');
 
     const run = this.runs.get(res.runId);
     if (run) {
@@ -385,7 +394,7 @@ export class MemoryRunStateStore implements RunStateStore {
       res.abortReason = 'reservation expired';
     }
 
-    assertSettlementInstruction(instruction, res.effects, res.usageDeltas);
+    assertSettlementInstruction(instruction, res.effects, res.usageDeltas ?? []);
 
     const reserved = sumReservedUsage(res.usageDeltas);
     const actualUsage = instruction.actual
@@ -495,6 +504,18 @@ export class MemoryRunStateStore implements RunStateStore {
 
   async getMandateUsage(reservationId: string): Promise<RunMandateUsage[]> {
     return (this.mandateUsage.get(reservationId) ?? []).map((u) => ({ ...u }));
+  }
+
+  /** Keep the mandate usage row in lock-step with its reservation. */
+  private setMandateUsageStatus(
+    reservationId: string,
+    status: RunMandateUsage['status'],
+  ): void {
+    const rows = this.mandateUsage.get(reservationId);
+    if (!rows) {
+      throw new Error(`reservation ${reservationId} has no mandate usage rows`);
+    }
+    this.mandateUsage.set(reservationId, rows.map((u) => ({ ...u, status })));
   }
 }
 

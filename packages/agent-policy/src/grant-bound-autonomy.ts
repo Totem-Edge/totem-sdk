@@ -241,7 +241,7 @@ export class GrantBoundAutonomyPolicy {
     for (const mandateId of run.grantProofIds) {
       const mandate = await this.mandateResolver(mandateId);
       if (!mandate) continue;
-      const evalResult = await this.evaluateMandate(mandate, params.action, run, now);
+      const evalResult = await this.evaluateMandate(mandateId, mandate, params.action, run, now);
       if (!evalResult) continue;
       authorizedGrantIds.push(mandateId);
       decisionIds.push(evalResult.decisionId);
@@ -372,6 +372,11 @@ export class GrantBoundAutonomyPolicy {
   }
 
   private async evaluateMandate(
+    /**
+     * The run's grant-proof reference, not the signed proof's `proofId`: the
+     * reservation, receipts and mandate-usage rows all key on this id (6.4).
+     */
+    mandateRefId: string,
     mandate: SignedProof,
     action: CanonicalAgentAction,
     run: RunStateSnapshot,
@@ -380,16 +385,32 @@ export class GrantBoundAutonomyPolicy {
     const mandateBody = mandate.payload?.mandate as { scope?: string; constraints?: unknown[]; usageLimit?: unknown } | undefined;
     if (!mandateBody) return undefined;
 
-    const mandateId = mandate.proofId;
+    const mandateId = mandateRefId;
     const receipts = await this.stateStore.listStepReceipts(run.runId);
     const mandateReceipts = receipts.filter((r) => r.mandateIds.includes(mandateId));
+    // Read the per-mandate usage row, not just the receipt count: this is the
+    // persisted count+amount that `maxTotal` must be evaluated against.
     const usageSnapshot = snapshotFromUsage(
-      mandateReceipts.map((r, i) => ({
-        usageId: `${r.reservationId}:${i}`,
-        mandateProofId: mandateId,
-        intentId: r.actionDigest,
-        usedAt: r.committedAt,
-        countsToward: { count: 1 },
+      await Promise.all(mandateReceipts.map(async (r, i) => {
+        const rows = await this.stateStore.getMandateUsage(r.reservationId);
+        const row = rows.find((u) => u.mandateId === mandateId);
+        if (!row) {
+          // A committed receipt without its mandate usage row is an invariant
+          // violation, not a legacy row to round up as count 1.
+          throw new Error(
+            `committed receipt ${r.reservationId} has no mandate usage row for ${mandateId}`,
+          );
+        }
+        return {
+          usageId: `${r.reservationId}:${i}`,
+          mandateProofId: mandateId,
+          intentId: r.actionDigest,
+          usedAt: r.committedAt,
+          countsToward: {
+            count: row.count,
+            ...(row.amount !== undefined ? { amount: row.amount } : {}),
+          },
+        };
       })),
       now,
       mandateBody.usageLimit as never,
@@ -404,6 +425,10 @@ export class GrantBoundAutonomyPolicy {
       nonce: action.nonce,
     };
     const mandateStatus = this.mandateStatusResolver ? await this.mandateStatusResolver() : undefined;
+    // The runtime's canonical action carries verified spend effects — the
+    // authoritative usage amount. Never fall back to an agent-supplied
+    // `constraints.amount` on this path.
+    const effectUsage = mandateUsageDelta(action.effects) ?? { count: 1 };
     const { decision, usageDelta } = evaluateAuthority({
       action: identityAction,
       mandate,
@@ -411,6 +436,7 @@ export class GrantBoundAutonomyPolicy {
       usageSnapshot,
       mandateStatus,
       now,
+      usageDelta: effectUsage,
     });
     if (!decision.allowed) return undefined;
     return { decisionId: decision.decisionId, usageDelta };
@@ -432,6 +458,19 @@ function fromScaled(n: bigint): string {
 
 export function accumulateAmount(a: string | undefined, b: string): string {
   return fromScaled(toScaled(a ?? '0') + toScaled(b));
+}
+
+/**
+ * Derive the mandate usage delta from the canonical, verified effects. Returns
+ * undefined when the action has no spends, in which case the caller falls back
+ * to `calculateUsageDelta(action)` (`constraints.amount`).
+ */
+export function mandateUsageDelta(effects: StepEffects): { count: number; amount?: string } | undefined {
+  const spends = effects.spends ?? [];
+  if (spends.length === 0) return undefined;
+  let amount = '0';
+  for (const spend of spends) amount = accumulateAmount(amount, spend.amount);
+  return { count: 1, amount };
 }
 
 function spentByTokenOf(spends: Array<{ tokenId: string; amount: string }>): Record<string, string> {

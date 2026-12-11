@@ -1,5 +1,8 @@
 import { createJournal, MemoryStore } from '@totemsdk/storage';
 import {
+  computeEpisodeId,
+  deriveControlOrigin,
+  deriveEnvironment,
   sealEpisode,
   verifyEpisode,
   verifyEpisodeEntries,
@@ -19,12 +22,14 @@ function makeJournal(id: string) {
 function activity(
   kind: ExperienceActivity['kind'],
   at: number,
+  overrides: Partial<ExperienceActivity> = {},
 ): ExperienceActivity {
   return {
     kind,
     clock: { clockDomainId: 'clock.wall', at, uncertaintyMs: 50 },
     controlOrigin: 'human-demonstration',
     environment: 'real',
+    ...overrides,
   };
 }
 
@@ -171,6 +176,82 @@ describe('Experience Episode', () => {
     const result = await verifyEpisode(journal, 'exp.anon2', episode);
     expect(result.valid).toBe(false);
     expect(result.reasons).toContain('ACTOR_DISCLOSURE_CONTRADICTION');
+  });
+
+  it('refuses to seal synthetic records as a real Episode', async () => {
+    const journal = makeJournal('exp.synthetic');
+    await journal.append(activity('observation', NOW, { environment: 'simulated' }));
+
+    await expect(sealEpisode(journal, {
+      journalId: 'exp.synthetic',
+      sessionId: 'session-1',
+      fromSeq: 1,
+      toSeq: 1,
+      controlOrigin: 'human-demonstration',
+      environment: 'real',
+      clockDomains: [CLOCK],
+      sealedAt: NOW + 1,
+    })).rejects.toThrow(/contradicts its records/);
+  });
+
+  it('detects a forged real Episode even with a recomputed episode id', async () => {
+    const journal = makeJournal('exp.forged');
+    await journal.append(activity('observation', NOW, { environment: 'simulated' }));
+    const genuine = await sealEpisode(journal, {
+      journalId: 'exp.forged',
+      sessionId: 'session-1',
+      fromSeq: 1,
+      toSeq: 1,
+      controlOrigin: 'human-demonstration',
+      environment: 'simulated',
+      clockDomains: [CLOCK],
+      sealedAt: NOW + 1,
+    });
+    const forged = {
+      ...genuine,
+      environment: 'real' as const,
+    };
+    forged.episodeId = computeEpisodeId(
+      forged.sessionId,
+      forged.journalId,
+      forged.intervalDigest,
+      forged.controlOrigin,
+      forged.environment,
+      forged.actorDisclosure,
+    );
+
+    const entries = await journal.read(1, 1);
+    const result = verifyEpisodeEntries('exp.forged', entries, forged);
+    expect(result.valid).toBe(false);
+    expect(result.reasons).toContain('ENVIRONMENT_CLASSIFICATION_MISMATCH');
+  });
+
+  it('derives hybrid for mixed real and simulated activity', async () => {
+    const journal = makeJournal('exp.hybrid');
+    await journal.append(activity('observation', NOW, { environment: 'real' }));
+    await journal.append(activity('observation', NOW + 1, { environment: 'simulated' }));
+    const entries = await journal.read(1, 2);
+    expect(deriveEnvironment(entries)).toBe('hybrid');
+
+    const episode = await sealEpisode(journal, {
+      journalId: 'exp.hybrid',
+      sessionId: 'session-1',
+      fromSeq: 1,
+      toSeq: 2,
+      controlOrigin: 'human-demonstration',
+      environment: 'hybrid',
+      clockDomains: [CLOCK],
+      sealedAt: NOW + 2,
+    });
+    expect((await verifyEpisode(journal, 'exp.hybrid', episode)).valid).toBe(true);
+  });
+
+  it('derives mixed control origin when the covered activities change origin', async () => {
+    const journal = makeJournal('exp.origin');
+    await journal.append(activity('observation', NOW, { controlOrigin: 'human-demonstration' }));
+    await journal.append(activity('observation', NOW + 1, { controlOrigin: 'autonomous' }));
+    const entries = await journal.read(1, 2);
+    expect(deriveControlOrigin(entries)).toBe('mixed');
   });
 
   it('keeps an incomplete interval explicitly incomplete', async () => {

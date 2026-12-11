@@ -78,6 +78,36 @@ export function deriveActorDisclosure(
   return entries.some((entry) => entry.record.actorRef !== undefined) ? 'disclosed' : 'none';
 }
 
+/**
+ * RFC-047 §19/§26.3 (Amendment D): the Episode's environment is a summary of
+ * the activities it covers, never an independent label. A synthetic interval
+ * cannot be re-sealed as `real`.
+ */
+export function deriveEnvironment(
+  entries: readonly JournalEntry<ExperienceActivity>[],
+): EnvironmentMode {
+  const modes = new Set(entries.map((entry) => entry.record.environment));
+  if (modes.has('unknown')) return 'unknown';
+  if (modes.size === 1) return [...modes][0]!;
+  // Any mixture of real and simulated activity is a hybrid Episode. A mix that
+  // includes hybrid is also hybrid.
+  if (modes.has('hybrid') || (modes.has('real') && modes.has('simulated'))) return 'hybrid';
+  return 'unknown';
+}
+
+/**
+ * RFC-047 §19: control origin may change during an Episode. A single declared
+ * origin is only valid when every covered activity agrees; otherwise the
+ * Episode must say `mixed`.
+ */
+export function deriveControlOrigin(
+  entries: readonly JournalEntry<ExperienceActivity>[],
+): ControlOrigin {
+  const origins = new Set(entries.map((entry) => entry.record.controlOrigin));
+  if (origins.size === 1) return [...origins][0]!;
+  return 'mixed';
+}
+
 export interface SealEpisodeInput {
   journalId: string;
   sessionId: string;
@@ -106,6 +136,21 @@ export async function sealEpisode(
   const entries = await journal.read(input.fromSeq, input.toSeq);
   if (entries.length === 0) {
     throw new Error('episode interval contains no journal entries');
+  }
+
+  // RFC-047 Amendment D: the Episode summary must agree with its records.
+  // This is enforced at seal time and re-checked by the verifier.
+  const derivedEnvironment = deriveEnvironment(entries);
+  if (input.environment !== derivedEnvironment) {
+    throw new Error(
+      `episode environment '${input.environment}' contradicts its records ('${derivedEnvironment}')`,
+    );
+  }
+  const derivedControlOrigin = deriveControlOrigin(entries);
+  if (input.controlOrigin !== derivedControlOrigin) {
+    throw new Error(
+      `episode controlOrigin '${input.controlOrigin}' contradicts its records ('${derivedControlOrigin}')`,
+    );
   }
 
   const intervalDigest = computeIntervalDigest(input.journalId, entries);
@@ -157,6 +202,16 @@ export function verifyEpisodeEntries(
 
   if (episode.journalId !== journalId) reasons.push('JOURNAL_MISMATCH');
   if (entries.length !== episode.interval.recordCount) reasons.push('RECORD_COUNT_MISMATCH');
+
+  // RFC-047 Amendment D: a commitment recomputed under the Episode's own
+  // metadata is not enough. The metadata must match the covered records, so
+  // synthetic activity cannot be re-sealed as real.
+  if (episode.environment !== deriveEnvironment(entries)) {
+    reasons.push('ENVIRONMENT_CLASSIFICATION_MISMATCH');
+  }
+  if (episode.controlOrigin !== deriveControlOrigin(entries)) {
+    reasons.push('CONTROL_ORIGIN_CLASSIFICATION_MISMATCH');
+  }
 
   const intervalDigest = computeIntervalDigest(journalId, entries);
   if (intervalDigest !== episode.intervalDigest) reasons.push('INTERVAL_DIGEST_MISMATCH');

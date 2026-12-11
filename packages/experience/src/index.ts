@@ -33,6 +33,8 @@ export {
   computeIntervalDigest,
   computeEpisodeId,
   deriveActorDisclosure,
+  deriveEnvironment,
+  deriveControlOrigin,
   sealEpisode,
   verifyEpisode,
   verifyEpisodeEntries,
