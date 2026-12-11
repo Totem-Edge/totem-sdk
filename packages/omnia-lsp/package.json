@@ -1,6 +1,6 @@
 {
   "name": "@totemsdk/omnia-lsp",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Omnia Liquidity Service Provider protocol — signed provider manifests, capacity quotes and deterministic ranking",
   "main": "dist/cjs/index.js",
   "types": "dist/cjs/index.d.ts",

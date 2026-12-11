@@ -1,6 +1,6 @@
 {
   "name": "@totemsdk/minima-rpc",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Fetch-based Totem/Minima RPC client \u2014 Bare/Pear/Node/browser compatible",
   "type": "module",
   "main": "dist/cjs/index.js",

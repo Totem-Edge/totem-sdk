@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — 2026-12-11 release train
+
+- **Mandate enforcement (P0/P1):** `agent-policy@0.7.0` now derives mandate
+  usage from verified spend effects, enforces `maxTotal`, and keeps in-memory
+  and SQLite mandate rows in parity after commit/abort/expiry/reconciliation.
+  `authority@1.1.0` accepts an authoritative usage delta from the policy.
+  `settle-actual` fails closed when a reserved amount is unmetered.
+- **Experience provenance (P0):** `experience@0.4.0` derives Episode
+  `environment`/`controlOrigin` from covered records, rejects inconsistent
+  seals, and fails verification with classification-mismatch reasons
+  (RFC-047 Amendment D).
+- **RFC-068 onion routing:** `omnia-router@0.8.0` adds the classical onion
+  codec, blinded receiving paths and authenticated failure packets;
+  `omnia-relay@0.13.0` forwards onion layers. Classical profile only — not
+  post-quantum confidential, traffic-analysis resistant or anonymous.
+- **R3 audit remediation:** `omnia@3.0.0-rc.3`, `omnia-host@0.17.1`,
+  `proof-anchor@0.1.0`, `proofgraph@1.1.3`, `chain-provider@0.6.1`,
+  `vtxo@0.12.2`, `liquidity-bond@0.5.2`, `omnia-pool@0.8.2`,
+  `omnia-lsp@0.2.1`, `omnia-lsp-provider@0.2.1`, `claim@0.1.1`,
+  `core@1.8.1`, `minima-rpc@0.5.2`, `tx-builder@0.4.2` and the remaining
+  family patches carry the closed R3 findings and their regression tests.
+- **Dependency-range carriers:** `act-core@0.6.2`, `connect@3.3.4`,
+  `edge@1.7.2`, `edge-ros2@0.3.1` are republished so their published ranges
+  accept `agent-policy@0.7.0`, `omnia@3.0.0-rc.3` and `omnia-router@0.8.0`.
+- **Edge/integration line:** `edge-ble@0.4.0`, `edge-mesh@0.2.1`,
+  `eefi@0.4.0`, `storage@0.4.1`, `intelligence@0.3.1`, `qvac@0.3.2`,
+  `recursive-mast@0.4.1`, `p2p-hub@0.1.2`, plus the pending
+  `act-training@0.1.1`, `edge-ocpp@0.2.1` and `edge-mavlink@0.2.1` tags.
+- **Breaking note:** the mandate amount enforcement and Episode provenance
+  verification change authorisation/verification outcomes. Pre-release; no
+  compatibility or migration shims.
+
 ### Changed — family re-release for the current dependency lines (2026-12-06)
 
 31 packages are republished as patch releases so their published dependency

@@ -1046,7 +1046,7 @@
         },
         "assertSettlementInstruction": {
           "kind": "function",
-          "signature": "assertSettlementInstruction(instruction: SettlementInstructionV1, reservedEffects?: StepEffects, reservedUsageDeltas?: ReservedUsageDelta[]): void",
+          "signature": "assertSettlementInstruction(instruction: SettlementInstructionV1, reservedEffects: StepEffects | undefined, reservedUsageDeltas: ReservedUsageDelta[]): void",
           "doc": "Validate a settlement instruction against the reservation it settles."
         },
         "sumReservedUsage": {
@@ -3320,6 +3320,11 @@
           "kind": "function",
           "signature": "minimaTransactionFromJson(json: string): MinimaTransaction",
           "doc": "Convert the legacy JSON transaction shape into the TS object shape."
+        },
+        "minimaCoinFromJson": {
+          "kind": "function",
+          "signature": "minimaCoinFromJson(input: unknown): MinimaCoin",
+          "doc": "Convert one node JSON coin into the serializable `MinimaCoin` shape."
         },
         "serializeTransactionWasm": {
           "kind": "const",
@@ -8289,6 +8294,16 @@
           "kind": "function",
           "signature": "deriveActorDisclosure(entries: readonly JournalEntry<ExperienceActivity>[]): ActorDisclosure",
           "doc": "Derive disclosure from the records: any actorRef means `disclosed`."
+        },
+        "deriveEnvironment": {
+          "kind": "function",
+          "signature": "deriveEnvironment(entries: readonly JournalEntry<ExperienceActivity>[]): EnvironmentMode",
+          "doc": "RFC-047 §19/§26.3 (Amendment D): the Episode's environment is a summary of\nthe activities it covers, never an independent label. A synthetic interval\ncannot be re-sealed as `real`."
+        },
+        "deriveControlOrigin": {
+          "kind": "function",
+          "signature": "deriveControlOrigin(entries: readonly JournalEntry<ExperienceActivity>[]): ControlOrigin",
+          "doc": "RFC-047 §19: control origin may change during an Episode. A single declared\norigin is only valid when every covered activity agrees; otherwise the\nEpisode must say `mixed`."
         },
         "sealEpisode": {
           "kind": "function",
@@ -14172,6 +14187,16 @@
           "kind": "interface",
           "signature": "export interface TotpOptions"
         },
+        "computeOmniaChannelAnchorSubject": {
+          "kind": "function",
+          "signature": "computeOmniaChannelAnchorSubject(channel: Pick<OmniaChannel, \"fundingTxId\" | \"fundingCoinId\" | \"parties\">, chainId?: string): string",
+          "doc": "Deterministic subject for an Omnia channel's funding fact."
+        },
+        "computeOmniaTransactionAnchorSubject": {
+          "kind": "function",
+          "signature": "computeOmniaTransactionAnchorSubject(txId: string, chainId?: string): string",
+          "doc": "Deterministic subject for an Omnia transaction anchor."
+        },
         "createTotemNodeAdapter": {
           "kind": "function",
           "signature": "createTotemNodeAdapter(options: TotemNodeAdapterOptions): TotemNodeAdapter"
@@ -15743,7 +15768,115 @@
         },
         "PeelResult": {
           "kind": "type",
-          "signature": "export type PeelResult = /** This node is the recipient — no onward hop. */ | { kind: 'final' } /** Forward to `next`"
+          "signature": "export type PeelResult = /** This node is the recipient — no onward hop. */ | { kind: 'final'"
+        },
+        "EnvelopeBuildContext": {
+          "kind": "interface",
+          "signature": "export interface EnvelopeBuildContext",
+          "doc": "RFC-068 sender context. The cleartext codec ignores it; the onion codec\nrequires a payment id and the destination hops' onion public keys."
+        },
+        "EnvelopePeelContext": {
+          "kind": "interface",
+          "signature": "export interface EnvelopePeelContext",
+          "doc": "RFC-068 forwarder context."
+        },
+        "EnvelopePeelSelf": {
+          "kind": "interface",
+          "signature": "export interface EnvelopePeelSelf"
+        },
+        "createOnionRoutingCodec": {
+          "kind": "function",
+          "signature": "createOnionRoutingCodec(): OnionRoutingCodec"
+        },
+        "generateOnionKeyPair": {
+          "kind": "function",
+          "signature": "generateOnionKeyPair(): OnionKeyPair"
+        },
+        "onionPublicKey": {
+          "kind": "function",
+          "signature": "onionPublicKey(privateKey: string): string"
+        },
+        "createBlindedPath": {
+          "kind": "function",
+          "signature": "createBlindedPath(params: CreateBlindedPathParams): string"
+        },
+        "parseBlindedPath": {
+          "kind": "function",
+          "signature": "parseBlindedPath(value: string): BlindedPath"
+        },
+        "verifyBlindedId": {
+          "kind": "function",
+          "signature": "verifyBlindedId(params: { blindedId: string; receiverId: string; paymentId: string; expiresAtBlock: bigint; }): boolean"
+        },
+        "createOnionFailurePacket": {
+          "kind": "function",
+          "signature": "createOnionFailurePacket(params: { code: string; failureKey: string; paymentId: string; }): string",
+          "doc": "Build a bounded failure packet. It carries only a code and a tag derived from\nthe failing layer's key, so a peer cannot learn the downstream route from it."
+        },
+        "matchOnionFailure": {
+          "kind": "function",
+          "signature": "matchOnionFailure(params: { packet: string; paymentId: string; failureKeys: string[]; }): MatchedOnionFailure | null",
+          "doc": "Identify which layer produced a failure packet. The sender supplies the\nper-hop failure keys it retained while building the route; only the matching\nhop's tag verifies."
+        },
+        "OnionEnvelopeError": {
+          "kind": "class",
+          "signature": "export class OnionEnvelopeError extends Error"
+        },
+        "ONION_PROFILE": {
+          "kind": "const",
+          "signature": "ONION_PROFILE = 'omnia.routing.onion.classical.v1'"
+        },
+        "BLINDED_PROFILE": {
+          "kind": "const",
+          "signature": "BLINDED_PROFILE = 'omnia.routing.blinded.classical.v1'"
+        },
+        "ONION_PREFIX": {
+          "kind": "const",
+          "signature": "ONION_PREFIX = 'onion1.'"
+        },
+        "BLINDED_PREFIX": {
+          "kind": "const",
+          "signature": "BLINDED_PREFIX = 'blind1.'"
+        },
+        "ONION_FAILURE_PREFIX": {
+          "kind": "const",
+          "signature": "ONION_FAILURE_PREFIX = 'onionfail1.'"
+        },
+        "OnionRoutingCodec": {
+          "kind": "interface",
+          "signature": "export interface OnionRoutingCodec extends RoutingEnvelopeCodec"
+        },
+        "OnionBuiltEnvelope": {
+          "kind": "interface",
+          "signature": "export interface OnionBuiltEnvelope"
+        },
+        "OnionKeyPair": {
+          "kind": "interface",
+          "signature": "export interface OnionKeyPair"
+        },
+        "BlindedPath": {
+          "kind": "interface",
+          "signature": "export interface BlindedPath"
+        },
+        "CreateBlindedPathParams": {
+          "kind": "interface",
+          "signature": "export interface CreateBlindedPathParams"
+        },
+        "OnionFailure": {
+          "kind": "interface",
+          "signature": "export interface OnionFailure"
+        },
+        "MatchedOnionFailure": {
+          "kind": "interface",
+          "signature": "export interface MatchedOnionFailure"
+        },
+        "OnionErrorCode": {
+          "kind": "type",
+          "signature": "export type OnionErrorCode = | 'unsupported-profile' | 'malformed' | 'decrypt-failed' | 'expired' | 'missing-key' | 'too-large' | 'bad-route' | 'replay-domain'"
+        },
+        "OnionRoute": {
+          "kind": "type",
+          "signature": "export type OnionRoute = Route"
         },
         "createDurableRouterLedger": {
           "kind": "function",
@@ -16884,6 +17017,39 @@
           "kind": "function",
           "signature": "recomputeGraphId(graph: { nodes: ProofGraphNode[]; edges: ProofGraphEdge[]; }): string"
         },
+        "DEFAULT_ANCHOR_CHAIN_ID": {
+          "kind": "const",
+          "signature": "DEFAULT_ANCHOR_CHAIN_ID = 'minima'",
+          "doc": "The SDK is Minima-native; a caller may still name a test chain explicitly."
+        },
+        "computeAnchorSubjectId": {
+          "kind": "function",
+          "signature": "computeAnchorSubjectId(input: AnchorSubjectInput): string",
+          "doc": "Derive the content-addressed subject id for one anchor fact."
+        },
+        "buildAnchorSubject": {
+          "kind": "function",
+          "signature": "buildAnchorSubject(input: AnchorSubjectInput & { label?: string; }): AnchorSubjectBinding",
+          "doc": "Build the subject node data from the binding fields. The `subjectId` label is\nretained only for human queries; it is never the edge target."
+        },
+        "subjectIdFromNodeData": {
+          "kind": "function",
+          "signature": "subjectIdFromNodeData(data: Record<string, unknown> | undefined): string | null",
+          "doc": "Recompute the subject id from a subject node's own binding fields."
+        },
+        "verifyAnchorSubjectBindings": {
+          "kind": "function",
+          "signature": "verifyAnchorSubjectBindings(graph: Pick<ProofGraph, \"nodes\" | \"edges\">): { valid: boolean; invalid: string[]; }",
+          "doc": "Recompute every `supports` binding and report anchors whose edge target is\nnot the hash of the subject node's fields. This is the recompute-on-verify\nhalf of R3-ANC-11: a graph that was imported or assembled elsewhere cannot\nsmuggle a free-text subject past the verifier."
+        },
+        "AnchorSubjectInput": {
+          "kind": "interface",
+          "signature": "export interface AnchorSubjectInput"
+        },
+        "AnchorSubjectBinding": {
+          "kind": "interface",
+          "signature": "export interface AnchorSubjectBinding"
+        },
         "createProofGraph": {
           "kind": "function",
           "signature": "createProofGraph(metadata?: Record<string, unknown>): ProofGraph",
@@ -16996,7 +17162,7 @@
         "findAnchorsForSubject": {
           "kind": "function",
           "signature": "findAnchorsForSubject(graph: ProofGraph, subjectId: string): ProofGraphNode[]",
-          "doc": "Anchors that support a domain fact (Omnia channel, VTXO pool, ...)."
+          "doc": "Anchors that support a domain fact (Omnia channel, VTXO pool, ...).\n\nR3-ANC-11: an edge only counts when the subject node's own binding fields\nhash to the edge target. A forged or imported edge that points at free text\nis ignored, not reported as support."
         },
         "getUnconfirmedAnchors": {
           "kind": "function",
@@ -20333,6 +20499,11 @@
           "kind": "function",
           "signature": "minimaTransactionFromJson(json: string): MinimaTransaction",
           "doc": "Convert the legacy JSON transaction shape into the TS object shape."
+        },
+        "minimaCoinFromJson": {
+          "kind": "function",
+          "signature": "minimaCoinFromJson(input: unknown): MinimaCoin",
+          "doc": "Convert one node JSON coin into the serializable `MinimaCoin` shape."
         },
         "serializeTransactionWasm": {
           "kind": "const",
