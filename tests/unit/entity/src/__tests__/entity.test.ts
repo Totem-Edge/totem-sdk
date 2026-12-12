@@ -340,6 +340,67 @@ describe('RFC-056 entity projection', () => {
     expect(resolution.errors.join(' ')).toMatch(/not verified/);
   });
 
+  it('available projection honours maxDisclosureLevel', async () => {
+    const resolution = await resolveEntity({ identity: claims.graph }, { asOf: 2000 });
+    const view = projectEntity(resolution, { mode: 'available', maxDisclosureLevel: 2 });
+
+    expect(view.disclosureLevel).toBe(2);
+    expect(view.disclosed).toEqual(['root', 'identity']);
+    expect(view.withheld).toEqual(['manifest', 'claims', 'authority']);
+    expect(view.claims).toBeUndefined();
+  });
+
+  it('discloses a manifest only when it binds to the resolved identity', async () => {
+    const seed = testSeed(51);
+    const tree = manifestTree(seed);
+    const root = scriptToAddress(scriptFromWotsPk(tree.getPublicKey()));
+    const document = createIdentityDocument({
+      kind: 'service',
+      rootAddress: root,
+      controllerAddress: root,
+    });
+    const manifest: Manifest = {
+      type: 'edge-service',
+      serviceId: 'svc-bound-1',
+      name: 'Bound Service',
+      version: '1.0.0',
+      operatorAddress: root,
+      serviceType: 'sensor',
+      description: 'bound',
+      capabilities: ['telemetry:read'],
+      tags: ['sensor'],
+    };
+    const signed = await signManifest(manifest, tree, 0);
+    const resolution = await resolveEntity(
+      { identity: { document, claims: [] }, manifest: signed },
+      { asOf: signed.signedAt },
+    );
+
+    expect(resolution.status.manifest).toBe('known');
+    const view = projectEntity(resolution, {
+      mode: 'purpose-bound',
+      purposes: ['capabilities'],
+    });
+    expect(view.manifest?.manifestId).toBeTruthy();
+    expect(view.manifest?.name).toBe('Bound Service');
+  });
+
+  it('reports duplicate authority grant ids instead of disclosing both', async () => {
+    const resolution = await resolveEntity(
+      {
+        identity: claims.graph,
+        authority: [
+          validGrant(claims.graph.document.id),
+          validGrant(claims.graph.document.id),
+        ],
+      },
+      { asOf: 2000 },
+    );
+
+    expect(resolution.authority).toHaveLength(1);
+    expect(resolution.errors.join(' ')).toMatch(/duplicate authority grant id/);
+  });
+
   it('view digest is deterministic and key-order independent', async () => {
     const resolution = await resolveEntity({ identity: claims.graph }, { asOf: 2000 });
     const first = projectEntity(resolution, { mode: 'available' });

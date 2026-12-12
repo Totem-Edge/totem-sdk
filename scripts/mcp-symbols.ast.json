@@ -8293,7 +8293,7 @@
         "deriveActorDisclosure": {
           "kind": "function",
           "signature": "deriveActorDisclosure(entries: readonly JournalEntry<ExperienceActivity>[]): ActorDisclosure",
-          "doc": "Derive disclosure from the records: any actorRef means `disclosed`."
+          "doc": "Derive disclosure from the records: no refs is `none`, all refs are\npseudonyms is `pseudonymous`, otherwise `disclosed`."
         },
         "deriveEnvironment": {
           "kind": "function",
@@ -8304,6 +8304,11 @@
           "kind": "function",
           "signature": "deriveControlOrigin(entries: readonly JournalEntry<ExperienceActivity>[]): ControlOrigin",
           "doc": "RFC-047 §19: control origin may change during an Episode. A single declared\norigin is only valid when every covered activity agrees; otherwise the\nEpisode must say `mixed`."
+        },
+        "PSEUDONYM_NAMESPACE": {
+          "kind": "const",
+          "signature": "PSEUDONYM_NAMESPACE = 'pseudonym'",
+          "doc": "Same-actor pseudonyms use this ActorRef namespace. A pseudonymous Episode may\ncarry these refs; a disclosed Episode must carry at least one non-pseudonym\nactor."
         },
         "sealEpisode": {
           "kind": "function",
@@ -8326,6 +8331,14 @@
         "EpisodeVerification": {
           "kind": "interface",
           "signature": "export interface EpisodeVerification"
+        },
+        "createExperienceSession": {
+          "kind": "function",
+          "signature": "createExperienceSession(input: CreateExperienceSessionInput): ExperienceSession"
+        },
+        "CreateExperienceSessionInput": {
+          "kind": "interface",
+          "signature": "export interface CreateExperienceSessionInput"
         },
         "Journal": {
           "kind": "interface",

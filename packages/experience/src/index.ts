@@ -35,11 +35,14 @@ export {
   deriveActorDisclosure,
   deriveEnvironment,
   deriveControlOrigin,
+  PSEUDONYM_NAMESPACE,
   sealEpisode,
   verifyEpisode,
   verifyEpisodeEntries,
 } from './episode.js';
 export type { SealEpisodeInput, EpisodeVerification } from './episode.js';
+export { createExperienceSession } from './session.js';
+export type { CreateExperienceSessionInput } from './session.js';
 
 export type { Journal, JournalEntry, JournalOptions } from '@totemsdk/storage';
 export { JOURNAL_RECORD_VERSION } from '@totemsdk/storage';

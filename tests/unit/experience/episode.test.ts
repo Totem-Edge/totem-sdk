@@ -1,8 +1,15 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createJournal, MemoryStore } from '@totemsdk/storage';
+import { FileStore } from '@totemsdk/storage/fs';
 import {
   computeEpisodeId,
+  createExperienceSession,
+  deriveActorDisclosure,
   deriveControlOrigin,
   deriveEnvironment,
+  PSEUDONYM_NAMESPACE,
   sealEpisode,
   verifyEpisode,
   verifyEpisodeEntries,
@@ -32,6 +39,39 @@ function activity(
     ...overrides,
   };
 }
+
+describe('Experience Session', () => {
+  it('composes a session and rejects duplicate clock domains', () => {
+    const session = createExperienceSession({
+      sessionId: 'session-1',
+      journalId: 'journal-1',
+      startedAt: NOW,
+      clockDomains: [CLOCK],
+    });
+    expect(session).toMatchObject({
+      sessionId: 'session-1',
+      journalId: 'journal-1',
+      startedAt: NOW,
+      clockDomains: [CLOCK],
+    });
+
+    expect(() => createExperienceSession({
+      sessionId: 'session-1',
+      journalId: 'journal-1',
+      clockDomains: [CLOCK, CLOCK],
+    })).toThrow(/duplicate clock domain/);
+    expect(() => createExperienceSession({
+      sessionId: '',
+      journalId: 'journal-1',
+      clockDomains: [CLOCK],
+    })).toThrow(/sessionId/);
+    expect(() => createExperienceSession({
+      sessionId: 'session-1',
+      journalId: 'journal-1',
+      clockDomains: [],
+    })).toThrow(/at least one clock domain/);
+  });
+});
 
 describe('Experience Episode', () => {
   it('seals and verifies a bounded interval', async () => {
@@ -252,6 +292,91 @@ describe('Experience Episode', () => {
     await journal.append(activity('observation', NOW + 1, { controlOrigin: 'autonomous' }));
     const entries = await journal.read(1, 2);
     expect(deriveControlOrigin(entries)).toBe('mixed');
+  });
+
+  it('seals and verifies across a durable filesystem journal restart', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'totem-experience-'));
+    try {
+      const journal = createJournal<ExperienceActivity>(new FileStore(dir), {
+        namespace: 'totem_journal:durable:',
+      });
+      await journal.append(activity('observation', NOW));
+      await journal.append(activity('authorization-reference', NOW + 1000));
+      const episode = await sealEpisode(journal, {
+        journalId: 'exp.durable',
+        sessionId: 'session-1',
+        fromSeq: 1,
+        toSeq: 2,
+        controlOrigin: 'human-demonstration',
+        environment: 'real',
+        clockDomains: [CLOCK],
+        sealedAt: NOW + 2000,
+      });
+
+      const reopened = createJournal<ExperienceActivity>(new FileStore(dir), {
+        namespace: 'totem_journal:durable:',
+      });
+      expect(await reopened.getHead()).toBe(2);
+      expect((await verifyEpisode(reopened, 'exp.durable', episode)).valid).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('derives and verifies pseudonymous actor disclosure', async () => {
+    const journal = makeJournal('exp.pseudonym');
+    await journal.append(activity('observation', NOW, {
+      actorRef: { owner: 'session-1', namespace: PSEUDONYM_NAMESPACE, id: 'pseudonym-1' },
+    }));
+    const entries = await journal.read(1, 1);
+    expect(deriveActorDisclosure(entries)).toBe('pseudonymous');
+
+    const episode = await sealEpisode(journal, {
+      journalId: 'exp.pseudonym',
+      sessionId: 'session-1',
+      fromSeq: 1,
+      toSeq: 1,
+      controlOrigin: 'human-demonstration',
+      environment: 'real',
+      clockDomains: [CLOCK],
+      actorDisclosure: 'pseudonymous',
+      sealedAt: NOW + 1,
+    });
+    expect((await verifyEpisode(journal, 'exp.pseudonym', episode)).valid).toBe(true);
+
+    const asDisclosed = { ...episode, actorDisclosure: 'disclosed' as const };
+    asDisclosed.episodeId = computeEpisodeId(
+      asDisclosed.sessionId,
+      asDisclosed.journalId,
+      asDisclosed.intervalDigest,
+      asDisclosed.controlOrigin,
+      asDisclosed.environment,
+      asDisclosed.actorDisclosure,
+    );
+    const mismatch = verifyEpisodeEntries('exp.pseudonym', entries, asDisclosed);
+    expect(mismatch.valid).toBe(false);
+    expect(mismatch.reasons).toContain('ACTOR_DISCLOSURE_CONTRADICTION');
+  });
+
+  it('rejects an entity actorRef in a pseudonymous Episode', async () => {
+    const journal = makeJournal('exp.pseudonym-entity');
+    await journal.append(activity('observation', NOW, {
+      actorRef: { owner: 'totem', namespace: 'entity', id: 'entity-1' },
+    }));
+    const episode = await sealEpisode(journal, {
+      journalId: 'exp.pseudonym-entity',
+      sessionId: 'session-1',
+      fromSeq: 1,
+      toSeq: 1,
+      controlOrigin: 'human-demonstration',
+      environment: 'real',
+      clockDomains: [CLOCK],
+      actorDisclosure: 'pseudonymous',
+      sealedAt: NOW + 1,
+    });
+    const result = await verifyEpisode(journal, 'exp.pseudonym-entity', episode);
+    expect(result.valid).toBe(false);
+    expect(result.reasons).toContain('ACTOR_DISCLOSURE_CONTRADICTION');
   });
 
   it('keeps an incomplete interval explicitly incomplete', async () => {

@@ -2411,7 +2411,7 @@
     },
     {
       "name": "@totemsdk/entity",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "description": "Disclosure-bounded entity resolution and projection \u2014 composes identity, manifests, proofs and authority into a privacy-preserving view",
       "domain": "verifiable-claims",
       "keywords": [
@@ -2532,7 +2532,7 @@
     },
     {
       "name": "@totemsdk/experience",
-      "version": "0.4.0",
+      "version": "0.4.1",
       "description": "Experience Spine (Phase 1) \u2014 typed activity, control origin, clock domains and independently verifiable Episode commitments over the Storage Journal",
       "domain": "experience",
       "keywords": [

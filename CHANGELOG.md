@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — Experience and Entity promoted to Beta (2026-12-12)
+
+- `@totemsdk/experience@0.4.1` is **Beta**. Adds
+  `createExperienceSession` (session identity + clock-domain validation),
+  explicit `disclosed`/`pseudonymous`/`none` actor-disclosure invariants with a
+  `pseudonym` ActorRef namespace, and a durable filesystem-journal
+  seal/restart/verify conformance test. The Episode environment/control-origin
+  correspondence from RFC-047 Amendment D remains enforced.
+- `@totemsdk/entity@0.2.1` is **Beta**. Adds duplicate-authority-grant
+  contradiction handling, valid-manifest-binding coverage, disclosure-level
+  coverage, and documents the local-source/verified-grant boundaries.
+- Both packages remain outside the production support surface; API may change
+  before RC. No custody or on-chain value.
+
 ### Changed — 2026-12-11 release train
 
 - **Mandate enforcement (P0/P1):** `agent-policy@0.7.0` now derives mandate

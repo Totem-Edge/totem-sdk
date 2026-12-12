@@ -15,6 +15,26 @@ It does **not** implement a recorder, graph, blob store, authority, decision rec
 
 Episode verification is ProofGraph-free.
 
+## Status — Beta (0.4.1)
+
+`@totemsdk/experience` is **Beta**: Session/Episode composition, provenance
+consistency and durable-journal verification are usable, but the API may still
+change before RC. It remains outside the production support surface.
+
+Beta additions:
+
+- `createExperienceSession` validates session identity and clock domains.
+- `deriveActorDisclosure` distinguishes `disclosed`, `pseudonymous` (all
+  actor refs use the `pseudonym` namespace) and `none`; verification rejects a
+  disclosure mode that contradicts the records.
+- `deriveEnvironment`/`deriveControlOrigin` bind the Episode summary to the
+  covered activities; synthetic records cannot be re-sealed as `real`.
+
+Known limit: the Episode commitment is over the **as-stored** journal
+representation. A journal configured to forward-migrate records on read must be
+paired with as-stored entries for verification, or the caller must use a
+non-migrating journal for the committed interval.
+
 ## API
 
 ```ts

@@ -184,10 +184,6 @@
       "reason": "Public API: @totemsdk/kissvm re-exports it from packages/kissvm/src/index.ts and packages/kissvm/README.md documents it; no in-repo caller by design because it is part of the package's published verification surface."
     },
     {
-      "symbol": "packages/kissvm/src/invariants.ts#assertNonEmpty",
-      "reason": "Public API: @totemsdk/kissvm re-exports it from packages/kissvm/src/index.ts; no in-repo caller by design because it is part of the package's published verification surface. Called in-module at packages/kissvm/src/invariants.ts:50."
-    },
-    {
       "symbol": "packages/kissvm/src/invariants.ts#assertStateUnchanged",
       "reason": "Public API: @totemsdk/kissvm re-exports it from packages/kissvm/src/index.ts and packages/kissvm/README.md documents it; no in-repo caller by design because it is part of the package's published verification surface."
     },

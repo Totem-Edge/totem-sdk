@@ -1,6 +1,6 @@
 # RFC-056 — Entity Projection and Operational Resolution
 
-Status: Draft — P0-A…P0-E and P1 landed; Amendment A applied (minimal discloses no root); `@totemsdk/entity@0.1.0` published, next release needs a breaking version bump
+Status: Implemented — Beta (`@totemsdk/entity@0.2.1`, 2026-12-12); P0-A…P0-E and P1 landed, Amendment A applied (minimal discloses no root). API may change before RC; outside the production support surface.
 Created: 2026-10-20
 Authors: Totem SDK Contributors
 Depends on: identity/claims (`@totemsdk/identity`), RFC-037 (Unified WOTS Signatures); references `@totemsdk/manifest`, `@totemsdk/root-identity`, `@totemsdk/authority`

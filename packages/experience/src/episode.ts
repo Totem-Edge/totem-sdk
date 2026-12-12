@@ -71,11 +71,26 @@ export function computeEpisodeId(
   );
 }
 
-/** Derive disclosure from the records: any actorRef means `disclosed`. */
+/**
+ * Same-actor pseudonyms use this ActorRef namespace. A pseudonymous Episode may
+ * carry these refs; a disclosed Episode must carry at least one non-pseudonym
+ * actor.
+ */
+export const PSEUDONYM_NAMESPACE = 'pseudonym';
+
+/**
+ * Derive disclosure from the records: no refs is `none`, all refs are
+ * pseudonyms is `pseudonymous`, otherwise `disclosed`.
+ */
 export function deriveActorDisclosure(
   entries: readonly JournalEntry<ExperienceActivity>[],
 ): ActorDisclosure {
-  return entries.some((entry) => entry.record.actorRef !== undefined) ? 'disclosed' : 'none';
+  const refs = entries
+    .map((entry) => entry.record.actorRef)
+    .filter((ref): ref is NonNullable<typeof ref> => ref !== undefined);
+  if (refs.length === 0) return 'none';
+  if (refs.every((ref) => ref.namespace === PSEUDONYM_NAMESPACE)) return 'pseudonymous';
+  return 'disclosed';
 }
 
 /**
@@ -230,11 +245,25 @@ export function verifyEpisodeEntries(
     reasons.push('COMPLETENESS_CONTRADICTION');
   }
 
-  if (
-    episode.actorDisclosure === 'none' &&
-    entries.some((entry) => entry.record.actorRef !== undefined)
-  ) {
+  const actorRefs = entries
+    .map((entry) => entry.record.actorRef)
+    .filter((ref): ref is NonNullable<typeof ref> => ref !== undefined);
+  if (episode.actorDisclosure === 'none' && actorRefs.length > 0) {
     reasons.push('ACTOR_DISCLOSURE_CONTRADICTION');
+  }
+  if (episode.actorDisclosure === 'disclosed') {
+    // `disclosed` is an entity linkage claim, not merely "some ref exists".
+    if (!actorRefs.some((ref) => ref.namespace !== PSEUDONYM_NAMESPACE)) {
+      reasons.push('ACTOR_DISCLOSURE_CONTRADICTION');
+    }
+  }
+  if (episode.actorDisclosure === 'pseudonymous') {
+    if (
+      actorRefs.length === 0
+      || !actorRefs.every((ref) => ref.namespace === PSEUDONYM_NAMESPACE)
+    ) {
+      reasons.push('ACTOR_DISCLOSURE_CONTRADICTION');
+    }
   }
 
   return { valid: reasons.length === 0, reasons };

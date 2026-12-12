@@ -1,6 +1,6 @@
 # RFC-047 — Experience Spine (Reuse-First)
 
-Status: Phase 1 (thin) authorised — `@totemsdk/experience@0.1.0` created 2026-11-29 per owner decision (Amendment C); the Phase-0 scope in §22 remains the basis for later phases and the broader domain
+Status: Phase 1 (thin) — Beta as of `@totemsdk/experience@0.4.1` (2026-12-12). Authorised by owner decision (Amendment C); Phase-0 scope in §22 remains the basis for later phases and the broader domain. API may change before RC; outside the production support surface.
 Created: 2026-10-16
 Authors: Totem SDK Contributors
 Depends on: RFC-007 (Storage), RFC-017 (Decision Receipt Graph), RFC-019 (Governed Commerce), RFC-021–030 (Decision/Industrial runtime)

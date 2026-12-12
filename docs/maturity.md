@@ -18,8 +18,8 @@
 |---|---:|
 | v1 | 13 |
 | rc | 53 |
-| beta | 4 |
-| alpha | 9 |
+| beta | 6 |
+| alpha | 7 |
 | excluded | 6 |
 
 | Support tier | Packages |
@@ -108,10 +108,10 @@ Total: **79** publishable packages + **6** excluded entries = **85** workspace e
 | `@totemsdk/wallet-adapter` | 2.0.4 | rc | outside | `packages/wallet-adapter` |
 | `@totemsdk/decision` | 0.3.3 | beta | outside | `packages/decision` |
 | `@totemsdk/edge-mesh` | 0.2.1 | beta | outside | `packages/edge-mesh` |
+| `@totemsdk/entity` | 0.2.1 | beta | outside | `packages/entity` |
+| `@totemsdk/experience` | 0.4.1 | beta | outside | `packages/experience` |
 | `@totemsdk/intelligence` | 0.3.1 | beta | outside | `packages/intelligence` |
 | `@totemsdk/qvac` | 0.3.2 | beta | outside | `packages/qvac` |
-| `@totemsdk/entity` | 0.2.0 | alpha | outside | `packages/entity` |
-| `@totemsdk/experience` | 0.4.0 | alpha | outside | `packages/experience` |
 | `@totemsdk/proof-anchor` | 0.1.0 | alpha | outside | `packages/proof-anchor` |
 | `@totemsdk/replication` | 0.2.1 | alpha | outside | `packages/replication` |
 | `@totemsdk/replication-holepunch` | 0.2.1 | alpha | outside | `packages/replication-holepunch` |

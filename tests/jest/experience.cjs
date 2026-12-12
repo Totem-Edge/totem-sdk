@@ -18,6 +18,7 @@ module.exports = {
   moduleNameMapper: {
     '^@totemsdk/core$': '<rootDir>/packages/core/src/index.ts',
     '^@totemsdk/storage$': '<rootDir>/packages/storage/src/index.ts',
+    '^@totemsdk/storage/fs$': '<rootDir>/packages/storage/src/fs.ts',
     '^@totemsdk/experience$': '<rootDir>/packages/experience/src/index.ts',
     '^(\\.{1,2}/.*)\\.js$': '$1',
   },

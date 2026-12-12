@@ -6,6 +6,23 @@ An **entity** is a resolved cryptographic actor: a root identity, optionally a
 semantic identity document, manifests, claims, ownership proofs and authority
 grants. A **projection** is a privacy-bounded output for one interaction.
 
+## Status — Beta (0.2.1)
+
+`@totemsdk/entity` is **Beta**: the resolution/projection model and section
+levels are usable and covered by the conformance suite, but the API may still
+change before RC. It remains outside the production support surface and holds no
+on-chain value.
+
+Known limits:
+
+- No network/DHT resolution; sources are local and already verifiable.
+- Authority grants must be verified by `@totemsdk/authority` before they are
+  passed as `EntityAuthorityGrant`; this package never evaluates mandates.
+- Duplicate authority grant ids are reported as a contradiction and only the
+  first is disclosed.
+- Root proofs require an injected `IdentityProofVerifier`; without one the
+  children section stays `invalid`, never `known`.
+
 ```ts
 import { resolveEntity, projectEntity } from '@totemsdk/entity';
 import { createRootIdentityProofVerifier } from '@totemsdk/root-identity';

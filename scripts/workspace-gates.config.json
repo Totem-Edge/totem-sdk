@@ -816,7 +816,7 @@
     },
     "packages/entity": {
       "status": "publishable",
-      "maturity": "alpha",
+      "maturity": "beta",
       "supportTier": "outside",
       "custody": {
         "classification": "non-custodial",
@@ -910,7 +910,7 @@
     },
     "packages/experience": {
       "status": "publishable",
-      "maturity": "alpha",
+      "maturity": "beta",
       "supportTier": "outside",
       "custody": {
         "classification": "non-custodial",

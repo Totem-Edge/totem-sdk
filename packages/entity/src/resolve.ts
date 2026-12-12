@@ -231,10 +231,21 @@ export async function resolveEntity(
   const authority: EntityAuthorityGrant[] = [];
   if (sources.authority !== undefined && sources.authority.length > 0) {
     const rejected: string[] = [];
+    const seenGrantIds = new Set<string>();
     for (const grant of sources.authority) {
       const reason = checkAuthorityGrant(grant, identity, asOf);
-      if (reason) rejected.push(reason);
-      else authority.push(grant);
+      if (reason) {
+        rejected.push(reason);
+        continue;
+      }
+      // A duplicate id makes the disclosed grant set ambiguous. Keep the first
+      // occurrence and record the contradiction; never disclose both.
+      if (seenGrantIds.has(grant.id)) {
+        rejected.push(`duplicate authority grant id ${grant.id}`);
+        continue;
+      }
+      seenGrantIds.add(grant.id);
+      authority.push(grant);
     }
     if (authority.length > 0) {
       status.authority = 'known';
