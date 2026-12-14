@@ -12,9 +12,8 @@ through its real seams with a synthetic device.
 
 **Closure:** SIM-1, SIM-2 and SIM-3 were fixed in `7a8fa90b`
 (“fix(agent-policy,experience): enforce mandate caps and episode provenance”).
-SIM-4 was found in the follow-on slice (duplicate operation identity) and is
-fixed in the working tree on 2026-12-14 — `findings.json` stays `open` until
-the fix commit exists, then flips to `fixed` with that sha.
+SIM-4 was found in the follow-on slice (duplicate operation identity) and was
+fixed in `a8e3759f` on 2026-12-14.
 
 **Not a security audit.** No exploit was attempted; no credentials, networks or
 production ports are touched. Severities reflect containment and evidence
@@ -51,7 +50,7 @@ regression evidence that the fix holds, not because the finding is still live.
   from the covered records, rejects an inconsistent summary at seal time, and
   fails verification with explicit classification-mismatch reasons
   (RFC-047 Amendment D).
-- **SIM-4 (fixed in working tree, pending commit)** — `AgentEdgeRuntime` now
+- **SIM-4 (fixed, `a8e3759f`)** — `AgentEdgeRuntime` now
   passes a runtime-trusted `EdgeExecutionContext` (`reservationId`, `runId`,
   `stepId`, `preparedCommandDigest`) to `EdgeActionDefinition.execute`;
   `toEdgeActionDefinition` binds the durable operation record (RFC-010 §6.6)

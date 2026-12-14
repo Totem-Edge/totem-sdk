@@ -77,7 +77,7 @@ Recorded in `docs/audits/2026-12-simulation-composition/` with probes.
    activities it covered, so simulated records could be re-sealed under a
    `real` episode and pass `verifyEpisodeEntries`.
 
-**Fixed in working tree 2026-12-14 (pending commit):**
+**Fixed in `a8e3759f` (2026-12-14):**
 
 4. Duplicate operation identity across reservations
    (`settlement/duplicate-identity.test.mjs`). The runtime now supplies a

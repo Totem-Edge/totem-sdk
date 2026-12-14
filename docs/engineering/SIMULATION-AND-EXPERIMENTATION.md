@@ -3,7 +3,7 @@
 **Status:** Implemented as non-publishable test tooling; first slice added **no SDK package, contract or dependency**. Follow-on SIM-4 slice added a backward-compatible trusted execution context in `edge`/`act-core` (see §6.5).
 **Baseline inspected:** `main` @ `a1ec583629524d75517527d43d3b0bf8418923ed` (2026-12-09)
 **Findings 6.1–6.3 closed at:** `7a8fa90b` (2026-12-11) · **re-inspected at:** `main` @ `0e790280` (2026-12-11 release train)
-**Finding 6.5:** fixed in working tree 2026-12-14 (pending commit)
+**Finding 6.5:** fixed in `a8e3759f` (2026-12-14)
 **Working tree at audit:** clean except one untracked RFC (`docs/rfc/RFC-090-TEACHER-GENERATED-TRAINING-DATA.md`), which this work does not touch
 **Fixture:** `tests/experiment/`
 **Scope:** governed asynchronous action and settlement under unreliable operating conditions (RFC-022 Amendment A), plus a mathematical reference model
@@ -295,7 +295,7 @@ Impact before the fix: an evidence consumer that trusted only
   **Corrected 2026-12-12:** both now name the implemented commits and state
   that qualification, not implementation, is what remains.
 
-### 6.5 Duplicate operation identity across reservations — FIXED (pending commit)
+### 6.5 Duplicate operation identity across reservations — FIXED (`a8e3759f`)
 
 An ACK-lost dispatch leaves a reservation held (`unknown`). An agent that
 retries with a **new** idempotency key gets a second reservation; the provider
@@ -463,5 +463,5 @@ Evaluated and not adopted for this slice.
 | Duplicate abstractions avoided | settlement state machine, ledger, journal, episode commitment, canonical hashing, RNG-of-record (SDK has none; harness owns one) |
 | Files changed | `package.json` (5 scripts, additive); new `tests/experiment/**`; new this document; `packages/edge/src/{action-registry,agent-runtime,index}.ts`; `packages/act-core/src/{edge-adapter,operation-store}.ts` |
 | Storage subpaths reused | `@totemsdk/storage`, `@totemsdk/storage/artifacts`, `@totemsdk/storage/artifacts/local-fs-backend` |
-| Outstanding decisions needing approval | none for SIM-4 (fix in working tree, pending commit) |
-| Closed since first report | 6.1, 6.2, 6.3 (`7a8fa90b`); 6.4 `reservationId` (`7a8fa90b`); mandate-id documentation; RFC-022-A status; 6.5 duplicate operation identity (pending commit) |
+| Outstanding decisions needing approval | none for SIM-4 (`a8e3759f`) |
+| Closed since first report | 6.1, 6.2, 6.3 (`7a8fa90b`); 6.4 `reservationId` (`7a8fa90b`); mandate-id documentation; RFC-022-A status; 6.5 duplicate operation identity (`a8e3759f`) |

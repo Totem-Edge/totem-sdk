@@ -35,7 +35,8 @@
       "severity": "medium",
       "package": "agent-policy",
       "title": "Settlement is not bound to operation identity: two reservations for one physical operation can both settle verified actual usage",
-      "status": "open",
+      "status": "fixed",
+      "commit": "a8e3759f",
       "probe": "probes/sim-4-duplicate-operation-double-charge.mjs"
     }
   ]
