@@ -85,6 +85,8 @@ async function dispatch(
   if (!request.method || typeof request.method !== 'string') {
     return errorResponse(request.id, -32600, 'Invalid Request');
   }
+  const method = methods.get(request.method);
+  if (!method) return errorResponse(request.id, -32601, `Method not found: ${request.method}`);
   if ((authToken === undefined || authToken.length === 0) && requiresAuth?.(request.method)) {
     // Fail closed: a value-moving method cannot run on an unauthenticated
     // control plane merely because the client is on loopback.
@@ -94,8 +96,6 @@ async function dispatch(
       `Authentication required for method: ${request.method}`,
     );
   }
-  const method = methods.get(request.method);
-  if (!method) return errorResponse(request.id, -32601, `Method not found: ${request.method}`);
 
   try {
     return response(request.id, await method(request.params));

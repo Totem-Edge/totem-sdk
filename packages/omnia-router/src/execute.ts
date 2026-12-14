@@ -932,10 +932,10 @@ export async function executeCrossTokenPayment(
   // that delivers another amount or another asset (or spends another amount
   // than the request) is refused here instead of executing and reporting a
   // settlement the caller did not ask for.
+  const requestNamesOutput = sameAsset(paymentRequest.tokenId, delivered.tokenId);
   let requestedAmount = binding?.amount;
   let requestedToken = binding?.tokenId;
   if (requestedAmount === undefined || requestedToken === undefined) {
-    const requestNamesOutput = sameAsset(paymentRequest.tokenId, delivered.tokenId);
     if (requestNamesOutput) {
       requestedAmount ??= paymentRequest.amount;
       requestedToken ??= paymentRequest.tokenId;
@@ -1009,6 +1009,37 @@ export async function executeCrossTokenPayment(
       errorCode: 'ROUTE_TOKEN_MISMATCH',
       settledHops: [],
     });
+  }
+
+  // OMN-FEE-BOUND: an output-denominated request names what the recipient
+  // receives, not what the payer spends. Without an explicit input cap the
+  // route can pick any swap rate and lock an arbitrary input amount.
+  if (swapAt && requestNamesOutput && paymentRequest.maxInputAmount === undefined) {
+    return failed({
+      success: false,
+      error: 'ROUTE_AMOUNT_MISMATCH: output-denominated cross-token payment requires maxInputAmount',
+      errorCode: 'ROUTE_AMOUNT_MISMATCH',
+      settledHops: [],
+    });
+  }
+  if (paymentRequest.minAmountOut !== undefined) {
+    if (paymentRequest.minAmountOut < 0n) {
+      return failed({
+        success: false,
+        error: 'ROUTE_AMOUNT_MISMATCH: minAmountOut must be non-negative',
+        errorCode: 'ROUTE_AMOUNT_MISMATCH',
+        settledHops: [],
+      });
+    }
+    if (delivered.amount < paymentRequest.minAmountOut) {
+      return failed({
+        success: false,
+        error: `ROUTE_AMOUNT_MISMATCH: route delivers ${delivered.amount.toString()}, `
+          + `below the payer's minAmountOut ${paymentRequest.minAmountOut.toString()}`,
+        errorCode: 'ROUTE_AMOUNT_MISMATCH',
+        settledHops: [],
+      });
+    }
   }
 
   const routeValidation = validateRoute(channels, route, {

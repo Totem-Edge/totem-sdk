@@ -76,9 +76,9 @@ export interface OmniaHostConfig {
   allowedOrigins?: string[];
   /**
    * Bearer token required on control-plane requests (OMNIA_CONTROL_TOKEN).
-   * Required for a non-loopback bind, and required (fail-closed) for
-   * pool-management methods even on loopback; other loopback methods remain
-   * token-free when this is unset.
+   * Required for a non-loopback bind, and required (fail-closed) for every
+   * mutating omnia RPC even on loopback; only the read-only get/whoami/verify
+   * methods stay token-free when this is unset.
    */
   controlToken?: string;
   /** RFC-062 local P2P hub (optional). One Hyperswarm shared by dapps. */

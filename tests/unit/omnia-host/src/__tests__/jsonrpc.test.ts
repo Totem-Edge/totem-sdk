@@ -1,6 +1,7 @@
 import http from 'node:http';
 import WebSocket from 'ws';
 import { createControlServer, type ControlServer, type JsonRpcHandler } from '../api/jsonrpc.js';
+import { READ_ONLY_METHODS, requiresHostAuth } from '../api/methods.js';
 
 function pingMethods(): Map<string, JsonRpcHandler> {
   return new Map([['ping', () => ({ pong: true })]]);
@@ -247,5 +248,24 @@ describe('RFC-020 H1: control-plane hardening', () => {
     expect(() =>
       createControlServer({ host: '0.0.0.0', port: 0, methods: pingMethods(), authToken: 'sekret' }),
     ).not.toThrow();
+  });
+
+  it('fails closed for every non-read-only omnia method, including future ones', () => {
+    for (const method of READ_ONLY_METHODS) {
+      expect(requiresHostAuth(method)).toBe(false);
+    }
+    for (const method of [
+      'omnia/withdrawPool',
+      'totem_omniaPay',
+      'omnia/submitSettle',
+      'totem_omniaOpenChannel',
+      'totem_omniaMintVtxo',
+      'omnia/preparePay',
+      'omnia/someFutureMutation',
+      'totem_omniaSomeFutureMutation',
+    ]) {
+      expect(requiresHostAuth(method)).toBe(true);
+    }
+    expect(requiresHostAuth('ping')).toBe(false);
   });
 });

@@ -300,7 +300,9 @@ describe('OMN-FEE-BOUND cross-token routes', () => {
       mkOps(locked),
       channels,
       route,
-      buildPaymentRequest(150n * SCALE, TOKEN_B, 1000n),
+      buildPaymentRequest(150n * SCALE, TOKEN_B, 1000n, undefined, {
+        maxInputAmount: 100n * SCALE,
+      }),
       lps,
     );
     expect(result.success).toBe(false);
@@ -315,10 +317,28 @@ describe('OMN-FEE-BOUND cross-token routes', () => {
       mkOps(locked),
       channels,
       route,
+      buildPaymentRequest(150n * SCALE, TOKEN_B, 1000n, undefined, {
+        maxInputAmount: 100n * SCALE,
+      }),
+      lps,
+    );
+    expect(result.success).toBe(false);
+    expect(result.errorCode).toBe('ROUTE_AMOUNT_MISMATCH');
+    expect(locked).toEqual([]);
+  });
+
+  test('requires maxInputAmount on an output-denominated cross-token request', async () => {
+    const { route, channels, lps } = crossRoute();
+    const locked: bigint[] = [];
+    const result = await executeCrossTokenPayment(
+      mkOps(locked),
+      channels,
+      route,
       buildPaymentRequest(150n * SCALE, TOKEN_B, 1000n),
       lps,
     );
     expect(result.success).toBe(false);
+    expect(result.error).toMatch(/requires maxInputAmount/);
     expect(result.errorCode).toBe('ROUTE_AMOUNT_MISMATCH');
     expect(locked).toEqual([]);
   });
@@ -330,10 +350,30 @@ describe('OMN-FEE-BOUND cross-token routes', () => {
       mkOps(locked),
       channels,
       route,
-      buildPaymentRequest(150n * SCALE, TOKEN_B, 1000n, undefined, undefined, 50n * SCALE),
+      buildPaymentRequest(150n * SCALE, TOKEN_B, 1000n, undefined, {
+        maxInputAmount: 50n * SCALE,
+      }),
       lps,
     );
     expect(result.success).toBe(false);
+    expect(result.errorCode).toBe('ROUTE_AMOUNT_MISMATCH');
+    expect(locked).toEqual([]);
+  });
+
+  test('rejects a route that delivers less than minAmountOut', async () => {
+    const { route, channels, lps } = crossRoute();
+    const locked: bigint[] = [];
+    const result = await executeCrossTokenPayment(
+      mkOps(locked),
+      channels,
+      route,
+      buildPaymentRequest(100n * SCALE, TOKEN, 1000n, undefined, {
+        minAmountOut: 151n * SCALE,
+      }),
+      lps,
+    );
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/minAmountOut/);
     expect(result.errorCode).toBe('ROUTE_AMOUNT_MISMATCH');
     expect(locked).toEqual([]);
   });
@@ -345,7 +385,9 @@ describe('OMN-FEE-BOUND cross-token routes', () => {
       mkOps(locked),
       channels,
       route,
-      buildPaymentRequest(150n * SCALE, TOKEN_B, 1000n),
+      buildPaymentRequest(150n * SCALE, TOKEN_B, 1000n, undefined, {
+        maxInputAmount: 100n * SCALE,
+      }),
       lps,
     );
     expect(result.success).toBe(false);
@@ -353,14 +395,17 @@ describe('OMN-FEE-BOUND cross-token routes', () => {
     expect(locked).toEqual([]);
   });
 
-  test('accepts a consistent cross-token route', async () => {
+  test('accepts a consistent cross-token route within both caps', async () => {
     const { route, channels, lps } = crossRoute();
     const locked: bigint[] = [];
     const result = await executeCrossTokenPayment(
       mkOps(locked),
       channels,
       route,
-      buildPaymentRequest(150n * SCALE, TOKEN_B, 1000n, undefined, undefined, 100n * SCALE),
+      buildPaymentRequest(150n * SCALE, TOKEN_B, 1000n, undefined, {
+        maxInputAmount: 100n * SCALE,
+        minAmountOut: 150n * SCALE,
+      }),
       lps,
     );
     expect(result.success).toBe(true);
@@ -373,5 +418,16 @@ describe('OMN-FEE-BOUND buildPaymentRequest', () => {
     const request = buildPaymentRequest(1n, TOKEN, 10n, 'memo', 7n);
     expect(request.maxFee).toBe(7n);
     expect(buildPaymentRequest(1n, TOKEN, 10n).maxFee).toBeUndefined();
+  });
+
+  test('accepts cross-token limits without losing the fee cap', () => {
+    const request = buildPaymentRequest(1n, TOKEN, 10n, undefined, {
+      maxFee: 7n,
+      maxInputAmount: 11n,
+      minAmountOut: 5n,
+    });
+    expect(request.maxFee).toBe(7n);
+    expect(request.maxInputAmount).toBe(11n);
+    expect(request.minAmountOut).toBe(5n);
   });
 });

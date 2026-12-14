@@ -39,7 +39,7 @@ import {
   type HubNetwork,
   type WebSocketHubServer,
 } from '@totemsdk/p2p-hub';
-import { createHostMethods, reconcilePendingCloses, recoverPendingSplices, settlementInclusion, requiresPoolManagementAuth, type HostApiContext, type OperationStoreLike, type PendingSettlementClose, type PendingFactoryClose } from './api/methods.js';
+import { createHostMethods, reconcilePendingCloses, recoverPendingSplices, settlementInclusion, requiresHostAuth, type HostApiContext, type OperationStoreLike, type PendingSettlementClose, type PendingFactoryClose } from './api/methods.js';
 import { ReplyCache } from './reply-cache.js';
 import { assertFinalizedChannelId, factoryLockKey } from './channel-lock.js';
 import {
@@ -1551,7 +1551,7 @@ export function createOmniaHost(
           isReady: () => started,
           allowedOrigins: config.allowedOrigins,
           authToken: config.controlToken,
-          requiresAuth: requiresPoolManagementAuth,
+          requiresAuth: requiresHostAuth,
           observe: observationStore ? {
             store: observationStore,
             bus: observationBus,

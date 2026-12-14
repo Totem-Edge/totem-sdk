@@ -14,6 +14,7 @@ import type {
   ReserveParams,
   LeaseReservation,
   LeaseCertificate,
+  SigningIndices,
   LocalWatermark,
   SyncResult,
   PersonalLeaseNodeConfig,
@@ -109,6 +110,39 @@ export class PersonalLeaseNodeProvider implements WotsLeaseProvider {
       payloadHash: params.payloadHash,
       purpose: params.purpose,
     });
+    return { ...data.reservation, certificate: data.certificate };
+  }
+
+  /**
+   * Ask the node to lease a specific slot. The request carries the indices and
+   * the response is required to match them: a node that ignores the field and
+   * assigns another slot is rejected rather than silently signing elsewhere.
+   */
+  async reserveSpecificKeyUse(
+    params: ReserveParams,
+    indices: SigningIndices,
+  ): Promise<LeaseReservation> {
+    const data = await this.post<NodeReserveResponse>('/v1/lease/reserve', {
+      treeId: params.treeId,
+      branchId: params.branchId,
+      deviceId: params.deviceId,
+      ttlMs: params.ttlMs,
+      payloadHash: params.payloadHash,
+      purpose: params.purpose,
+      indices,
+    });
+    const got = data.reservation?.indices;
+    if (
+      !got
+      || got.addressIndex !== indices.addressIndex
+      || got.l1 !== indices.l1
+      || got.l2 !== indices.l2
+    ) {
+      throw new Error(
+        'PersonalLeaseNodeProvider: node did not lease the requested WOTS indices '
+        + `(requested ${indices.addressIndex}:${indices.l1}:${indices.l2})`,
+      );
+    }
     return { ...data.reservation, certificate: data.certificate };
   }
 

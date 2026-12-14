@@ -238,10 +238,16 @@ export interface PaymentRequest {
   description?: string;
   /**
    * Optional for cross-token payments: the most the payer will spend in the
-   * input asset when the request is denominated in the output asset. The swap
-   * leg must not lock more than this.
+   * input asset when the request is denominated in the output asset. Required
+   * for output-denominated cross-token execution; the swap leg must not lock
+   * more than this.
    */
   maxInputAmount?: bigint;
+  /**
+   * Optional minimum output the payer will accept on a cross-token payment
+   * (slippage guard). A route that delivers less is refused before locking.
+   */
+  minAmountOut?: bigint;
   /**
    * Absolute cap on the total routing fee the payer will fund, in atoms
    * (the sum of the downstream hop fees, excluding the final edge).

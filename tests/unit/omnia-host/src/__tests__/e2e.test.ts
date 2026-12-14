@@ -24,6 +24,7 @@ import { createHostSigning } from '../signing.js';
 import { loadConfigFromEnv } from '../config.js';
 
 const HEX_SEED = '0x' + 'ab'.repeat(32);
+const CONTROL_TOKEN = 'e2e-control-token';
 
 function rpcCall(port: number, method: string, params: unknown): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
@@ -33,7 +34,11 @@ function rpcCall(port: number, method: string, params: unknown): Promise<Record<
       port,
       path: '/rpc',
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
+      headers: {
+        'content-type': 'application/json',
+        'content-length': Buffer.byteLength(body),
+        authorization: `Bearer ${CONTROL_TOKEN}`,
+      },
     }, (res) => {
       const chunks: Buffer[] = [];
       res.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
@@ -55,6 +60,7 @@ describe('omnia-host end-to-end (real control server)', () => {
       OMNIA_HOST_SEED: HEX_SEED,
       OMNIA_HOST_PORT: String(port),
       OMNIA_HOST_DB: `/tmp/omnia-host-e2e-${port}.sqlite`,
+      OMNIA_CONTROL_TOKEN: CONTROL_TOKEN,
       OMNIA_LOCAL_PARTY_ID: 'alice',
       OMNIA_LOCAL_ADDRESS_INDEX: '0',
     });

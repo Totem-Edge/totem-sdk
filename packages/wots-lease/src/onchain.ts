@@ -26,6 +26,7 @@ import type {
   ReserveParams,
   LeaseReservation,
   LeaseCertificate,
+  SigningIndices,
   LocalWatermark,
   SyncResult,
   OnchainWatermarkProviderConfig,
@@ -172,7 +173,26 @@ export class OnchainWatermarkProvider implements WotsLeaseProvider {
 
   async reserveKeyUse(params: ReserveParams): Promise<LeaseReservation> {
     await this.ensureInit();
-    const reservation = await this.local.reserveKeyUse(params);
+    return this.withCertificate(params, await this.local.reserveKeyUse(params));
+  }
+
+  /**
+   * Reserve a specific slot the caller already committed to (e.g. a registry
+   * transition). Delegates the atomic slot claim to the local watermark/journal
+   * and wraps it in the same signed certificate as reserveKeyUse.
+   */
+  async reserveSpecificKeyUse(
+    params: ReserveParams,
+    indices: SigningIndices,
+  ): Promise<LeaseReservation> {
+    await this.ensureInit();
+    return this.withCertificate(params, await this.local.reserveSpecificKeyUse(params, indices));
+  }
+
+  private async withCertificate(
+    params: ReserveParams,
+    reservation: LeaseReservation,
+  ): Promise<LeaseReservation> {
     const certificate: LeaseCertificate = {
       reservationId: reservation.reservationId,
       treeId: params.treeId,

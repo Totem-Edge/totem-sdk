@@ -43,6 +43,7 @@ export {
   buildPaymentRequest,
   buildCrossTokenRequest,
 } from './request.js';
+export type { PaymentRequestLimits } from './request.js';
 
 export {
   executeMultiHopPayment,

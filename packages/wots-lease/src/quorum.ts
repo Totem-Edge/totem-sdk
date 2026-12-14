@@ -33,6 +33,7 @@ import type {
   ReserveParams,
   LeaseReservation,
   LeaseCertificate,
+  SigningIndices,
   LocalWatermark,
   SyncResult,
   QuorumPeer,
@@ -117,7 +118,27 @@ export class P2PQuorumLeaseProvider implements WotsLeaseProvider {
 
     // 1. Local reservation (authoritative, monotonic watermark).
     const reservation = await this.local.reserveKeyUse(params);
+    return this.finalizeReservation(params, reservation);
+  }
 
+  /**
+   * Reserve a specific slot the caller already committed to. The local
+   * watermark/journal claims the exact slot, then peers attest to that same
+   * slot; a conflict burns the local reservation rather than reusing it.
+   */
+  async reserveSpecificKeyUse(
+    params: ReserveParams,
+    indices: SigningIndices,
+  ): Promise<LeaseReservation> {
+    await this.ensureInit();
+    const reservation = await this.local.reserveSpecificKeyUse(params, indices);
+    return this.finalizeReservation(params, reservation);
+  }
+
+  private async finalizeReservation(
+    params: ReserveParams,
+    reservation: LeaseReservation,
+  ): Promise<LeaseReservation> {
     // 2. Collect attestations from peers for the SAME indices.
     //    On failure the local reservation is burned — the slot is never reused.
     let attestations: QuorumAttestation[];

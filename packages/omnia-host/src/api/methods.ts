@@ -3881,6 +3881,38 @@ export function requiresPoolManagementAuth(method: string): boolean {
   return POOL_MANAGEMENT_METHODS.includes(method);
 }
 
+/**
+ * The only omnia RPCs that may run on an unauthenticated control plane.
+ * Everything else under `omnia/` or `totem_omnia*` — including any method added
+ * in the future — requires `OMNIA_CONTROL_TOKEN` (fail closed on loopback).
+ */
+export const READ_ONLY_METHODS: ReadonlySet<string> = new Set([
+  'omnia/getChannels',
+  'totem_omniaGetChannels',
+  'omnia/getFundingCoins',
+  'totem_omniaGetFundingCoins',
+  'omnia/getChannelState',
+  'totem_omniaGetChannelState',
+  'omnia/getRoute',
+  'totem_omniaGetRoute',
+  'omnia/getSwapRate',
+  'totem_omniaGetSwapRate',
+  'omnia/whoami',
+  'totem_omniaWhoami',
+  'omnia/getManifest',
+  'totem_omniaGetManifest',
+  'omnia/verifyVtxoClaim',
+  'totem_omniaVerifyVtxoClaim',
+  'omnia/verifyVtxoExitEntitlement',
+  'totem_omniaVerifyVtxoExitEntitlement',
+]);
+
+export function requiresHostAuth(method: string): boolean {
+  const isOmniaMethod = method.startsWith('omnia/') || method.startsWith('totem_omnia');
+  if (!isOmniaMethod) return false;
+  return !READ_ONLY_METHODS.has(method);
+}
+
 export function createHostMethods(context: HostApiContext): Map<string, JsonRpcHandler> {
   const methods = new Map<string, JsonRpcHandler>();
   // OMN-172: broadcast-but-unconfirmed closes are tracked per entity and

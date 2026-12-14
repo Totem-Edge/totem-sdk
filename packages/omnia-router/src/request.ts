@@ -12,18 +12,30 @@ import type { PaymentRequest } from './types.js';
  * Compatible with Bare/Pear environments: uses globalThis.crypto.getRandomValues
  * (Web Crypto API, available in Node ≥18, browsers, and Pear/Bare runtimes).
  */
+export interface PaymentRequestLimits {
+  /** Absolute cap on total single-token routing fees (atoms). */
+  maxFee?: bigint;
+  /** Output-denominated cross-token spend cap (input asset, atoms). */
+  maxInputAmount?: bigint;
+  /** Minimum output accepted on a cross-token payment (output asset, atoms). */
+  minAmountOut?: bigint;
+}
+
 export function buildPaymentRequest(
   amount:       bigint,
   tokenId:      string,
   expiryBlock:  bigint,
   description?: string,
-  maxFee?:      bigint,
-  maxInputAmount?: bigint,
+  limits?:      bigint | PaymentRequestLimits,
 ): PaymentRequest {
   const preimageBytes = new Uint8Array(32);
   globalThis.crypto.getRandomValues(preimageBytes);
   const preimage = '0x' + hex(preimageBytes);
   const hashlock = '0x' + hex(F(preimageBytes));
+  // A bare bigint is the historical maxFee argument.
+  const resolved: PaymentRequestLimits = typeof limits === 'bigint'
+    ? { maxFee: limits }
+    : (limits ?? {});
 
   return {
     hashlock,
@@ -32,8 +44,9 @@ export function buildPaymentRequest(
     tokenId,
     expiryBlock,
     description,
-    ...(maxFee !== undefined ? { maxFee } : {}),
-    ...(maxInputAmount !== undefined ? { maxInputAmount } : {}),
+    ...(resolved.maxFee !== undefined ? { maxFee: resolved.maxFee } : {}),
+    ...(resolved.maxInputAmount !== undefined ? { maxInputAmount: resolved.maxInputAmount } : {}),
+    ...(resolved.minAmountOut !== undefined ? { minAmountOut: resolved.minAmountOut } : {}),
   };
 }
 
