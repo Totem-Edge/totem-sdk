@@ -21,6 +21,7 @@ import type {
   EdgeActionEffect,
   EdgeActionInput,
   EdgeCapability,
+  EdgeExecutionContext,
   EdgeOperationResult,
   EdgeReceipt,
 } from '@totemsdk/edge';
@@ -420,10 +421,11 @@ export function toEdgeActionDefinition<TResult = unknown>(
       return def.deriveEffects(prepared as PreparedDeviceOp);
     },
 
-    async execute(prepared: unknown): Promise<IndustrialExecutionResult> {
+    async execute(prepared: unknown, context?: EdgeExecutionContext): Promise<IndustrialExecutionResult> {
       const op = prepared as PreparedDeviceOp;
       assertPreparedBinding(def, op);
       const startedAt = now();
+      const reservationId = context?.reservationId;
 
       const run = async (): Promise<IndustrialExecutionResult> => {
         const base = { operationId: op.operationId, ...(op.proposalId !== undefined ? { proposalId: op.proposalId } : {}) };
@@ -445,9 +447,9 @@ export function toEdgeActionDefinition<TResult = unknown>(
         return { ...result, receipt: createIndustrialReceipt(op, result, { startedAt, completedAt: now(), ...(op.semanticDecisionId !== undefined ? { semanticDecisionId: op.semanticDecisionId } : {}) }) };
       }
 
-      const claim = await store.claimOperation(op.operationId, op.proposalId, now());
+      const claim = await store.claimOperation(op.operationId, op.proposalId, now(), reservationId);
       if (!claim.claimed) {
-        const existing = resolveExisting(def, claim.record);
+        const existing = resolveExisting(def, claim.record, reservationId);
         return { ...existing, receipt: createIndustrialReceipt(op, existing, { startedAt, completedAt: now(), ...(op.semanticDecisionId !== undefined ? { semanticDecisionId: op.semanticDecisionId } : {}) }) };
       }
 
@@ -455,6 +457,7 @@ export function toEdgeActionDefinition<TResult = unknown>(
       const next: DeviceOperationRecord = {
         operationId: op.operationId,
         ...(op.proposalId !== undefined ? { proposalId: op.proposalId } : {}),
+        ...(reservationId !== undefined ? { reservationId } : {}),
         status: result.outcome,
         attempts: result.attempts,
         outcome: result.outcome,
@@ -472,8 +475,31 @@ export function toEdgeActionDefinition<TResult = unknown>(
 function resolveExisting<TResult>(
   def: IndustrialActionDefinition<TResult>,
   record: DeviceOperationRecord,
+  callerReservationId?: string,
 ): IndustrialExecutionResult<TResult> {
   const mode = effectiveFailureMode(def) ?? 'abort';
+  // RFC-022-A §3.2 / RFC-010 §6.6: a durable operation is owned by the
+  // reservation that claimed it. A different reservation retrying the same
+  // operation is not a new attempt; report it as a proven non-dispatch so the
+  // runtime releases the duplicate reservation instead of holding it.
+  if (
+    callerReservationId !== undefined
+    && record.reservationId !== undefined
+    && record.reservationId !== callerReservationId
+  ) {
+    return {
+      ok: false,
+      error: `operation ${record.operationId} is already owned by reservation ${record.reservationId}`,
+      errorCode: 'OPERATION_DUPLICATE',
+      outcome: 'aborted',
+      failureMode: mode,
+      attempts: record.attempts,
+      deduplicated: true,
+      dispatchState: 'not-dispatched',
+      terminalOutcome: 'aborted',
+      operationId: record.operationId,
+    };
+  }
   if (
     record.status === 'accepted'
     || record.status === 'running'

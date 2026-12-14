@@ -343,9 +343,20 @@ interface EdgeActionDefinition {
   effect: 'read' | 'write' | 'sign' | 'spend' | 'publish' | 'admin';
   prepare(input: EdgeActionInput): unknown | Promise<unknown>;
   deriveEffects(prepared: unknown): StepEffects;
-  execute(prepared: unknown): Promise<EdgeOperationResult>;
+  execute(prepared: unknown, context?: EdgeExecutionContext): Promise<EdgeExecutionResult>;
+}
+
+interface EdgeExecutionContext {
+  action: string;
+  runId: string;
+  reservationId: string;
+  stepId: string;
+  preparedCommandDigest: string;
 }
 ```
+
+`context` is constructed by `AgentEdgeRuntime` after authorization and
+reservation (RFC-022 Amendment A §3.2). It is not agent-supplied input.
 
 ### `createBuiltinActionDefinitions(ports, trusted?, txBuilder?)`
 

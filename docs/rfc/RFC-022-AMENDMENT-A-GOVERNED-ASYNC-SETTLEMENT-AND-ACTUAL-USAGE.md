@@ -1,6 +1,6 @@
 # RFC-022 Amendment A — Governed Asynchronous Settlement and Actual-Usage Accounting
 
-Status: Draft for implementation review — not implemented; release-blocking correctness correction
+Status: Implemented — contracts and settlement path landed (`8ac7470d` agent-policy, `ad072335` edge), then amended by `7a8fa90b` (mandate caps from verified spend, in-memory/durable ledger parity, unmetered-amount fail-closed). Composition evidence: `tests/experiment/settlement/*` and `docs/audits/2026-12-simulation-composition/`. **Qualification remains open**: the full §7 A01–A22 matrix against both stores and the MAVLink/OCPP `/governed` requalification are not yet evidenced, so this is not a claim that the amendment has passed its exit criteria.
 Created: 2026-11-05
 Amends: RFC-022 (prepared-command binding and async lifecycle)
 Cross-references: RFC-010, RFC-011, RFC-019, RFC-023, RFC-024, RFC-025, and proposed RFC-077

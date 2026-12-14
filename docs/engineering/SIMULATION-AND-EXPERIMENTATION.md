@@ -1,7 +1,9 @@
 # Simulation and Experimentation — Architecture Audit and First Vertical Slice
 
-**Status:** Implemented as non-publishable test tooling; **no SDK package, contract or dependency added**
+**Status:** Implemented as non-publishable test tooling; first slice added **no SDK package, contract or dependency**. Follow-on SIM-4 slice added a backward-compatible trusted execution context in `edge`/`act-core` (see §6.5).
 **Baseline inspected:** `main` @ `a1ec583629524d75517527d43d3b0bf8418923ed` (2026-12-09)
+**Findings 6.1–6.3 closed at:** `7a8fa90b` (2026-12-11) · **re-inspected at:** `main` @ `0e790280` (2026-12-11 release train)
+**Finding 6.5:** fixed in working tree 2026-12-14 (pending commit)
 **Working tree at audit:** clean except one untracked RFC (`docs/rfc/RFC-090-TEACHER-GENERATED-TRAINING-DATA.md`), which this work does not touch
 **Fixture:** `tests/experiment/`
 **Scope:** governed asynchronous action and settlement under unreliable operating conditions (RFC-022 Amendment A), plus a mathematical reference model
@@ -134,7 +136,10 @@ tests/experiment/
 ├── queue/
 │   └── reference.mjs, mmc.test.mjs
 ├── settlement/
-│   └── adverse.test.mjs
+│   ├── adverse.test.mjs
+│   └── duplicate-identity.test.mjs
+├── decision/
+│   └── decision-evidence.test.mjs
 └── evidence/
     └── evidence.test.mjs
 ```
@@ -272,11 +277,10 @@ Impact before the fix: an evidence consumer that trusted only
 
 ### 6.4 Smaller observations (no test, recorded for triage)
 
-- **`reservationId` is absent on the released result.** The abort branch of
-  `executeAction` returns `EXECUTION_FAILED` without `reservationId`, so a host
-  cannot correlate a released operation without instrumenting the policy call.
-  The harness does exactly that and says so. Adding the field is backward
-  compatible.
+- **`reservationId` is absent on the released result.**
+  **Fixed 2026-12-11:** the abort branch now returns `reservationId` alongside
+  `dispatchState` and `terminalOutcome`, so a host can correlate a released
+  operation without instrumenting the policy call.
 - **Two mandate identifier namespaces.** The reservation's `usageDeltas` key on
   the run's grant-proof reference (`'totem:mandate:owner'`-style), while a
   signed proof's `proofId` is `totem:proof:<digest>`. A caller that passes the
@@ -287,7 +291,46 @@ Impact before the fix: an evidence consumer that trusted only
   usage by the run grant-proof reference, which is the id the reservation
   actually uses. The settlement API should still document the distinction.
 - **RFC/implementation drift** (§2). The amendment and its implementation
-  checklist both still describe unlanded work.
+  checklist both still described unlanded work.
+  **Corrected 2026-12-12:** both now name the implemented commits and state
+  that qualification, not implementation, is what remains.
+
+### 6.5 Duplicate operation identity across reservations — FIXED (pending commit)
+
+An ACK-lost dispatch leaves a reservation held (`unknown`). An agent that
+retries with a **new** idempotency key gets a second reservation; the provider
+recognises the prepared command and does not actuate again. Without operation
+identity binding, a host reconciling per reservation could settle both against
+the same provider report (one actuation, 2000 charged against 1000).
+
+**Root fix implemented (RFC-022-A §3.2 + RFC-010 §6.6):**
+
+- `AgentEdgeRuntime` now passes a frozen, runtime-constructed
+  `EdgeExecutionContext` (`action`, `runId`, `reservationId`, `stepId`,
+  `preparedCommandDigest`) as the second argument to
+  `EdgeActionDefinition.execute`. It is built after authorization and cannot be
+  overridden by agent-supplied `input.context`.
+- `toEdgeActionDefinition` forwards `context.reservationId` into
+  `DeviceOperationStore.claimOperation`, so the durable record names the
+  reservation that owns the operation, and keeps it on terminal transition.
+- A different reservation re-claiming the same operation receives
+  `OPERATION_DUPLICATE` with `dispatchState: 'not-dispatched'` and
+  `terminalOutcome: 'aborted'`. The runtime therefore aborts/releases the
+  duplicate reservation instead of holding it; only the owning reservation can
+  settle. Same-reservation replay and direct callers without context retain the
+  previous dedup/pending behaviour.
+- Regression coverage: `tests/unit/edge/.../async-settlement.test.ts` (trusted
+  context, non-spoofable), `tests/unit/act-core/.../edge-adapter.test.ts`
+  (ownership persisted, cross-reservation duplicate refused) and
+  `tests/experiment/settlement/duplicate-identity.test.mjs` (end-to-end ledger:
+  one actuation, 1000 charged, duplicate reservation aborted).
+
+**Residual host obligation (interim):** an action definition that bypasses the
+durable operation store receives the context but does not claim operation
+identity. Such hosts MUST settle a reservation only when the provider's
+operation record names that reservation (or disable settlements for
+non-owning reservations). Production-shaped definitions should use
+`toEdgeActionDefinition` with an `operationStore`.
 
 ## 7. Statistical methodology and validation
 
@@ -356,9 +399,15 @@ Cross-checks that make the benchmark independent rather than circular:
   same prepared command is deduplicated by the provider while a second
   reservation is held. That path deserves an explicit policy decision and a
   test; it is currently outside the asserted matrix.
-- **Decision evidence (RFC-017 / `@totemsdk/decision`).** Attach an experiment
-  result as `decisionRef` evidence on a candidate comparison. The contracts
-  exist (`DecisionRefEvidence`); no runtime integration was attempted.
+- **Decision evidence (RFC-017 / `@totemsdk/decision`).** A first step is
+  implemented: `decision/decision-evidence.test.mjs` simulates three capacity
+  candidates, ranks them by simulated mean wait under a server budget, runs the
+  decision runtime over the results, and carries the verified `DecisionRef` into
+  the governed run receipt. It asserts that the experiment digest is inside the
+  decision state commitment (different evidence ⇒ different state digest) and
+  that a verified decision creates no capacity. Still missing: using the result
+  to *rank interventions* the runtime did not propose, and any policy that
+  treats experiment evidence as a pre-condition.
 - **RFC-077 collections.** Simulated Episodes could feed a Training Collection
   with `synthetic` composition labels once RFC-022-A is qualified. RFC-077 is
   explicit that simulated learning is not a milestone, so nothing here should
@@ -407,11 +456,12 @@ Evaluated and not adopted for this slice.
 | Item | Count / detail |
 |---|---|
 | Existing packages reused | `agent-policy`, `edge`, `authority`, `proof`, `identity`, `core`, `storage`, `experience` |
-| Existing packages modified | **0** |
-| Existing public contracts extended | **0** |
+| Existing packages modified | **2** (`edge`, `act-core`) for the SIM-4 trusted-context fix |
+| Existing public contracts extended | **3 backward-compatible**: `EdgeActionDefinition.execute(prepared, context?)` + exported `EdgeExecutionContext`; `DeviceOperationStore.claimOperation(..., reservationId?)`; `DeviceOperationRecord.reservationId` populated |
 | New dependencies | **0** (Node built-ins only: `node:crypto`, `node:test`, `node:fs`, `node:os`, `node:path`, `node:child_process`) |
 | New SDK packages | **0** |
 | Duplicate abstractions avoided | settlement state machine, ledger, journal, episode commitment, canonical hashing, RNG-of-record (SDK has none; harness owns one) |
-| Files changed | `package.json` (5 scripts, additive); new `tests/experiment/**`; new this document |
+| Files changed | `package.json` (5 scripts, additive); new `tests/experiment/**`; new this document; `packages/edge/src/{action-registry,agent-runtime,index}.ts`; `packages/act-core/src/{edge-adapter,operation-store}.ts` |
 | Storage subpaths reused | `@totemsdk/storage`, `@totemsdk/storage/artifacts`, `@totemsdk/storage/artifacts/local-fs-backend` |
-| Outstanding decisions needing approval | 6.1 fix (authorisation behaviour), 6.2 fix (ledger parity), 6.3 fix (Experience commitment semantics), 6.4 `reservationId` on abort, mandate-id documentation, RFC-022-A status correction |
+| Outstanding decisions needing approval | none for SIM-4 (fix in working tree, pending commit) |
+| Closed since first report | 6.1, 6.2, 6.3 (`7a8fa90b`); 6.4 `reservationId` (`7a8fa90b`); mandate-id documentation; RFC-022-A status; 6.5 duplicate operation identity (pending commit) |

@@ -254,6 +254,45 @@ describe('durable idempotency (RFC-010 P3)', () => {
     expect(actuate).toHaveBeenCalledTimes(1);
   });
 
+  it('binds the durable record to the runtime-supplied reservation and refuses a different reservation', async () => {
+    const actuate = jest.fn().mockResolvedValue({ ok: true, data: { applied: true } });
+    const store = createDurableDeviceOperationStore(new MemoryStore(), {
+      requireAckMode: 'volatile',
+    });
+    const edgeDef = toEdgeActionDefinition(makeDefinition({ actuate }), { operationStore: store });
+    const prepared = (await edgeDef.prepare(INPUT)) as PreparedDeviceOp;
+    const ctx = (reservationId: string) => ({
+      action: INPUT.action,
+      runId: 'run-1',
+      reservationId,
+      stepId: 'step-1',
+      preparedCommandDigest: prepared.preparedCommandHash,
+    });
+
+    const first = (await edgeDef.execute(prepared, ctx('res-1'))) as IndustrialExecutionResult;
+    expect(first.outcome).toBe('confirmed');
+    expect(actuate).toHaveBeenCalledTimes(1);
+
+    const record = await store.getOperation(prepared.operationId);
+    expect(record?.reservationId).toBe('res-1');
+
+    // Same reservation replay is still a deduplicated result.
+    const replay = (await edgeDef.execute(prepared, ctx('res-1'))) as IndustrialExecutionResult;
+    expect(replay.deduplicated).toBe(true);
+    expect(replay.outcome).toBe('confirmed');
+
+    // A different reservation must not re-actuate and must be told this was a
+    // proven non-dispatch so the runtime releases its duplicate reservation.
+    const duplicate = (await edgeDef.execute(prepared, ctx('res-2'))) as IndustrialExecutionResult;
+    expect(duplicate.ok).toBe(false);
+    expect(duplicate.errorCode).toBe('OPERATION_DUPLICATE');
+    expect(duplicate.dispatchState).toBe('not-dispatched');
+    expect(duplicate.terminalOutcome).toBe('aborted');
+    expect(duplicate.deduplicated).toBe(true);
+    expect(actuate).toHaveBeenCalledTimes(1);
+    expect((await store.getOperation(prepared.operationId))?.reservationId).toBe('res-1');
+  });
+
   it('records a fail-safe outcome so a repeat does not re-actuate', async () => {
     const actuate = jest.fn().mockResolvedValue({ ok: false, error: 'x', errorCode: 'EXECUTION_FAILED' });
     const safeState = jest.fn().mockResolvedValue({ ok: true });

@@ -9,6 +9,7 @@
 import {
   createEdgeActionRegistry,
   type EdgeActionDefinition,
+  type EdgeExecutionContext,
   type EdgeExecutionResult,
 } from '../action-registry.js';
 import { createAgentEdgeRuntime } from '../agent-runtime.js';
@@ -52,7 +53,7 @@ function makePolicy() {
 }
 
 function makeRuntime(
-  execute: (prepared: unknown) => Promise<EdgeExecutionResult>,
+  execute: (prepared: unknown, context?: EdgeExecutionContext) => Promise<EdgeExecutionResult>,
   executionMode: 'synchronous' | 'asynchronous',
 ) {
   const { policy, commit, abort, settleActual } = makePolicy();
@@ -79,6 +80,34 @@ function makeRuntime(
 }
 
 describe('RFC-022 Amendment A AgentEdgeRuntime settlement', () => {
+  it('passes a trusted execution context that cannot be spoofed by input context', async () => {
+    const seen: Array<EdgeExecutionContext | undefined> = [];
+    const { runtime } = makeRuntime(
+      async (_prepared, context) => {
+        seen.push(context);
+        return { ok: true, data: { job: 'j-1' }, dispatchState: 'dispatched', phase: 'accepted', operationId: 'op-1' };
+      },
+      'asynchronous',
+    );
+
+    await runtime.executeAction({
+      action: 'test:act',
+      subject: 'target',
+      // Agent-supplied context must never override the runtime's reservation identity.
+      context: { reservationId: 'spoofed', preparedCommandDigest: 'spoofed', runId: 'spoofed' },
+    });
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({
+      action: 'test:act',
+      runId: 'run-1',
+      reservationId: 'res-1',
+      preparedCommandDigest: 'prepared-1',
+      stepId: expect.any(String),
+    });
+    expect(Object.isFrozen(seen[0])).toBe(true);
+  });
+
   it('holds an accepted async operation instead of committing', async () => {
     const { runtime, commit, abort } = makeRuntime(
       async () => ({ ok: true, data: { job: 'j-1' }, dispatchState: 'dispatched', phase: 'accepted', operationId: 'op-1' }),

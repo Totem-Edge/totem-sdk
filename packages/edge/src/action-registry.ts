@@ -85,6 +85,21 @@ export interface EdgeExecutionResult<T = unknown> extends EdgeOperationResult<T>
   actualConsumption?: ActualConsumptionV1;
 }
 
+/**
+ * RFC-022 Amendment A §3.2 — runtime-provided, trusted execution context.
+ *
+ * Supplied by `AgentEdgeRuntime` after authorization and reservation; never
+ * taken from agent-supplied input. Definitions use `reservationId` to bind
+ * durable operation identity (RFC-010 §6.6) to the reservation that owns it.
+ */
+export interface EdgeExecutionContext {
+  readonly action: string;
+  readonly runId: string;
+  readonly reservationId: string;
+  readonly stepId: string;
+  readonly preparedCommandDigest: string;
+}
+
 export interface EdgeActionDefinition {
   /** Runtime capability the action requires (support check, not authorization). */
   capability: EdgeCapability;
@@ -100,8 +115,11 @@ export interface EdgeActionDefinition {
   prepare(input: EdgeActionInput): unknown | Promise<unknown>;
   /** Extract canonical security facts from the PREPARED operation. */
   deriveEffects(prepared: unknown): StepEffects;
-  /** Execute the prepared operation through the private port. */
-  execute(prepared: unknown): Promise<EdgeExecutionResult>;
+  /**
+   * Execute the prepared operation through the private port. The runtime
+   * always supplies `context` after reservation; direct callers may omit it.
+   */
+  execute(prepared: unknown, context?: EdgeExecutionContext): Promise<EdgeExecutionResult>;
   /**
    * RFC-019 P1: classify an execution failure. Return `'definitely-not-executed'`
    * only when the operation provably did not take effect (the reservation may be

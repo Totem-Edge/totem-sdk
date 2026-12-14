@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "audit": "2026-12-simulation-composition",
+  "commit": "a1ec583629524d75517527d43d3b0bf8418923ed",
+  "findings": [
+    {
+      "id": "SIM-1",
+      "severity": "medium",
+      "package": "agent-policy",
+      "title": "AgentEdgeRuntime never populates CanonicalAgentAction.constraints, so a mandate usageLimit.maxTotal is never consumed by governed edge actions",
+      "status": "fixed",
+      "commit": "7a8fa90b",
+      "probe": "probes/sim-1-mandate-max-total-inert.mjs"
+    },
+    {
+      "id": "SIM-2",
+      "severity": "low",
+      "package": "agent-policy",
+      "title": "MemoryRunStateStore.abortStep leaves the mandate usage row 'reserved' while SqliteRunStateStore records 'aborted'",
+      "status": "fixed",
+      "commit": "7a8fa90b",
+      "probe": "probes/sim-2-authority-parity-after-abort.mjs"
+    },
+    {
+      "id": "SIM-3",
+      "severity": "high",
+      "package": "experience",
+      "title": "verifyEpisodeEntries does not cross-check activity provenance, so simulated records re-sealed under environment 'real' still verify",
+      "status": "fixed",
+      "commit": "7a8fa90b",
+      "probe": "probes/sim-3-provenance-relabel.mjs"
+    },
+    {
+      "id": "SIM-4",
+      "severity": "medium",
+      "package": "agent-policy",
+      "title": "Settlement is not bound to operation identity: two reservations for one physical operation can both settle verified actual usage",
+      "status": "open",
+      "probe": "probes/sim-4-duplicate-operation-double-charge.mjs"
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 # SDK General Act Correction — Async Dispatch, Settlement and Actual-Usage Accounting
 
-**Status:** Draft implementation plan, not applied to the repository  
-**Created:** 2026-11-05 · **Updated:** 2026-11-05 after settlement-ledger review  
+**Status:** Applied — P0 decisions implemented in `8ac7470d` (agent-policy) and `ad072335` (edge), amended in `7a8fa90b`. Retained as the design record; the ledger/parity matrix now lives in `tests/unit/agent-policy/.../state-store-conformance.test.ts` and `tests/experiment/`.  
+**Created:** 2026-11-05 · **Updated:** 2026-12-12 — status reconciled with source after a documentation/source audit  
 **Formal change record:** [RFC-022 Amendment A — Governed Async Settlement and Actual-Usage Accounting](../rfc/RFC-022-AMENDMENT-A-GOVERNED-ASYNC-SETTLEMENT-AND-ACTUAL-USAGE.md)  
 **Relevant:** RFC-010/011/022; blocks agent-triggered training in RFC-077.  
 **Packages:** `agent-policy`, `edge`, `act-core`, `edge-mavlink` (`/governed`), `edge-ocpp` (`/governed`).

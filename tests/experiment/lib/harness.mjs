@@ -8,6 +8,8 @@
  * where it actually happens — in the host.
  */
 
+import { createDurableDeviceOperationStore } from '../../../packages/act-core/dist/index.js';
+import { MemoryStore } from '../../../packages/storage/dist/index.js';
 import { computeSettlementId } from '../../../packages/agent-policy/dist/index.js';
 import { amountToAtoms, atomsToAmount } from '../../../packages/core/dist/index.js';
 
@@ -16,6 +18,11 @@ import { ADDRESSES, MemoryRunStateStore, createGovernedRuntime, openGovernedRun 
 
 export const DEFAULT_RESERVED_SPEND = { tokenId: '0x00', amount: '1000' };
 export const RESERVATION_TTL_MS = 60_000;
+
+/** In-memory RFC-010 §6.6 operation store; the default at-most-once guard. */
+export function createMemoryOperationStore() {
+  return createDurableDeviceOperationStore(new MemoryStore(), { requireAckMode: 'volatile' });
+}
 
 /**
  * @param {object} [opts]
@@ -35,12 +42,19 @@ export async function createSettlementHarness({
   capacity = 1,
   serviceMs = { min: 100, max: 900 },
   action = 'device:actuate',
+  /**
+   * `DeviceOperationStore` (act-core) backing at-most-once operation claims.
+   * Defaults to an in-memory durable store; pass `null` to disable claims.
+   */
+  operationStore = createMemoryOperationStore(),
+  /** Concurrency ceiling; >1 is required to hold two reservations at once. */
+  maxParallel = 1,
 } = {}) {
   const clock = { t: startAt };
   const now = () => clock.t;
 
   let store = new MemoryRunStateStore({ now });
-  let run = await openGovernedRun({ stateStore: store, now, runId, usageLimit });
+  let run = await openGovernedRun({ stateStore: store, now, runId, usageLimit, maxParallel });
 
   const channel = createActuationChannel({ masterSeed, capacity, serviceMs });
 
@@ -49,9 +63,8 @@ export async function createSettlementHarness({
   let abortedReservationId;
 
   /**
-   * Observe the host-side release call. The runtime's aborted result does not
-   * surface `reservationId`, so the harness records it here — it is an
-   * observation of the real SDK call, not a re-implementation of it.
+   * Observe the host-side release call (`reservationId` is now also surfaced
+   * on the runtime's aborted result; this stays as a cross-check).
    */
   function instrument(policy) {
     const originalAbort = policy.abort.bind(policy);
@@ -69,8 +82,47 @@ export async function createSettlementHarness({
       principal: run.document.id,
       now,
       action,
-      execute: async (prepared) => {
+      execute: async (prepared, context) => {
         const plan = pendingPlan;
+        const owningReservationId = context?.reservationId;
+
+        // RFC-010 §6.6 at-most-once claim, bound to the runtime-trusted
+        // reservation identity (RFC-022-A §3.2). A re-submitted command
+        // resolves to the existing record and must NOT actuate again. If the
+        // record is owned by another reservation, report a proven non-dispatch
+        // so the runtime releases the duplicate reservation.
+        if (operationStore) {
+          const claim = await operationStore.claimOperation(
+            prepared.operationId,
+            undefined,
+            clock.t,
+            owningReservationId,
+          );
+          if (!claim.claimed) {
+            const ownedByAnother = owningReservationId !== undefined
+              && claim.record.reservationId !== undefined
+              && claim.record.reservationId !== owningReservationId;
+            return {
+              ok: false,
+              dispatchState: ownedByAnother ? 'not-dispatched' : 'dispatched',
+              ...(ownedByAnother
+                ? { terminalOutcome: 'aborted' }
+                : { phase: 'running' }),
+              errorCode: ownedByAnother ? 'OPERATION_DUPLICATE' : 'OPERATION_PENDING',
+              error: ownedByAnother
+                ? `operation ${prepared.operationId} is owned by reservation ${claim.record.reservationId}`
+                : `operation ${prepared.operationId} is not terminal (status '${claim.record.status}')`,
+              operationId: prepared.operationId,
+            };
+          }
+          await operationStore.transitionOperation({
+            ...claim.record,
+            status: 'accepted',
+            attempts: claim.record.attempts + 1,
+            updatedAt: clock.t,
+          });
+        }
+
         const submission = channel.submit({
           operationId: prepared.operationId,
           preparedCommandHash: prepared.preparedCommandHash,
@@ -88,8 +140,10 @@ export async function createSettlementHarness({
           };
         }
 
-        if (submission.duplicate && submission.status === 'running') {
-          // A retry while the original is still in flight is NOT a new operation.
+        if (submission.duplicate) {
+          // The provider already knows this prepared command. A duplicate
+          // submission is not a new physical operation, whatever its current
+          // provider state — so it is non-terminal from the runtime's view.
           return {
             ok: false,
             dispatchState: 'dispatched',
@@ -133,6 +187,15 @@ export async function createSettlementHarness({
     channel,
     clock,
     now,
+    operationStore,
+
+    /** Close a durable operation record after reconciliation (host-side). */
+    async closeOperation(operationId, status) {
+      if (!operationStore) return;
+      const record = await operationStore.getOperation(operationId);
+      if (!record) return;
+      await operationStore.transitionOperation({ ...record, status, updatedAt: clock.t });
+    },
 
     get runtime() {
       return built.runtime;
@@ -150,6 +213,7 @@ export async function createSettlementHarness({
         action,
         subject: 'machine-1',
         ...(options.idempotencyKey !== undefined ? { idempotencyKey: options.idempotencyKey } : {}),
+        ...(options.decisionRef !== undefined ? { decisionRef: options.decisionRef } : {}),
       });
     },
 
@@ -183,7 +247,7 @@ export async function createSettlementHarness({
 
     /** Re-open the policy over the same authority: a process restart. */
     async restart() {
-      run = await openGovernedRun({ stateStore: store, now, runId, usageLimit });
+      run = await openGovernedRun({ stateStore: store, now, runId, usageLimit, maxParallel });
       harness.run = run;
       buildRuntime();
       return harness;

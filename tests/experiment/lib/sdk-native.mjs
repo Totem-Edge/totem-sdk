@@ -140,10 +140,17 @@ export async function openGovernedRun({
   runId = 'sim-run-1',
   usageLimit,
   mandateResolver,
+  /** Concurrency ceiling for this run. Default 1 (the profile's value). */
+  maxParallel = AUTONOMY_PROFILE.runLimits.maxParallel,
 }) {
   const fixture = await createAuthorityFixture({ usageLimit });
+  // A per-run profile copy: the shared constant is never mutated.
+  const profile = {
+    ...AUTONOMY_PROFILE,
+    runLimits: { ...AUTONOMY_PROFILE.runLimits, maxParallel },
+  };
   const policy = new GrantBoundAutonomyPolicy({
-    autonomyProfiles: { [PROFILE_ID]: AUTONOMY_PROFILE },
+    autonomyProfiles: { [PROFILE_ID]: profile },
     mandateResolver: mandateResolver ?? (async (id) => (id === MANDATE_PROOF_ID ? fixture.mandateProof : undefined)),
     identityResolver: fixture.identityResolver,
     stateStore,

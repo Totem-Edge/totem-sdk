@@ -37,7 +37,10 @@ export interface DeviceOperationRecord {
   /** Adapter-declared non-terminal progress. */
   progress?: { fraction?: number; detail?: string; at: number };
   cancelRequested?: boolean;
-  /** RFC-019 reservation to settle after confirmed/failed reconciliation. */
+  /**
+   * Owning RFC-019 reservation (from the runtime-trusted execution context,
+   * RFC-022-A §3.2) to settle after confirmed/failed reconciliation.
+   */
   reservationId?: string;
   authorityDecisionId?: string;
   /** RFC-022 prepared-command digest this record is bound to. */
@@ -56,7 +59,12 @@ export interface DeviceOperationStore {
    * already present (terminal or in-flight); otherwise creates an `in-flight`
    * record and returns `claimed: true`.
    */
-  claimOperation(operationId: string, proposalId: string | undefined, now: number): Promise<OperationClaim>;
+  claimOperation(
+    operationId: string,
+    proposalId: string | undefined,
+    now: number,
+    reservationId?: string,
+  ): Promise<OperationClaim>;
   /** Replace a record (typically transitioning it out of `in-flight`). */
   transitionOperation(next: DeviceOperationRecord): Promise<boolean>;
   getOperation(operationId: string): Promise<DeviceOperationRecord | undefined>;
@@ -98,7 +106,7 @@ export function createDurableDeviceOperationStore(
   });
 
   return {
-    async claimOperation(operationId, proposalId, now) {
+    async claimOperation(operationId, proposalId, now, reservationId) {
       let claim: OperationClaim | undefined;
       await snapshots.mutate((state) => {
         const existing = state.operations[operationId];
@@ -109,6 +117,7 @@ export function createDurableDeviceOperationStore(
         const record: DeviceOperationRecord = {
           operationId,
           ...(proposalId !== undefined ? { proposalId } : {}),
+          ...(reservationId !== undefined ? { reservationId } : {}),
           status: 'in-flight',
           attempts: 0,
           updatedAt: now,

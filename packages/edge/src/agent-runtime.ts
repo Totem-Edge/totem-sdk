@@ -23,7 +23,7 @@ import type { EdgeActionRegistry } from './action-registry.js';
 import { isUngrantableAction } from './action-registry.js';
 import type { EdgeCapabilitySet } from './capabilities.js';
 import { hasCapability } from './capabilities.js';
-import type { EdgeActionInput, EdgeExecutionResult } from './action-registry.js';
+import type { EdgeActionInput, EdgeExecutionContext, EdgeExecutionResult } from './action-registry.js';
 import type { EdgeActionResult } from './types.js';
 import { computeSettlementId } from '@totemsdk/agent-policy/settlement';
 import type {
@@ -172,11 +172,21 @@ export function createAgentEdgeRuntime(options: AgentEdgeRuntimeOptions): AgentE
     }
 
     const reservationId = authorization.reservationId;
+    const preparedCommandDigest = preparedDigestOf(prepared) ?? stepId;
+    // RFC-022-A §3.2: trusted execution context is constructed here, after
+    // authorization, and never read from agent-supplied input.
+    const executionContext: EdgeExecutionContext = Object.freeze({
+      action,
+      runId,
+      reservationId,
+      stepId,
+      preparedCommandDigest,
+    });
 
     // 6. Execute through the private port. Settlement is decided by the
     //    lifecycle facts, never by `ok` alone (RFC-022 Amendment A).
     try {
-      const result = await def.execute(prepared);
+      const result = await def.execute(prepared, executionContext);
       const dispatchState: DispatchState = result.dispatchState
         ?? (def.executionMode === 'asynchronous'
           ? 'unknown'

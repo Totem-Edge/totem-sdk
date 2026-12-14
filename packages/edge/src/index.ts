@@ -112,6 +112,7 @@ export type {
   EdgeActionEffect,
   EdgeActionInput,
   EdgeActionRegistry,
+  EdgeExecutionContext,
 } from './action-registry.js';
 export { createBuiltinActionDefinitions } from './actions.js';
 export type { BuiltinActionRegistration, EdgeTxBuilderContext } from './actions.js';
