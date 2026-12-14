@@ -3645,6 +3645,7 @@ function registerPreparedPayMethods(
     const params = paramsObject(raw);
     if (!context.poolPositions) throw new Error('Pool stores are not configured');
     const positionId = requiredString(params, 'positionId');
+    const approverAddress = requiredString(params, 'approverAddress');
     const initial = context.poolPositions.get(positionId);
     if (!initial) throw new Error(`Pool position ${positionId} not found`);
     if (!initial.intent) throw new Error(`Pool position ${positionId} has no withdrawal intent`);
@@ -3652,9 +3653,23 @@ function registerPreparedPayMethods(
       const stored = context.poolPositions!.get(positionId);
       if (!stored) throw new Error(`Pool position ${positionId} not found`);
       if (!stored.intent) throw new Error(`Pool position ${positionId} has no withdrawal intent`);
+      const pool = context.pools?.get(stored.position.poolId);
+      if (!pool) throw new Error(`Pool ${stored.position.poolId} not found`);
+      // Bind approval to the pool operator. With control-plane auth enforced on
+      // this method, the token holder is the operator; the address records who
+      // authorised the approval instead of leaving an anonymous state flip.
+      const operatorAddress = pool.manifest.operatorAddress;
+      if (!operatorAddress) {
+        throw new Error(`pool ${stored.position.poolId} has no operator address; cannot authorise withdrawal approval`);
+      }
+      if (approverAddress !== operatorAddress) {
+        throw new Error(
+          `withdrawal approval from ${approverAddress} is not authorised by pool operator ${operatorAddress}`,
+        );
+      }
       const expectedRevision = poolRevision(stored.position.poolId);
       const poolRegistry = poolRegistryFor(stored.position.poolId, stored.registry);
-      const approved = approveWithdrawal(stored.intent, stored.position, poolRegistry);
+      const approved = approveWithdrawal(stored.intent, stored.position, poolRegistry, approverAddress);
       commitPoolRegistry(stored.position.poolId, approved.registry, expectedRevision);
       context.poolPositions!.set(positionId, { ...stored, registry: approved.registry, intent: approved.intent });
       return { success: true, intent: jsonSafe(approved.intent), registry: jsonSafe(approved.registry) };
@@ -3838,6 +3853,32 @@ export async function coSignInitialChannelState(
 function sameBalanceMap(a: Record<string, bigint>, b: Record<string, bigint>): boolean {
   const keys = Object.keys(a);
   return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]);
+}
+
+/**
+ * Pool-management RPC methods. They move or authorise LP capital, so the
+ * control plane must never expose them without a configured bearer token, even
+ * on loopback (wired through `createControlServer({ requiresAuth })`).
+ */
+export const POOL_MANAGEMENT_METHODS: readonly string[] = [
+  'omnia/createLiquidityPool',
+  'totem_omniaCreateLiquidityPool',
+  'omnia/depositToPool',
+  'totem_omniaDepositToPool',
+  'omnia/allocatePoolCapital',
+  'totem_omniaAllocatePoolCapital',
+  'omnia/releasePoolAllocation',
+  'totem_omniaReleasePoolAllocation',
+  'omnia/withdrawPool',
+  'totem_omniaWithdrawPool',
+  'omnia/approvePoolWithdrawal',
+  'totem_omniaApprovePoolWithdrawal',
+  'omnia/executePoolPayout',
+  'totem_omniaExecutePoolPayout',
+];
+
+export function requiresPoolManagementAuth(method: string): boolean {
+  return POOL_MANAGEMENT_METHODS.includes(method);
 }
 
 export function createHostMethods(context: HostApiContext): Map<string, JsonRpcHandler> {

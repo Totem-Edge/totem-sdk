@@ -18,6 +18,7 @@ export function buildPaymentRequest(
   expiryBlock:  bigint,
   description?: string,
   maxFee?:      bigint,
+  maxInputAmount?: bigint,
 ): PaymentRequest {
   const preimageBytes = new Uint8Array(32);
   globalThis.crypto.getRandomValues(preimageBytes);
@@ -32,6 +33,7 @@ export function buildPaymentRequest(
     expiryBlock,
     description,
     ...(maxFee !== undefined ? { maxFee } : {}),
+    ...(maxInputAmount !== undefined ? { maxInputAmount } : {}),
   };
 }
 

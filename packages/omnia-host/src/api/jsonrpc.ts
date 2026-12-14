@@ -42,6 +42,13 @@ export interface ControlServerOptions {
    */
   authToken?: string;
   /**
+   * Methods that are never reachable without a configured control token, even
+   * on loopback (e.g. pool management: withdraw/approve/payout move capital).
+   * When `authToken` is unset these methods fail closed; every other method
+   * keeps the local-dev behaviour.
+   */
+  requiresAuth?: (method: string) => boolean;
+  /**
    * Read-only observation feed (RFC-0011 Amendment A). Snapshot and SSE are
    * guarded by the same origin allowlist + bearer token as the RPC surface.
    */
@@ -69,12 +76,23 @@ function errorResponse(id: JsonRpcRequest['id'], code: number, message: string):
 async function dispatch(
   request: JsonRpcRequest,
   methods: Map<string, JsonRpcHandler>,
+  authToken?: string,
+  requiresAuth?: (method: string) => boolean,
 ): Promise<JsonRpcResponse> {
   if (request.jsonrpc !== undefined && request.jsonrpc !== '2.0') {
     return errorResponse(request.id, -32600, 'Invalid Request');
   }
   if (!request.method || typeof request.method !== 'string') {
     return errorResponse(request.id, -32600, 'Invalid Request');
+  }
+  if ((authToken === undefined || authToken.length === 0) && requiresAuth?.(request.method)) {
+    // Fail closed: a value-moving method cannot run on an unauthenticated
+    // control plane merely because the client is on loopback.
+    return errorResponse(
+      request.id,
+      -32001,
+      `Authentication required for method: ${request.method}`,
+    );
   }
   const method = methods.get(request.method);
   if (!method) return errorResponse(request.id, -32601, `Method not found: ${request.method}`);
@@ -299,7 +317,7 @@ export function createControlServer(options: ControlServerOptions): ControlServe
     }
     try {
       const request = JSON.parse(await readBody(req)) as JsonRpcRequest;
-      sendJson(res, 200, await dispatch(request, methods));
+      sendJson(res, 200, await dispatch(request, methods, authToken, options.requiresAuth));
     } catch (error) {
       console.error('[jsonrpc] parse error:', error instanceof Error ? error.stack ?? error.message : String(error));
       sendJson(res, 400, errorResponse(null, -32700, 'Invalid JSON RPC request'));
@@ -328,7 +346,7 @@ export function createControlServer(options: ControlServerOptions): ControlServe
     socket.on('message', async (data) => {
       try {
         const request = JSON.parse(data.toString()) as JsonRpcRequest;
-        socket.send(JSON.stringify(await dispatch(request, methods)));
+        socket.send(JSON.stringify(await dispatch(request, methods, authToken, options.requiresAuth)));
       } catch (error) {
         console.error('[jsonrpc] ws parse error:', error instanceof Error ? error.stack ?? error.message : String(error));
         socket.send(JSON.stringify(errorResponse(null, -32700, 'Invalid JSON RPC request')));

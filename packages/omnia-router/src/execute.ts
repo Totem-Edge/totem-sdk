@@ -1,7 +1,7 @@
 import { bytesToHex, sha3_256 } from '@totemsdk/core';
 import { validateChannelSpend, validateRoute, validateRoutingHop, swapIntermediary, type RouteBinding } from './route-validation.js';
 import { hopTimeout, planRouteExpiry, type ExpiryPolicy } from './expiry.js';
-import { MAX_HOP_FEE_RATE, hopFee } from './rates.js';
+import { MAX_HOP_FEE_RATE, applyRate, hopFee } from './rates.js';
 import type { SettledSegment } from './durable-router-ledger.js';
 import type {
   ChannelOps,
@@ -837,6 +837,96 @@ export async function executeCrossTokenPayment(
   const lastHop = route.hops[route.hops.length - 1] as RoutingHop;
   const delivered = deliveredAssetOf(route);
   const swapAt = swapPosition(route);
+
+  // OMN-FEE-BOUND (cross-token): every hop's declared feeRate is bounded here
+  // too, including a route that never passed graph admission.
+  for (const hop of route.hops) {
+    if (hop.feeRate === undefined) continue;
+    if (hop.feeRate < 0n || hop.feeRate > MAX_HOP_FEE_RATE) {
+      return failed({
+        success: false,
+        state: 'failed',
+        terminal: true,
+        error: `ROUTE_FEE_EXCEEDED: hop ${hop.channelId} feeRate ${hop.feeRate.toString()} `
+          + `is outside 0..${MAX_HOP_FEE_RATE.toString()}`,
+        errorCode: 'ROUTE_FEE_EXCEEDED',
+        settledHops: [],
+      });
+    }
+  }
+
+  if (swapAt) {
+    const swap = swapAt.swap;
+    if (swap.amountIn <= 0n || swap.amountOut <= 0n) {
+      return failed({
+        success: false,
+        error: 'ROUTE_AMOUNT_MISMATCH: swap amounts must be positive',
+        errorCode: 'ROUTE_AMOUNT_MISMATCH',
+        settledHops: [],
+      });
+    }
+    let expectedOut: bigint;
+    try {
+      expectedOut = applyRate(swap.amountIn, swap.rate);
+    } catch {
+      return failed({
+        success: false,
+        error: `ROUTE_AMOUNT_MISMATCH: swap rate '${swap.rate}' is not a valid rate`,
+        errorCode: 'ROUTE_AMOUNT_MISMATCH',
+        settledHops: [],
+      });
+    }
+    if (expectedOut !== swap.amountOut) {
+      return failed({
+        success: false,
+        error: `ROUTE_AMOUNT_MISMATCH: swap rate '${swap.rate}' yields ${expectedOut.toString()}, `
+          + `not the declared ${swap.amountOut.toString()}`,
+        errorCode: 'ROUTE_AMOUNT_MISMATCH',
+        settledHops: [],
+      });
+    }
+    if (paymentRequest.maxInputAmount !== undefined) {
+      if (paymentRequest.maxInputAmount < 0n) {
+        return failed({
+          success: false,
+          error: 'ROUTE_AMOUNT_MISMATCH: maxInputAmount must be non-negative',
+          errorCode: 'ROUTE_AMOUNT_MISMATCH',
+          settledHops: [],
+        });
+      }
+      if (swap.amountIn > paymentRequest.maxInputAmount) {
+        return failed({
+          success: false,
+          error: `ROUTE_AMOUNT_MISMATCH: route spends ${swap.amountIn.toString()}, `
+            + `above the payer's maxInputAmount ${paymentRequest.maxInputAmount.toString()}`,
+          errorCode: 'ROUTE_AMOUNT_MISMATCH',
+          settledHops: [],
+        });
+      }
+    }
+    // Pre-swap hops lock the swap's input amount, not whatever the route
+    // declares. An inflated pre-hop amount let the payer fund far more than
+    // the swap's amountIn before this was checked.
+    for (const hop of route.hops.slice(0, swapAt.index)) {
+      if (!sameAsset(hop.tokenId, swap.tokenIn)) {
+        return failed({
+          success: false,
+          error: `ROUTE_TOKEN_MISMATCH: hop ${hop.channelId} carries ${hop.tokenId}, not the swap input ${swap.tokenIn}`,
+          errorCode: 'ROUTE_TOKEN_MISMATCH',
+          settledHops: [],
+        });
+      }
+      if (hop.amount !== swap.amountIn) {
+        return failed({
+          success: false,
+          error: `ROUTE_AMOUNT_MISMATCH: hop ${hop.channelId} locks ${hop.amount.toString()}, `
+            + `not the swap input ${swap.amountIn.toString()}`,
+          errorCode: 'ROUTE_AMOUNT_MISMATCH',
+          settledHops: [],
+        });
+      }
+    }
+  }
 
   // OMN-197: bind the route to the request BEFORE anything is locked. A route
   // that delivers another amount or another asset (or spends another amount

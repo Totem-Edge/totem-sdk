@@ -237,6 +237,12 @@ export interface PaymentRequest {
   expiryBlock: bigint;
   description?: string;
   /**
+   * Optional for cross-token payments: the most the payer will spend in the
+   * input asset when the request is denominated in the output asset. The swap
+   * leg must not lock more than this.
+   */
+  maxInputAmount?: bigint;
+  /**
    * Absolute cap on the total routing fee the payer will fund, in atoms
    * (the sum of the downstream hop fees, excluding the final edge).
    *

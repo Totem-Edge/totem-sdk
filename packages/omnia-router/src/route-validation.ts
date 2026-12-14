@@ -158,6 +158,12 @@ export function validateRoute(
   }
 
   for (const [index, hop] of route.hops.entries()) {
+    if (hop.feeRate !== undefined && (hop.feeRate < 0n || hop.feeRate > MAX_HOP_FEE_RATE)) {
+      return fail(
+        `hop ${index} (${hop.channelId}) feeRate ${hop.feeRate.toString()} is outside `
+        + `0..${MAX_HOP_FEE_RATE.toString()}`,
+      );
+    }
     const result = (hop as SwapHop).isSwap
       ? validateSwapHop(channels, hop as SwapHop)
       : validateRoutingHop(channels, hop as RoutingHop);

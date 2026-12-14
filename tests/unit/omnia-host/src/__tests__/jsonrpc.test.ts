@@ -88,6 +88,49 @@ describe('createControlServer control-plane access control (AUD-009)', () => {
     }
   });
 
+  it('fails closed for pool-management methods without a token even on loopback', async () => {
+    const methods = new Map<string, JsonRpcHandler>([
+      ['ping', () => ({ pong: true })],
+      ['omnia/withdrawPool', () => ({ ok: true })],
+    ]);
+    const requiresAuth = (method: string) => method === 'omnia/withdrawPool';
+
+    const open = await start({ host: '127.0.0.1', port: 0, methods, requiresAuth });
+    try {
+      const ping = await post(open.port, { jsonrpc: '2.0', id: 1, method: 'ping' });
+      expect(ping.status).toBe(200);
+      expect(ping.body.result).toEqual({ pong: true });
+
+      const denied = await post(open.port, { jsonrpc: '2.0', id: 2, method: 'omnia/withdrawPool' });
+      expect(denied.body.error?.code).toBe(-32001);
+      expect(denied.body.error?.message).toMatch(/Authentication required/);
+    } finally {
+      await open.server.close();
+    }
+
+    const secured = await start({
+      host: '127.0.0.1',
+      port: 0,
+      methods,
+      requiresAuth,
+      authToken: 'sekret',
+    });
+    try {
+      const missing = await post(secured.port, { jsonrpc: '2.0', id: 1, method: 'omnia/withdrawPool' });
+      expect(missing.status).toBe(403);
+
+      const ok = await post(
+        secured.port,
+        { jsonrpc: '2.0', id: 2, method: 'omnia/withdrawPool' },
+        { authorization: 'Bearer sekret' },
+      );
+      expect(ok.status).toBe(200);
+      expect(ok.body.result).toEqual({ ok: true });
+    } finally {
+      await secured.server.close();
+    }
+  });
+
   it('rejects a disallowed browser Origin on the WebSocket upgrade', async () => {
     const { server, port } = await start({
       host: '127.0.0.1',

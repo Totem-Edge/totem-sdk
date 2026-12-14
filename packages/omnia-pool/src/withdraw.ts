@@ -106,16 +106,26 @@ export function withdrawLiquidity(
 
 /**
  * Approve a withdrawal intent. Returns the approved intent and updated position.
+ *
+ * When `approverAddress` is supplied it is recorded on the intent, so the
+ * approval is attributable rather than an anonymous state flip.
  */
 export function approveWithdrawal(
   intent: WithdrawalIntent,
   position: LiquidityPosition,
   registry: LiquidityBondRegistryState,
+  approverAddress?: string,
 ): { intent: WithdrawalIntent; registry: LiquidityBondRegistryState } {
   if (intent.status !== 'requested') {
     throw new Error(`only a requested withdrawal can be approved (status '${intent.status}')`);
   }
-  const approved = approveWithdrawalIntent(intent);
+  const approvedIntent = approveWithdrawalIntent(intent);
+  const approved: WithdrawalIntent = approverAddress === undefined
+    ? approvedIntent
+    : {
+        ...approvedIntent,
+        metadata: { ...(approvedIntent.metadata ?? {}), approvedBy: approverAddress },
+      };
   const withdrawals = { ...registry.withdrawals };
   const list = (withdrawals[position.positionId] ?? []).map((w) =>
     w.withdrawalId === approved.withdrawalId ? approved : w,

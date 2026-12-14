@@ -63,6 +63,14 @@ bearer auth. Events never include seeds, private keys, preimages or raw
 signatures (only hashes/indices). The emitter persists asynchronously and never
 blocks a mutation.
 
+Pool-management RPCs (`omnia/createLiquidityPool`, `depositToPool`,
+`allocatePoolCapital`, `releasePoolAllocation`, `withdrawPool`,
+`approvePoolWithdrawal`, `executePoolPayout` and their `totem_` aliases) move or
+authorise LP capital and therefore require `OMNIA_CONTROL_TOKEN` even on
+loopback: when no token is configured they fail closed. `approvePoolWithdrawal`
+also requires `approverAddress`, which must equal the pool manifest's
+`operatorAddress`; the approval is recorded as `metadata.approvedBy`.
+
 **Persistence.** All host persistence — the channel store, the operation journal
 and the observation events — goes through `@totemsdk/storage`. The channel and
 operation stores use the synchronous `@totemsdk/storage/sqlite-sync` adapter

@@ -11,6 +11,7 @@ import {
   addChannel,
   buildPaymentRequest,
   createChannelGraph,
+  executeCrossTokenPayment,
   executeMultiHopPayment,
   hopFee,
   MAX_HOP_FEE_RATE,
@@ -19,23 +20,26 @@ import {
 } from '../index';
 import type {
   ChannelOps,
+  CrossTokenRoute,
   LeaseProvider,
   RouterChannel,
   RoutingHop,
+  SwapHop,
 } from '../index';
 
 const SCALE = 100_000_000n;
 const TOKEN = '0x00';
+const TOKEN_B = '0xBBBB';
 const ALICE = 'pk-alice';
 const HOP = 'pk-hop';
 const CAROL = 'pk-carol';
 const LP: LeaseProvider = {};
 
-function mkChannel(id: string, from: string, to: string): RouterChannel {
+function mkChannel(id: string, from: string, to: string, tokenId = TOKEN): RouterChannel {
   const balance = 1000n * SCALE;
   return {
     channelId: id,
-    tokenId: TOKEN,
+    tokenId,
     parties: [
       { partyId: 'A', publicKeyDigest: from, addressIndex: 0 },
       { partyId: 'B', publicKeyDigest: to, addressIndex: 0 },
@@ -240,6 +244,127 @@ describe('OMN-FEE-BOUND route validation', () => {
 
     expect(result.ok).toBe(false);
     expect(!result.ok && result.error).toMatch(/maxFee/);
+  });
+});
+
+describe('OMN-FEE-BOUND cross-token routes', () => {
+  const BRIDGE = 'pk-bridge';
+
+  function crossRoute(overrides: { preAmount?: bigint; rate?: string; preFeeRate?: bigint } = {}) {
+    const amountIn = 100n * SCALE;
+    const amountOut = 150n * SCALE;
+    const swap: SwapHop = {
+      isSwap: true,
+      channelId: 'c1',
+      from: HOP,
+      to: CAROL,
+      amount: amountIn,
+      tokenId: TOKEN,
+      tokenIn: TOKEN,
+      tokenOut: TOKEN_B,
+      amountIn,
+      amountOut,
+      rate: overrides.rate ?? '1.5',
+      inboundChannelId: 'c1',
+      outboundChannelId: 'c2',
+    };
+    const pre: RoutingHop = {
+      channelId: 'c0',
+      from: ALICE,
+      to: HOP,
+      amount: overrides.preAmount ?? amountIn,
+      tokenId: TOKEN,
+      ...(overrides.preFeeRate !== undefined ? { feeRate: overrides.preFeeRate } : {}),
+    };
+    const route: CrossTokenRoute = {
+      hops: [pre, swap],
+      swapHops: [swap],
+      totalFees: 0n,
+      tokenIn: TOKEN,
+      tokenOut: TOKEN_B,
+      estimatedBlocks: 4,
+    };
+    const channels = new Map<string, RouterChannel>([
+      ['c0', mkChannel('c0', ALICE, HOP, TOKEN)],
+      ['c1', mkChannel('c1', HOP, BRIDGE, TOKEN)],
+      ['c2', mkChannel('c2', BRIDGE, CAROL, TOKEN_B)],
+    ]);
+    const lps = new Map([['c0', LP], ['c1', LP], ['c2', LP]]);
+    return { route, channels, lps };
+  }
+
+  test('rejects an inflated pre-swap hop amount before locking', async () => {
+    const { route, channels, lps } = crossRoute({ preAmount: 500n * SCALE });
+    const locked: bigint[] = [];
+    const result = await executeCrossTokenPayment(
+      mkOps(locked),
+      channels,
+      route,
+      buildPaymentRequest(150n * SCALE, TOKEN_B, 1000n),
+      lps,
+    );
+    expect(result.success).toBe(false);
+    expect(result.errorCode).toBe('ROUTE_AMOUNT_MISMATCH');
+    expect(locked).toEqual([]);
+  });
+
+  test('rejects a swap whose amountOut does not match its rate', async () => {
+    const { route, channels, lps } = crossRoute({ rate: '2.0' });
+    const locked: bigint[] = [];
+    const result = await executeCrossTokenPayment(
+      mkOps(locked),
+      channels,
+      route,
+      buildPaymentRequest(150n * SCALE, TOKEN_B, 1000n),
+      lps,
+    );
+    expect(result.success).toBe(false);
+    expect(result.errorCode).toBe('ROUTE_AMOUNT_MISMATCH');
+    expect(locked).toEqual([]);
+  });
+
+  test('enforces the payer maxInputAmount on an output-denominated request', async () => {
+    const { route, channels, lps } = crossRoute();
+    const locked: bigint[] = [];
+    const result = await executeCrossTokenPayment(
+      mkOps(locked),
+      channels,
+      route,
+      buildPaymentRequest(150n * SCALE, TOKEN_B, 1000n, undefined, undefined, 50n * SCALE),
+      lps,
+    );
+    expect(result.success).toBe(false);
+    expect(result.errorCode).toBe('ROUTE_AMOUNT_MISMATCH');
+    expect(locked).toEqual([]);
+  });
+
+  test('rejects an over-ceiling feeRate on a cross-token hop', async () => {
+    const { route, channels, lps } = crossRoute({ preFeeRate: 5n * SCALE });
+    const locked: bigint[] = [];
+    const result = await executeCrossTokenPayment(
+      mkOps(locked),
+      channels,
+      route,
+      buildPaymentRequest(150n * SCALE, TOKEN_B, 1000n),
+      lps,
+    );
+    expect(result.success).toBe(false);
+    expect(result.errorCode).toBe('ROUTE_FEE_EXCEEDED');
+    expect(locked).toEqual([]);
+  });
+
+  test('accepts a consistent cross-token route', async () => {
+    const { route, channels, lps } = crossRoute();
+    const locked: bigint[] = [];
+    const result = await executeCrossTokenPayment(
+      mkOps(locked),
+      channels,
+      route,
+      buildPaymentRequest(150n * SCALE, TOKEN_B, 1000n, undefined, undefined, 100n * SCALE),
+      lps,
+    );
+    expect(result.success).toBe(true);
+    expect(locked).toEqual([100n * SCALE, 100n * SCALE, 150n * SCALE]);
   });
 });
 

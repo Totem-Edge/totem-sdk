@@ -114,8 +114,15 @@ describe('pool host API', () => {
       amount: '1000',
       recipientAddress: 'MxLP',
     });
-    const approved = await methods.get('omnia/approvePoolWithdrawal')!({ positionId });
-    expect(approved).toMatchObject({ success: true, intent: { status: 'approved' } });
+    await expect(methods.get('omnia/approvePoolWithdrawal')!({
+      positionId,
+      approverAddress: 'MxSOMEONE_ELSE',
+    })).rejects.toThrow(/not authorised by pool operator/);
+    const approved = await methods.get('omnia/approvePoolWithdrawal')!({
+      positionId,
+      approverAddress: 'MxOPERATOR',
+    });
+    expect(approved).toMatchObject({ success: true, intent: { status: 'approved', metadata: { approvedBy: 'MxOPERATOR' } } });
 
     const paid = await methods.get('omnia/executePoolPayout')!({
       positionId,
@@ -134,7 +141,7 @@ describe('pool host API', () => {
       amount: '1000',
       recipientAddress: 'MxLP',
     });
-    await methods.get('omnia/approvePoolWithdrawal')!({ positionId });
+    await methods.get('omnia/approvePoolWithdrawal')!({ positionId, approverAddress: 'MxOPERATOR' });
     await expect(methods.get('omnia/executePoolPayout')!({
       positionId,
       recipientAddress: 'MxLP',
