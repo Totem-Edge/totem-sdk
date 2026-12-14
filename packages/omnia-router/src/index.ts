@@ -33,6 +33,7 @@ export {
   applyRate,
   parseRateToScaled,
 } from './pathfind.js';
+export { MAX_HOP_FEE_RATE, hopFee } from './rates.js';
 
 // OMN-215: the protocol hop ceiling is part of the public contract — callers
 // that validate RPC parameters need the same limit the engine enforces.
@@ -53,7 +54,9 @@ export {
   computeRouterFeeProofHash,
   ROUTER_FEE_PROOF_DOMAIN,
   PendingRefundError,
+  planHopAmounts,
 } from './execute.js';
+export type { HopFeePlan } from './execute.js';
 export { planRouteExpiry, hopTimeout } from './expiry.js';
 export type { ExpiryPlan, ExpiryPlanResult, ExpiryPolicy } from './expiry.js';
 export { validateRoute } from './route-validation.js';

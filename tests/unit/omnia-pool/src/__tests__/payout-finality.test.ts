@@ -226,9 +226,52 @@ describe('omnia-pool payout finality (OMN-004)', () => {
         },
         ctx.registry,
       ),
-    ).rejects.toThrow(/does not match the withdrawal intent owner/);
+    ).rejects.toThrow(/not the position owner/);
 
     expect(verifier.verifySettlement).not.toHaveBeenCalled();
+    expect(serializeLiquidityBondState(ctx.registry)).toBe(before);
+  });
+
+  it('refuses a caller-chosen recipient when the withdrawal intent is created', async () => {
+    const empty = createEmptyLiquidityBondRegistryState();
+    const { manifest, registry } = createOmniaPool(basePoolParams(), empty);
+    fundingSeq++;
+    const { position, state } = await depositToPool(
+      {
+        pool: manifest,
+        lpAddress: lp,
+        amount: '100000',
+        purpose: 'omnia-channel-capital',
+        underlyingUtxoRef: `0xFUND-REDIRECT-${fundingSeq}`,
+        chainProvider: passFundingVerifier,
+      },
+      registry,
+    );
+
+    expect(() => withdrawLiquidity(
+      manifest,
+      position,
+      { positionId: position.positionId, amount: '1000', recipientAddress: 'MxATTACKER' },
+      state,
+    )).toThrow(/not the position owner/);
+  });
+
+  it('binds the payout recipient on the prepare path, before any settlement evidence', async () => {
+    const ctx = await approvedWithdrawal();
+    const before = serializeLiquidityBondState(ctx.registry);
+
+    await expect(
+      executePoolPayout(
+        {
+          pool: ctx.manifest,
+          position: ctx.position,
+          intent: ctx.approved,
+          recipientAddress: 'MxATTACKER',
+        },
+        ctx.registry,
+      ),
+    ).rejects.toThrow(/not the position owner/);
+
     expect(serializeLiquidityBondState(ctx.registry)).toBe(before);
   });
 

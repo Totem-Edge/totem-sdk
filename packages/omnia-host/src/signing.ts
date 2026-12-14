@@ -266,6 +266,19 @@ export function createGlobalLeaseProvider(
       return reservation;
     },
     commitKeyUse: (reservationId: string, txId: string) => base.commitKeyUse(reservationId, txId),
+    ...(typeof base.reserveSpecificKeyUse === 'function'
+      ? {
+          async reserveSpecificKeyUse(
+            params: ReserveParams,
+            indices: { addressIndex: number; l1: number; l2: number },
+          ): Promise<LeaseReservation> {
+            check(indices);
+            const reservation = await base.reserveSpecificKeyUse!({ ...params, treeId }, indices);
+            check(reservation.indices);
+            return reservation;
+          },
+        }
+      : {}),
     burnReservation: (reservationId: string, reason: string) => base.burnReservation(reservationId, reason),
     getLocalWatermark: (_treeId?: string): Promise<LocalWatermark> => base.getLocalWatermark(treeId),
     publishWatermark: (_treeId?: string): Promise<void> => base.publishWatermark(treeId),

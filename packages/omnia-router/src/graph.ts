@@ -1,5 +1,5 @@
 import type { ChannelGraph, ChannelGraphEdge, SwapAnnouncement } from './types.js';
-import { parseRateToScaled } from './rates.js';
+import { MAX_HOP_FEE_RATE, parseRateToScaled } from './rates.js';
 
 /** Internal graph revisions (topology / economics / live state). */
 export interface GraphRevisions {
@@ -61,6 +61,12 @@ export function addChannel(graph: ChannelGraph, edge: ChannelGraphEdge): void {
   if (edge.feeRate < 0n) {
     throw new Error(
       `Invalid feeRate ${edge.feeRate.toString()} for channel ${edge.channelId}: must be non-negative`,
+    );
+  }
+  if (edge.feeRate > MAX_HOP_FEE_RATE) {
+    throw new Error(
+      `Invalid feeRate ${edge.feeRate.toString()} for channel ${edge.channelId}: `
+      + `exceeds the per-hop ceiling ${MAX_HOP_FEE_RATE.toString()} (1%)`,
     );
   }
   if (edge.availableBalance < 0n) {

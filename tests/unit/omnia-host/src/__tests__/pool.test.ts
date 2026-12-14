@@ -126,6 +126,22 @@ describe('pool host API', () => {
     expect(paid).toMatchObject({ success: true, position: { amount: '99000' } });
     expect((paid as any).signedTransition).toBeDefined();
 
+    // AUD-006/CWE-323: the payout reserved the named WOTS slot, so naming the
+    // same one-time leaf for another payout is refused instead of signing twice
+    // with it.
+    await methods.get('omnia/withdrawPool')!({
+      positionId,
+      amount: '1000',
+      recipientAddress: 'MxLP',
+    });
+    await methods.get('omnia/approvePoolWithdrawal')!({ positionId });
+    await expect(methods.get('omnia/executePoolPayout')!({
+      positionId,
+      recipientAddress: 'MxLP',
+      settlement: { status: 'confirmed', evidenceRef: 'indexer-2', txpowId: 'tx-pool-2' },
+      signIndices: { addressIndex: 0, l1: 0, l2: 0 },
+    })).rejects.toThrow(/already unavailable/);
+
     // R3-HOST-3: the same payout cannot release a later allocation.
     await methods.get('omnia/allocatePoolCapital')!({
       positionId,

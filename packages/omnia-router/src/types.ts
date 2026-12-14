@@ -236,6 +236,16 @@ export interface PaymentRequest {
   tokenId: string;
   expiryBlock: bigint;
   description?: string;
+  /**
+   * Absolute cap on the total routing fee the payer will fund, in atoms
+   * (the sum of the downstream hop fees, excluding the final edge).
+   *
+   * Every hop is additionally bounded by the protocol ceiling
+   * (`MAX_HOP_FEE_RATE`), so a route can never charge an arbitrary multiple
+   * even when the payer sets no cap. Set this when the wallet has a tighter
+   * budget than that ceiling allows.
+   */
+  maxFee?: bigint;
 }
 
 // ─── Payment results ──────────────────────────────────────────────────────────

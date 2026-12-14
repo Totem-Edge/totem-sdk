@@ -46,10 +46,22 @@ export function withdrawLiquidity(
     );
   }
 
+  // OMN-POOL-BIND: the payout destination is the position owner's address, not
+  // a caller-chosen key. `verifyWithdrawalAllowed` already rejects a mismatch,
+  // but deriving the intent owner from the authoritative position makes the
+  // binding structural: a request can never name a different recipient.
+  if (opts.recipientAddress !== authoritative.lpAddress) {
+    throw new Error(
+      `withdrawLiquidity: payout recipient ${opts.recipientAddress} is not the `
+      + `position owner ${authoritative.lpAddress}`,
+    );
+  }
+  const recipientAddress = authoritative.lpAddress;
+
   const intentForVerify = createWithdrawalIntent({
     positionId: opts.positionId,
     poolId: pool.poolId,
-    ownerAddress: opts.recipientAddress,
+    ownerAddress: recipientAddress,
     amount: BigInt(opts.amount),
     // OMN-192/R2-POOL-3: bind the intent to the asset's *token id*. Storing the
     // label made `tokenMatchesAsset` compare 'MINIMA' against '0x00', so a
@@ -70,7 +82,7 @@ export function withdrawLiquidity(
   const intent = createWithdrawalIntent({
     positionId: opts.positionId,
     poolId: pool.poolId,
-    ownerAddress: opts.recipientAddress,
+    ownerAddress: recipientAddress,
     amount: BigInt(opts.amount),
     tokenId: assetToTokenId(authoritative.asset),
     metadata: opts.reason ? { reason: opts.reason } : undefined,
@@ -373,6 +385,21 @@ export async function executePoolPayout(
 
   const position = authoritativePosition;
   const intent = authoritativeIntent;
+  // OMN-POOL-BIND: the payout destination is bound to the position owner on the
+  // *prepare* path too, not only when settlement evidence is supplied. A caller
+  // that names another recipient is refused before any execution artifact is
+  // built, even when no settlement (and therefore no evidence check) is given.
+  if (intent.ownerAddress !== position.lpAddress) {
+    throw new Error(
+      `withdrawal intent ${intent.withdrawalId} pays ${intent.ownerAddress}, `
+      + `not the position owner ${position.lpAddress}`,
+    );
+  }
+  if (params.recipientAddress !== position.lpAddress) {
+    throw new Error(
+      `payout recipient ${params.recipientAddress} is not the position owner ${position.lpAddress}`,
+    );
+  }
   // OMN-192: an intent bound to a different asset than the authoritative
   // position can never pay out, whatever the evidence says.
   if (intent.tokenId !== undefined && !tokenMatchesAsset(intent.tokenId, position.asset)) {

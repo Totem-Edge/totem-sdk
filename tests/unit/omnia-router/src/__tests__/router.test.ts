@@ -666,9 +666,10 @@ describe('R2-RTR-8 cross-token route selection compares net value in tokenOut', 
     // good: 2.0 rate, no fees -> 200 out for 100 in.
     addChannel(g, mkEdge('in-good', ALICE, 'bridge-good', TOKEN_A, 1000n * SCALE, 0n));
     addChannel(g, mkEdge('out-good', 'bridge-good', CAROL, TOKEN_B, 2000n * SCALE, 0n));
-    // plus1: 2.01 rate -> 201 out, but the inbound leg charges 10 tokenIn atoms
-    // (worth ~20 tokenOut at its own rate), so it nets ~181.
-    addChannel(g, mkEdge('in-plus', ALICE, 'bridge-plus', TOKEN_A, 1000n * SCALE, 10_000_000n));
+    // plus1: 2.01 rate -> 201 out, but the inbound leg charges 1 tokenIn atom
+    // at the 1% per-hop ceiling (worth 2 tokenOut at its own rate), so it
+    // nets 199.
+    addChannel(g, mkEdge('in-plus', ALICE, 'bridge-plus', TOKEN_A, 1000n * SCALE, 1_000_000n));
     addChannel(g, mkEdge('out-plus', 'bridge-plus', CAROL, TOKEN_B, 2000n * SCALE, 0n));
     announceSwap(g, {
       intermediaryPubKey: 'bridge-good', tokenIn: TOKEN_A, tokenOut: TOKEN_B, rate: '2.0',
@@ -688,12 +689,14 @@ describe('R2-RTR-8 cross-token route selection compares net value in tokenOut', 
 
   test('the fee tiebreak stays inside one asset', () => {
     const g = createChannelGraph();
-    // in-side: 3 tokenIn atoms of fee -> worth 6 tokenOut at the 2.0 rate.
-    addChannel(g, mkEdge('in-a', ALICE, 'bridge-a', TOKEN_A, 1000n * SCALE, 3_000_000n));
+    // in-side: 1 tokenIn atom of fee (the 1% ceiling) -> worth 2 tokenOut at
+    // the 2.0 rate.
+    addChannel(g, mkEdge('in-a', ALICE, 'bridge-a', TOKEN_A, 1000n * SCALE, 1_000_000n));
     addChannel(g, mkEdge('out-a', 'bridge-a', CAROL, TOKEN_B, 2000n * SCALE, 0n));
-    // out-side: 4 tokenOut atoms of fee — fewer raw fee units than bridge-a.
+    // out-side: 1 tokenOut atom of fee — fewer raw fee units than bridge-a's
+    // tokenIn fee once the inbound side is priced in tokenOut.
     addChannel(g, mkEdge('in-b', ALICE, 'bridge-b', TOKEN_A, 1000n * SCALE, 0n));
-    addChannel(g, mkEdge('out-b', 'bridge-b', CAROL, TOKEN_B, 2000n * SCALE, 2_000_000n));
+    addChannel(g, mkEdge('out-b', 'bridge-b', CAROL, TOKEN_B, 2000n * SCALE, 500_000n));
     for (const bridge of ['a', 'b'] as const) {
       announceSwap(g, {
         intermediaryPubKey: `bridge-${bridge}`, tokenIn: TOKEN_A, tokenOut: TOKEN_B, rate: '2.0',
@@ -707,7 +710,7 @@ describe('R2-RTR-8 cross-token route selection compares net value in tokenOut', 
     // though its fee is worth more: 200 - 6 = 194 vs 200 - 4 = 196.
     expect(route.swapHops[0].inboundChannelId).toBe('in-b');
     expect(route.feesIn).toBe(0n);
-    expect(route.feesOut).toBe(4n * SCALE);
+    expect(route.feesOut).toBe(1n * SCALE);
   });
 });
 

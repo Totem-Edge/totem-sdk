@@ -147,6 +147,14 @@ export interface SyncResult {
 
 export interface WotsLeaseProvider {
   reserveKeyUse(params: ReserveParams): Promise<LeaseReservation>;
+  /**
+   * Reserve a *specific* slot. Needed when a caller already committed to
+   * indices (for example a registry transition the verifier must be told about):
+   * the reservation must fail if that leaf is already reserved/committed/burned.
+   * Providers that cannot reserve an explicit slot omit this method, and callers
+   * must then fail closed rather than sign unleased indices.
+   */
+  reserveSpecificKeyUse?(params: ReserveParams, indices: SigningIndices): Promise<LeaseReservation>;
   commitKeyUse(reservationId: string, txId: string): Promise<void>;
   burnReservation(reservationId: string, reason: string): Promise<void>;
   getLocalWatermark(treeId: string): Promise<LocalWatermark>;

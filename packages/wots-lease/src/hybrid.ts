@@ -9,6 +9,7 @@ import type {
   WotsLeaseProvider,
   ReserveParams,
   LeaseReservation,
+  SigningIndices,
   LeaseCertificate,
   LocalWatermark,
   SyncResult,
@@ -107,6 +108,16 @@ export class HybridLeaseProvider implements WotsLeaseProvider {
     }
 
     return reservation;
+  }
+
+  /**
+   * Explicit-slot reservation is delegated to the local watermark/journal, which
+   * owns the atomic slot claim. High-value quorum/on-chain attestation is not
+   * available for a caller-chosen slot, so this path provides local safety
+   * (a second use of the leaf fails) and nothing weaker.
+   */
+  reserveSpecificKeyUse(params: ReserveParams, indices: SigningIndices): Promise<LeaseReservation> {
+    return this.local.reserveSpecificKeyUse(params, indices);
   }
 
   commitKeyUse(reservationId: string, txId: string): Promise<void> {

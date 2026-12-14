@@ -12,6 +12,7 @@ import type {
   Route,
   SwapHop,
 } from './types.js';
+import { MAX_HOP_FEE_RATE, hopFee } from './rates.js';
 
 /**
  * What the route is supposed to do, expressed independently of the route object
@@ -27,6 +28,11 @@ export interface RouteBinding {
   amount?: bigint;
   /** Asset the recipient must receive. */
   tokenId?: string;
+  /**
+   * OMN-FEE-BOUND: maximum total fee the payer will fund, in atoms. When set,
+   * the sum of the per-hop retained fees must not exceed it.
+   */
+  maxFee?: bigint;
 }
 
 function sameToken(a: string, b: string): boolean {
@@ -191,6 +197,51 @@ export function validateRoute(
       return fail(
         `route delivers ${delivered.toString()}, not the requested ${binding.amount.toString()}`,
       );
+    }
+    // OMN-FEE-BOUND: checking only the last hop amount is not enough — its
+    // downstream fee slice is empty, so any intermediate fee still "passes".
+    // For a single-token route, walk every hop and bound what it retains.
+    if (route.hops.every((hop) => !(hop as SwapHop).isSwap)) {
+      const payable = binding.amount;
+      if (payable <= 0n) return fail('requested amount must be positive');
+      const perHopCeiling = hopFee(payable, MAX_HOP_FEE_RATE);
+      let totalFee = 0n;
+      for (const [index, hop] of (route.hops as RoutingHop[]).entries()) {
+        const feeRate = hop.feeRate;
+        if (feeRate !== undefined && (feeRate < 0n || feeRate > MAX_HOP_FEE_RATE)) {
+          return fail(
+            `hop ${index} (${hop.channelId}) feeRate ${feeRate.toString()} is outside `
+            + `0..${MAX_HOP_FEE_RATE.toString()}`,
+          );
+        }
+        if (hop.amount < payable) {
+          return fail(
+            `hop ${index} (${hop.channelId}) locks ${hop.amount.toString()}, `
+            + `less than the requested ${payable.toString()}`,
+          );
+        }
+        const downstream = index + 1 < route.hops.length
+          ? (route.hops[index + 1] as RoutingHop).amount
+          : payable;
+        const retained = hop.amount - downstream;
+        if (retained < 0n) {
+          return fail(
+            `hop ${index} (${hop.channelId}) locks less than the hop after it`,
+          );
+        }
+        if (retained > perHopCeiling) {
+          return fail(
+            `hop ${index} (${hop.channelId}) retains ${retained.toString()}, above the `
+            + `per-hop ceiling ${perHopCeiling.toString()}`,
+          );
+        }
+        totalFee += retained;
+      }
+      if (binding.maxFee !== undefined && totalFee > binding.maxFee) {
+        return fail(
+          `route fees ${totalFee.toString()} exceed the requested maxFee ${binding.maxFee.toString()}`,
+        );
+      }
     }
   }
   if (binding.tokenId !== undefined) {

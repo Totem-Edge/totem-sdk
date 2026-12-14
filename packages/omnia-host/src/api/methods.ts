@@ -92,7 +92,7 @@ import {
 import { amountToAtoms, atomsToAmount, buildScriptProof, coinAmountAtoms, decodeMx, MINIMA_DECIMALS, unscaledToAmount } from '@totemsdk/core';
 import { confirmationDepth, type ChainStateProvider } from '@totemsdk/chain-provider';
 import type { PayoutSettlementStatus, PayoutSettlementVerifier } from '@totemsdk/liquidity-bond';
-import type { SigningIndices, WotsLeaseProvider } from '@totemsdk/wots-lease';
+import type { LeaseReservation, SigningIndices, WotsLeaseProvider } from '@totemsdk/wots-lease';
 import {
   addChannel as addRouterChannel,
   createChannelGraph,
@@ -1273,6 +1273,28 @@ function signingIndicesParam(value: unknown): SigningIndices {
     return parsed;
   };
   return { addressIndex: num('addressIndex'), l1: num('l1'), l2: num('l2') };
+}
+
+/**
+ * Reserve the exact WOTS slot a caller named for a registry transition.
+ *
+ * Caller-supplied indices are only usable when the lease journal can prove the
+ * leaf is still free. Without that reservation a caller can supply the same
+ * indices to every payout and one one-time key signs multiple transitions
+ * (CWE-323). Fail closed when the provider cannot reserve an explicit slot.
+ */
+async function reserveRegistrySigningIndices(
+  provider: WotsLeaseProvider,
+  indices: SigningIndices,
+  purpose: string,
+): Promise<LeaseReservation> {
+  if (typeof provider.reserveSpecificKeyUse !== 'function') {
+    throw new Error(
+      `${purpose} requires a lease provider that can reserve explicit WOTS indices; `
+      + 'refusing to sign with unleased indices',
+    );
+  }
+  return provider.reserveSpecificKeyUse({ treeId: 'omnia-registry', purpose }, indices);
 }
 
 function hexBytes(value: unknown, label: string): Uint8Array {
@@ -3650,6 +3672,12 @@ function registerPreparedPayMethods(
     if (!initial.intent) throw new Error(`Pool position ${positionId} has no withdrawal intent`);
     const signIndices = params.signIndices ? signingIndicesParam(params.signIndices) : undefined;
     if (signIndices && !context.signer) throw new Error('Pool payout signing requires a signer');
+    if (signIndices && !context.leaseProvider) {
+      throw new Error(
+        'Pool payout signing requires a WOTS lease provider; '
+        + 'refusing to sign with unleased indices',
+      );
+    }
     const recipientAddress = requiredString(params, 'recipientAddress');
     const rawSettlement = params.settlement as {
       status?: unknown; evidenceRef?: unknown; txpowId?: unknown; depth?: unknown;
@@ -3661,6 +3689,7 @@ function registerPreparedPayMethods(
       const stored = context.poolPositions!.get(positionId);
       if (!stored) throw new Error(`Pool position ${positionId} not found`);
       if (!stored.intent) throw new Error(`Pool position ${positionId} has no withdrawal intent`);
+      const intent = stored.intent;
       const pool = context.pools!.get(stored.position.poolId);
       if (!pool) throw new Error(`Pool ${stored.position.poolId} not found`);
       const expectedRevision = pool.revision ?? 0;
@@ -3674,24 +3703,46 @@ function registerPreparedPayMethods(
             evidenceRef: String(rawSettlement.evidenceRef ?? ''),
             ...(typeof rawSettlement.txpowId === 'string' ? { txpowId: rawSettlement.txpowId } : {}),
             ...(typeof rawSettlement.depth === 'number' ? { depth: rawSettlement.depth } : {}),
-            withdrawalId: stored.intent.withdrawalId,
+            withdrawalId: intent.withdrawalId,
             poolId: stored.position.poolId,
             positionId: stored.position.positionId,
             recipientAddress,
-            amount: stored.intent.amount.toString(),
+            amount: intent.amount.toString(),
           }
         : undefined;
-      const paid = await executePoolPayout({
-        pool: pool.manifest,
-        position: stored.position,
-        intent: stored.intent,
-        recipientAddress,
-        ...(settlement ? { settlement } : {}),
-        ...(context.settlementVerifier ? { settlementVerifier: context.settlementVerifier } : {}),
-        ...(signIndices && context.signer
-          ? { rooting: { signer: context.signer, signIndices } }
-          : {}),
-      }, pool.registry);
+      const paid = await (async () => {
+        // AUD-006/CWE-323: reserve the caller's slot before the transition is
+        // signed. A second payout naming the same indices now fails instead of
+        // reusing a one-time WOTS leaf. A prepare-only call (no settlement)
+        // signs nothing, so it must not consume a leaf either.
+        const reservation = settlement && signIndices && context.leaseProvider
+          ? await reserveRegistrySigningIndices(context.leaseProvider, signIndices, 'pool-payout')
+          : undefined;
+        try {
+          const result = await executePoolPayout({
+            pool: pool.manifest,
+            position: stored.position,
+            intent,
+            recipientAddress,
+            ...(settlement ? { settlement } : {}),
+            ...(context.settlementVerifier ? { settlementVerifier: context.settlementVerifier } : {}),
+            ...(signIndices && context.signer
+              ? { rooting: { signer: context.signer, signIndices } }
+              : {}),
+          }, pool.registry);
+          if (reservation && context.leaseProvider) {
+            await context.leaseProvider.commitKeyUse(reservation.reservationId, result.intent.withdrawalId);
+          }
+          return result;
+        } catch (err) {
+          if (reservation && context.leaseProvider) {
+            await context.leaseProvider
+              .burnReservation(reservation.reservationId, 'pool-payout-failed')
+              .catch(() => {});
+          }
+          throw err;
+        }
+      })();
       commitPoolRegistry(stored.position.poolId, paid.registry, expectedRevision);
       context.poolPositions!.set(positionId, {
         ...stored,

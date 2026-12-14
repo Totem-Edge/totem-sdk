@@ -1,7 +1,7 @@
 import { bytesToHex, sha3_256 } from '@totemsdk/core';
 import { validateChannelSpend, validateRoute, validateRoutingHop, swapIntermediary, type RouteBinding } from './route-validation.js';
 import { hopTimeout, planRouteExpiry, type ExpiryPolicy } from './expiry.js';
-import { SCALE } from './rates.js';
+import { MAX_HOP_FEE_RATE, hopFee } from './rates.js';
 import type { SettledSegment } from './durable-router-ledger.js';
 import type {
   ChannelOps,
@@ -154,6 +154,72 @@ async function cancelHtlcs(
 // ─── Single-token multi-hop payment ──────────────────────────────────────────
 
 /**
+ * Per-hop lock amounts for a single-token route (OMN-FEE-BOUND).
+ *
+ * Each hop locks the payment plus the fees of the downstream intermediaries;
+ * the fee for the final edge belongs to the recipient and is not charged. The
+ * arithmetic used to take every `feeRate` verbatim from the supplied route, so
+ * a route provider could set `feeRate = 5 * SCALE` and make the payer lock six
+ * times the requested amount while validation still passed (it only inspected
+ * the last hop, whose downstream fee slice is always empty).
+ *
+ * Every hop is now bounded by {@link MAX_HOP_FEE_RATE}, and the chargeable total
+ * is checked against the payer's optional `maxFee`. The caller's pre-set
+ * `hop.amount` values are never trusted; they are recomputed from the bounded
+ * rates.
+ */
+export type HopFeePlan =
+  | { ok: true; fees: bigint[]; amounts: bigint[]; totalFees: bigint }
+  | { ok: false; error: string };
+
+export function planHopAmounts(
+  hops: RoutingHop[],
+  amount: bigint,
+  maxFee?: bigint,
+): HopFeePlan {
+  if (amount <= 0n) {
+    return { ok: false, error: `payment amount ${amount.toString()} must be positive` };
+  }
+  if (maxFee !== undefined && maxFee < 0n) {
+    return { ok: false, error: `maxFee ${maxFee.toString()} must be non-negative` };
+  }
+
+  const fees: bigint[] = [];
+  for (const hop of hops) {
+    const feeRate = hop.feeRate ?? 0n;
+    if (feeRate < 0n) {
+      return {
+        ok: false,
+        error: `hop ${hop.channelId} declares a negative feeRate ${feeRate.toString()}`,
+      };
+    }
+    if (feeRate > MAX_HOP_FEE_RATE) {
+      return {
+        ok: false,
+        error: `hop ${hop.channelId} feeRate ${feeRate.toString()} exceeds the per-hop ceiling `
+          + `${MAX_HOP_FEE_RATE.toString()} (1%)`,
+      };
+    }
+    fees.push(hopFee(amount, feeRate));
+  }
+
+  // The final edge's fee is the recipient's, not a downstream charge.
+  const chargeable = fees.slice(0, Math.max(0, fees.length - 1));
+  const totalFees = chargeable.reduce((sum, fee) => sum + fee, 0n);
+  if (maxFee !== undefined && totalFees > maxFee) {
+    return {
+      ok: false,
+      error: `route fees ${totalFees.toString()} exceed the payer's maxFee ${maxFee.toString()}`,
+    };
+  }
+
+  const amounts = hops.map((_, index) =>
+    amount + fees.slice(index, Math.max(index, fees.length - 1)).reduce((sum, fee) => sum + fee, 0n),
+  );
+  return { ok: true, fees, amounts, totalFees };
+}
+
+/**
  * Execute a single-token multi-hop payment atomically:
  *
  * 1. Forward phase — lock HTLCs across each hop in route.hops.
@@ -215,12 +281,24 @@ export async function executeMultiHopPayment(
   // recipient and is not charged. Intermediary i retains
   // hopAmount[i] - hopAmount[i+1]. With no fee rates this is the legacy
   // same-amount behaviour.
-  const fees = plainHops.map((hop) =>
-    hop.feeRate && hop.feeRate > 0n ? (paymentRequest.amount * hop.feeRate) / SCALE : 0n,
-  );
+  //
+  // OMN-FEE-BOUND: `feeRate` comes from the supplied route, so it is bounded
+  // per hop and against the payer's total cap before anything is locked. The
+  // old code accepted any rate and only the last hop's amount was revalidated,
+  // which always passed because that hop has no downstream fees.
+  const feePlan = planHopAmounts(plainHops, paymentRequest.amount, paymentRequest.maxFee);
+  if (!feePlan.ok) {
+    return failed({
+      success: false,
+      state: 'failed',
+      terminal: true,
+      error: `ROUTE_FEE_EXCEEDED: ${feePlan.error}`,
+      errorCode: 'ROUTE_FEE_EXCEEDED',
+      settledHops: [],
+    });
+  }
   for (let i = 0; i < plainHops.length; i++) {
-    const downstream = fees.slice(i, Math.max(i, fees.length - 1)).reduce((a, b) => a + b, 0n);
-    plainHops[i].amount = paymentRequest.amount + downstream;
+    plainHops[i].amount = feePlan.amounts[i]!;
   }
 
   const routeValidation = validateRoute(channels, route, {
@@ -228,6 +306,7 @@ export async function executeMultiHopPayment(
     recipient: binding?.recipient ?? plainHops[plainHops.length - 1]!.to,
     amount: paymentRequest.amount,
     tokenId: paymentRequest.tokenId,
+    ...(paymentRequest.maxFee !== undefined ? { maxFee: paymentRequest.maxFee } : {}),
   });
   if (!routeValidation.ok) {
     return failed({
