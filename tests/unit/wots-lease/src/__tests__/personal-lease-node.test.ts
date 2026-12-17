@@ -37,6 +37,7 @@ describe('PersonalLeaseNodeProvider — reserveKeyUse', () => {
     const certificate = {
       reservationId: 'res-1',
       treeId: 'wallet',
+      purpose: 'test',
       indices: { addressIndex: 0, l1: 0, l2: 0 },
       issuedBy: NODE_PUBKEY,
       issuedAt: Date.now(),
@@ -45,7 +46,11 @@ describe('PersonalLeaseNodeProvider — reserveKeyUse', () => {
     };
     const spy = mockFetch({ reservation, certificate });
 
-    const provider = new PersonalLeaseNodeProvider({ nodeUrl: NODE_URL, nodePubkey: NODE_PUBKEY });
+    const provider = new PersonalLeaseNodeProvider({
+      nodeUrl: NODE_URL,
+      nodePubkey: NODE_PUBKEY,
+      certificateSigner: makeFakeSigner(true),
+    });
     const result = await provider.reserveKeyUse({ treeId: 'wallet', purpose: 'test' });
 
     expect(result.reservationId).toBe('res-1');
@@ -67,11 +72,17 @@ describe('PersonalLeaseNodeProvider — reserveKeyUse', () => {
   });
 
   it('includes Authorization header when authToken is provided', async () => {
+    const expiry = Date.now() + 60_000;
     const spy = mockFetch({
-      reservation: { reservationId: 'r', indices: { addressIndex: 0, l1: 0, l2: 0 }, expiresAt: 0 },
-      certificate: { reservationId: 'r', treeId: 't', indices: { addressIndex: 0, l1: 0, l2: 0 }, issuedBy: NODE_PUBKEY, issuedAt: 0, expiresAt: 0, signature: '' },
+      reservation: { reservationId: 'r', indices: { addressIndex: 0, l1: 0, l2: 0 }, expiresAt: expiry },
+      certificate: { reservationId: 'r', treeId: 't', indices: { addressIndex: 0, l1: 0, l2: 0 }, issuedBy: NODE_PUBKEY, issuedAt: Date.now(), expiresAt: expiry, signature: 'aabbcc' },
     });
-    const provider = new PersonalLeaseNodeProvider({ nodeUrl: NODE_URL, nodePubkey: NODE_PUBKEY, authToken: 'tok123' });
+    const provider = new PersonalLeaseNodeProvider({
+      nodeUrl: NODE_URL,
+      nodePubkey: NODE_PUBKEY,
+      authToken: 'tok123',
+      certificateSigner: makeFakeSigner(true),
+    });
     await provider.reserveKeyUse({ treeId: 't' });
     const [, opts] = spy.mock.calls[0] as [string, RequestInit];
     expect((opts.headers as Record<string, string>)['Authorization']).toBe('Bearer tok123');

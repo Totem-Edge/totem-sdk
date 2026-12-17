@@ -1543,6 +1543,12 @@ export function createOmniaHost(
               : '[omnia-host] no signing material; starting READ-ONLY',
           );
         }
+        if (!readOnly && (config.controlToken === undefined || config.controlToken.length === 0)) {
+          console.warn(
+            '[omnia-host] signing-capable host has no control token configured (OMNIA_CONTROL_TOKEN); '
+            + 'mutating RPCs will fail closed until credentials are configured',
+          );
+        }
         ownedControlServer = true;
         controlServer = createControlServer({
           host: config.host,

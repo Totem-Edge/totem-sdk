@@ -788,6 +788,17 @@ function requiredAmount(params: Record<string, unknown>, key: string): bigint {
   return rpcAmountToAtoms(requiredString(params, key), key);
 }
 
+function optionalAmount(params: Record<string, unknown>, key: string): bigint | undefined {
+  const value = params[key];
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || value.length === 0) {
+    throw new Error(`${key} must be a non-negative decimal amount string`);
+  }
+  const atoms = rpcAmountToAtoms(value, key);
+  if (atoms < 0n) throw new Error(`${key} must be a non-negative decimal amount string`);
+  return atoms;
+}
+
 function amountRecord(params: Record<string, unknown>, key: string): Record<string, bigint> | undefined {
   const value = params[key];
   if (value === undefined) return undefined;
@@ -3886,13 +3897,11 @@ export function requiresPoolManagementAuth(method: string): boolean {
  * Everything else under `omnia/` or `totem_omnia*` — including any method added
  * in the future — requires `OMNIA_CONTROL_TOKEN` (fail closed on loopback).
  */
-export const READ_ONLY_METHODS: ReadonlySet<string> = new Set([
+const READ_ONLY_METHOD_SET = new Set([
   'omnia/getChannels',
   'totem_omniaGetChannels',
   'omnia/getFundingCoins',
   'totem_omniaGetFundingCoins',
-  'omnia/getChannelState',
-  'totem_omniaGetChannelState',
   'omnia/getRoute',
   'totem_omniaGetRoute',
   'omnia/getSwapRate',
@@ -3907,10 +3916,13 @@ export const READ_ONLY_METHODS: ReadonlySet<string> = new Set([
   'totem_omniaVerifyVtxoExitEntitlement',
 ]);
 
+/** Public copy for discovery/tests; mutation of this view cannot alter auth. */
+export const READ_ONLY_METHODS: ReadonlySet<string> = new Set(READ_ONLY_METHOD_SET);
+
 export function requiresHostAuth(method: string): boolean {
   const isOmniaMethod = method.startsWith('omnia/') || method.startsWith('totem_omnia');
   if (!isOmniaMethod) return false;
-  return !READ_ONLY_METHODS.has(method);
+  return !READ_ONLY_METHOD_SET.has(method);
 }
 
 export function createHostMethods(context: HostApiContext): Map<string, JsonRpcHandler> {
@@ -5733,6 +5745,9 @@ export function createHostMethods(context: HostApiContext): Map<string, JsonRpcH
       return channel?.parties?.find((party) => party.partyId === params.toPartyId)?.publicKeyDigest;
     })();
 
+    const maxInputAmount = optionalAmount(params, 'maxInputAmount');
+    const minAmountOut = optionalAmount(params, 'minAmountOut');
+    const maxFee = optionalAmount(params, 'maxFee');
     const parsedRequest: PaymentRequest = {
       hashlock: requiredString(params, 'hashlock'),
       amount,
@@ -5740,6 +5755,9 @@ export function createHostMethods(context: HostApiContext): Map<string, JsonRpcH
       expiryBlock: requiredBigInt(params, 'expiryBlock'),
       ...(typeof params.preimage === 'string' ? { preimage: params.preimage } : {}),
       ...(typeof params.description === 'string' ? { description: params.description } : {}),
+      ...(maxInputAmount !== undefined ? { maxInputAmount } : {}),
+      ...(minAmountOut !== undefined ? { minAmountOut } : {}),
+      ...(maxFee !== undefined ? { maxFee } : {}),
     };
     if (!parsedRequest.preimage) throw new Error('preimage is required');
 

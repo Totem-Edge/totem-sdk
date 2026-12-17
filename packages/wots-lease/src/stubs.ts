@@ -58,6 +58,13 @@ interface NodeLeaseOkResponse {
  * });
  * ```
  */
+function sameIndices(
+  a: SigningIndices,
+  b: SigningIndices,
+): boolean {
+  return a.addressIndex === b.addressIndex && a.l1 === b.l1 && a.l2 === b.l2;
+}
+
 export class PersonalLeaseNodeProvider implements WotsLeaseProvider {
   private readonly baseUrl: string;
   private readonly nodePubkey: string;
@@ -110,7 +117,7 @@ export class PersonalLeaseNodeProvider implements WotsLeaseProvider {
       payloadHash: params.payloadHash,
       purpose: params.purpose,
     });
-    return { ...data.reservation, certificate: data.certificate };
+    return this.validateReservation(data, params);
   }
 
   /**
@@ -131,19 +138,79 @@ export class PersonalLeaseNodeProvider implements WotsLeaseProvider {
       purpose: params.purpose,
       indices,
     });
-    const got = data.reservation?.indices;
-    if (
-      !got
-      || got.addressIndex !== indices.addressIndex
-      || got.l1 !== indices.l1
-      || got.l2 !== indices.l2
-    ) {
-      throw new Error(
-        'PersonalLeaseNodeProvider: node did not lease the requested WOTS indices '
-        + `(requested ${indices.addressIndex}:${indices.l1}:${indices.l2})`,
-      );
+    return this.validateReservation(data, params, indices);
+  }
+
+  /**
+   * A matching index tuple is not enough: the returned reservation and its
+   * certificate must bind each other, the requested tree/branch/device/purpose/
+   * payload hash, and the certificate must authenticate and be unexpired before
+   * the caller is authorised to sign with those indices.
+   */
+  private async validateReservation(
+    data: NodeReserveResponse,
+    params: ReserveParams,
+    requestedIndices?: SigningIndices,
+  ): Promise<LeaseReservation> {
+    const reservation = data?.reservation;
+    const certificate = data?.certificate ?? reservation?.certificate;
+    if (!reservation || typeof reservation !== 'object') {
+      throw new Error('PersonalLeaseNodeProvider: node response is missing reservation');
     }
-    return { ...data.reservation, certificate: data.certificate };
+    if (!certificate || typeof certificate !== 'object') {
+      throw new Error('PersonalLeaseNodeProvider: node response is missing lease certificate');
+    }
+    if (typeof reservation.reservationId !== 'string' || reservation.reservationId.length === 0) {
+      throw new Error('PersonalLeaseNodeProvider: reservation is missing reservationId');
+    }
+    const got = reservation.indices;
+    if (!got) {
+      throw new Error('PersonalLeaseNodeProvider: reservation is missing WOTS indices');
+    }
+    if (requestedIndices) {
+      if (!sameIndices(got, requestedIndices)) {
+        throw new Error(
+          'PersonalLeaseNodeProvider: node did not lease the requested WOTS indices '
+          + `(requested ${requestedIndices.addressIndex}:${requestedIndices.l1}:${requestedIndices.l2})`,
+        );
+      }
+    }
+    if (!sameIndices(certificate.indices, got)) {
+      throw new Error('PersonalLeaseNodeProvider: certificate indices do not match reservation');
+    }
+    if (requestedIndices && !sameIndices(certificate.indices, requestedIndices)) {
+      throw new Error('PersonalLeaseNodeProvider: certificate indices do not match requested indices');
+    }
+    if (certificate.reservationId !== reservation.reservationId) {
+      throw new Error('PersonalLeaseNodeProvider: certificate reservationId does not match reservation');
+    }
+    if (certificate.treeId !== params.treeId) {
+      throw new Error('PersonalLeaseNodeProvider: certificate treeId does not match request');
+    }
+    if ((certificate.branchId ?? '') !== (params.branchId ?? '')) {
+      throw new Error('PersonalLeaseNodeProvider: certificate branchId does not match request');
+    }
+    if ((certificate.deviceId ?? '') !== (params.deviceId ?? '')) {
+      throw new Error('PersonalLeaseNodeProvider: certificate deviceId does not match request');
+    }
+    if ((certificate.purpose ?? '') !== (params.purpose ?? '')) {
+      throw new Error('PersonalLeaseNodeProvider: certificate purpose does not match request');
+    }
+    if ((certificate.payloadHash ?? '') !== (params.payloadHash ?? '')) {
+      throw new Error('PersonalLeaseNodeProvider: certificate payloadHash does not match request');
+    }
+    const now = Date.now();
+    if (typeof reservation.expiresAt !== 'number' || reservation.expiresAt <= now) {
+      throw new Error('PersonalLeaseNodeProvider: reservation is expired');
+    }
+    if (typeof certificate.expiresAt !== 'number' || certificate.expiresAt <= now) {
+      throw new Error('PersonalLeaseNodeProvider: certificate is expired');
+    }
+    const verified = await this.verifyLeaseCertificate(certificate);
+    if (!verified) {
+      throw new Error('PersonalLeaseNodeProvider: lease certificate verification failed');
+    }
+    return { ...reservation, certificate };
   }
 
   async commitKeyUse(reservationId: string, txId: string): Promise<void> {

@@ -107,15 +107,6 @@ export class AxiaLeaseProvider implements WotsLeaseProvider {
     return { reservationId, indices, expiresAt, leaseToken: resp.leaseToken };
   }
 
-  async reserveSpecificKeyUse(
-    _params: ReserveParams,
-    _indices: SigningIndices,
-  ): Promise<LeaseReservation> {
-    throw new Error(
-      'AxiaLeaseProvider cannot reserve explicit WOTS indices: the Axia lease server assigns slots',
-    );
-  }
-
   async commitKeyUse(reservationId: string, txId: string): Promise<void> {
     if (!this._initialized) await this.initialize();
     const lease = this.leaseStore.get(reservationId);

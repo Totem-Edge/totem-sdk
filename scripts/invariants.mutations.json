@@ -685,6 +685,86 @@
       "test": "tests/unit/edge-ble/src/__tests__/peripheral.test.ts",
       "config": "tests/jest/edge-ble.cjs",
       "pattern": "a failed advertise leaves the link retryable"
+    },
+    "AUTH-16": {
+      "file": "packages/omnia-host/src/api/methods.ts",
+      "find": "      ...(maxInputAmount !== undefined ? { maxInputAmount } : {}),",
+      "replace": "      // mutant: dropped maxInputAmount",
+      "test": "tests/unit/omnia-host/src/__tests__/payment-limits-propagation.test.ts",
+      "config": "tests/jest/omnia-host.cjs",
+      "pattern": "propagates maxInputAmount to the cross-token router request"
+    },
+    "AUTH-17": {
+      "file": "packages/omnia-router/src/execute.ts",
+      "find": "  const requestNamesOutput = sameAsset(paymentRequest.tokenId, delivered.tokenId);\n  if (requestNamesOutput) {\n    if (delivered.amount !== paymentRequest.amount) {",
+      "replace": "  const requestNamesOutput = sameAsset(paymentRequest.tokenId, delivered.tokenId);\n  if (requestNamesOutput) {\n    if (false) {",
+      "test": "tests/unit/omnia-router/src/__tests__/payment-intent-preservation.test.ts",
+      "config": "tests/jest/omnia-router.cjs",
+      "pattern": "complete route binding cannot override original payment request constraints"
+    },
+    "AUTH-18": {
+      "file": "packages/omnia-router/src/request.ts",
+      "find": "    resolved.maxInputAmount = legacyMaxInputAmount;",
+      "replace": "    void legacyMaxInputAmount;",
+      "test": "tests/unit/omnia-router/src/__tests__/payment-intent-preservation.test.ts",
+      "config": "tests/jest/omnia-router.cjs",
+      "pattern": "preserves legacy six-argument payment request caps"
+    },
+    "AUTH-19": {
+      "file": "packages/omnia-router/src/request.ts",
+      "find": "  return { ...request, ...resolved };",
+      "replace": "  return { ...request };",
+      "test": "tests/unit/omnia-router/src/__tests__/payment-intent-preservation.test.ts",
+      "config": "tests/jest/omnia-router.cjs",
+      "pattern": "cross-token builders preserve limits and payer limit attachment keeps invoice terms"
+    },
+    "AUTH-20": {
+      "file": "packages/omnia-router/go/types.go",
+      "find": "\tMaxInputAmount string `json:\"maxInputAmount,omitempty\"`",
+      "replace": "\tMaxInputAmount string `json:\"maxInputAmountMutant,omitempty\"`",
+      "test": "tests/unit/omnia-router/src/__tests__/payment-intent-preservation.test.ts",
+      "config": "tests/jest/omnia-router.cjs",
+      "pattern": "Go payment request JSON round-trip preserves all financial limits"
+    },
+    "AUTH-21": {
+      "file": "packages/omnia-host/src/api/methods.ts",
+      "find": "  return !READ_ONLY_METHOD_SET.has(method);",
+      "replace": "  return false;",
+      "test": "tests/unit/omnia-host/src/__tests__/auth-boundary.test.ts",
+      "config": "tests/jest/omnia-host.cjs",
+      "pattern": "getChannelState aliases require authentication and are not read-only classified"
+    },
+    "CONC-18": {
+      "file": "packages/wots-lease/src/stubs.ts",
+      "find": "    const verified = await this.verifyLeaseCertificate(certificate);\n    if (!verified) {\n      throw new Error('PersonalLeaseNodeProvider: lease certificate verification failed');\n    }",
+      "replace": "    void certificate;",
+      "test": "tests/unit/wots-lease/src/__tests__/personal-lease-certificate.test.ts",
+      "config": "tests/jest/wots-lease.cjs",
+      "pattern": "rejects a missing, forged, or unverifiable certificate before signing"
+    },
+    "CONC-19": {
+      "file": "packages/wots-lease/src/quorum.ts",
+      "find": "      await this.local.burnReservation(reservation.reservationId, reason);\n      throw err;",
+      "replace": "      void reason;\n      throw err;",
+      "test": "tests/unit/wots-lease/src/__tests__/r4-explicit-index-safety.test.ts",
+      "config": "tests/jest/wots-lease.cjs",
+      "pattern": "quorum conflict burns the local slot permanently across restart"
+    },
+    "CONC-20": {
+      "file": "packages/wots-lease/src/local.ts",
+      "find": "      if (!claim.applied) {\n        throw new IndicesUnavailableError(treeId, indices);\n      }",
+      "replace": "      if (claim.applied && false) {\n        throw new IndicesUnavailableError(treeId, indices);\n      }",
+      "test": "tests/unit/wots-lease/src/__tests__/r4-explicit-index-safety.test.ts",
+      "config": "tests/jest/wots-lease.cjs",
+      "pattern": "concurrent explicit-index reservations admit one claimant and never reuse after restart"
+    },
+    "WIRING-5": {
+      "file": "packages/wots-lease/src/axia.ts",
+      "find": "export class AxiaLeaseProvider implements WotsLeaseProvider {",
+      "replace": "export class AxiaLeaseProvider implements WotsLeaseProvider {\n  async reserveSpecificKeyUse(): Promise<LeaseReservation> { throw new Error('mutant'); }",
+      "test": "tests/unit/wots-lease/src/__tests__/axia-capability.test.ts",
+      "config": "tests/jest/wots-lease.cjs",
+      "pattern": "Axia providers do not advertise unsupported explicit-index reservation"
     }
   }
 }

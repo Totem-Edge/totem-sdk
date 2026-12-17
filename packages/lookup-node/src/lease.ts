@@ -145,12 +145,22 @@ export class LeaseCoordinator {
     treeId: string,
     expiresAt: number,
     indices: { addressIndex: number; l1: number; l2: number },
+    binding: {
+      branchId?: string;
+      deviceId?: string;
+      purpose?: string;
+      payloadHash?: string;
+    } = {},
   ): Promise<LeaseCertificate> {
     const issuedAt = Date.now();
     const cert: LeaseCertificate = {
       reservationId,
       treeId,
       indices,
+      ...(binding.branchId !== undefined ? { branchId: binding.branchId } : {}),
+      ...(binding.deviceId !== undefined ? { deviceId: binding.deviceId } : {}),
+      ...(binding.purpose !== undefined ? { purpose: binding.purpose } : {}),
+      ...(binding.payloadHash !== undefined ? { payloadHash: binding.payloadHash } : {}),
       issuedBy: this._nodeId,
       issuedAt,
       expiresAt,
@@ -205,6 +215,12 @@ export class LeaseCoordinator {
         msg.payload.treeId,
         reservation.expiresAt,
         reservation.indices,
+        {
+          ...(msg.payload.branchId !== undefined ? { branchId: msg.payload.branchId } : {}),
+          ...(msg.payload.deviceId !== undefined ? { deviceId: msg.payload.deviceId } : {}),
+          ...(msg.payload.purpose !== undefined ? { purpose: msg.payload.purpose } : {}),
+          ...(msg.payload.payloadHash !== undefined ? { payloadHash: msg.payload.payloadHash } : {}),
+        },
       );
 
       sendFn({

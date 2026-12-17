@@ -42,6 +42,7 @@ export { MAX_PROTOCOL_HOPS, MaxHopsExceededError } from './bounded-search.js';
 export {
   buildPaymentRequest,
   buildCrossTokenRequest,
+  attachPaymentLimits,
 } from './request.js';
 export type { PaymentRequestLimits } from './request.js';
 

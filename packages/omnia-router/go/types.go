@@ -88,12 +88,15 @@ type CrossTokenRoute struct {
 }
 
 type PaymentRequest struct {
-	Hashlock    string `json:"hashlock"`
-	Preimage    string `json:"preimage,omitempty"`
-	Amount      string `json:"amount"`
-	TokenID     string `json:"tokenId"`
-	ExpiryBlock string `json:"expiryBlock"`
-	Description string `json:"description,omitempty"`
+	Hashlock       string `json:"hashlock"`
+	Preimage       string `json:"preimage,omitempty"`
+	Amount         string `json:"amount"`
+	TokenID        string `json:"tokenId"`
+	ExpiryBlock    string `json:"expiryBlock"`
+	Description    string `json:"description,omitempty"`
+	MaxFee         string `json:"maxFee,omitempty"`
+	MaxInputAmount string `json:"maxInputAmount,omitempty"`
+	MinAmountOut   string `json:"minAmountOut,omitempty"`
 }
 
 type PaymentResult struct {

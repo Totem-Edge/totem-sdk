@@ -928,47 +928,67 @@ export async function executeCrossTokenPayment(
     }
   }
 
-  // OMN-197: bind the route to the request BEFORE anything is locked. A route
-  // that delivers another amount or another asset (or spends another amount
-  // than the request) is refused here instead of executing and reporting a
-  // settlement the caller did not ask for.
+  // OMN-197 / R4: validate the ORIGINAL payment request independently of any
+  // caller-supplied RouteBinding, then apply the binding as an *additional*
+  // delivered-amount/asset constraint. A binding can never widen the payer's
+  // authorised terms.
   const requestNamesOutput = sameAsset(paymentRequest.tokenId, delivered.tokenId);
-  let requestedAmount = binding?.amount;
-  let requestedToken = binding?.tokenId;
-  if (requestedAmount === undefined || requestedToken === undefined) {
-    if (requestNamesOutput) {
-      requestedAmount ??= paymentRequest.amount;
-      requestedToken ??= paymentRequest.tokenId;
-    } else if (swapAt) {
-      if (!sameAsset(swapAt.swap.tokenIn, paymentRequest.tokenId)) {
-        return failed({
-          success: false,
-          error: `ROUTE_TOKEN_MISMATCH: request spends ${paymentRequest.tokenId}, route spends ${swapAt.swap.tokenIn}`,
-          errorCode: 'ROUTE_TOKEN_MISMATCH',
-          settledHops: [],
-        });
-      }
-      if (swapAt.swap.amountIn !== paymentRequest.amount) {
-        return failed({
-          success: false,
-          error: `ROUTE_AMOUNT_MISMATCH: request spends ${paymentRequest.amount}, route spends ${swapAt.swap.amountIn}`,
-          errorCode: 'ROUTE_AMOUNT_MISMATCH',
-          settledHops: [],
-        });
-      }
-      requestedAmount ??= delivered.amount;
-      requestedToken ??= delivered.tokenId;
-    } else {
-      // No swap hop: the delivered asset IS the spent asset, so a request in
-      // another token can never be honoured.
+  if (requestNamesOutput) {
+    if (delivered.amount !== paymentRequest.amount) {
       return failed({
         success: false,
-        error: `ROUTE_TOKEN_MISMATCH: request expects ${paymentRequest.tokenId}, route delivers ${delivered.tokenId}`,
+        error: `ROUTE_AMOUNT_MISMATCH: route delivers ${delivered.amount}, request expects ${paymentRequest.amount}`,
+        errorCode: 'ROUTE_AMOUNT_MISMATCH',
+        settledHops: [],
+      });
+    }
+  } else if (swapAt) {
+    if (!sameAsset(swapAt.swap.tokenIn, paymentRequest.tokenId)) {
+      return failed({
+        success: false,
+        error: `ROUTE_TOKEN_MISMATCH: request spends ${paymentRequest.tokenId}, route spends ${swapAt.swap.tokenIn}`,
         errorCode: 'ROUTE_TOKEN_MISMATCH',
         settledHops: [],
       });
     }
+    if (swapAt.swap.amountIn !== paymentRequest.amount) {
+      return failed({
+        success: false,
+        error: `ROUTE_AMOUNT_MISMATCH: request spends ${paymentRequest.amount}, route spends ${swapAt.swap.amountIn}`,
+        errorCode: 'ROUTE_AMOUNT_MISMATCH',
+        settledHops: [],
+      });
+    }
+  } else {
+    // No swap hop: the delivered asset IS the spent asset, so a request in
+    // another token can never be honoured.
+    return failed({
+      success: false,
+      error: `ROUTE_TOKEN_MISMATCH: request expects ${paymentRequest.tokenId}, route delivers ${delivered.tokenId}`,
+      errorCode: 'ROUTE_TOKEN_MISMATCH',
+      settledHops: [],
+    });
   }
+
+  if (binding?.amount !== undefined && delivered.amount !== binding.amount) {
+    return failed({
+      success: false,
+      error: `ROUTE_AMOUNT_MISMATCH: route delivers ${delivered.amount}, binding expects ${binding.amount}`,
+      errorCode: 'ROUTE_AMOUNT_MISMATCH',
+      settledHops: [],
+    });
+  }
+  if (binding?.tokenId !== undefined && !sameAsset(delivered.tokenId, binding.tokenId)) {
+    return failed({
+      success: false,
+      error: `ROUTE_TOKEN_MISMATCH: route delivers ${delivered.tokenId}, binding expects ${binding.tokenId}`,
+      errorCode: 'ROUTE_TOKEN_MISMATCH',
+      settledHops: [],
+    });
+  }
+
+  const requestedAmount = requestNamesOutput ? paymentRequest.amount : delivered.amount;
+  const requestedToken = requestNamesOutput ? paymentRequest.tokenId : delivered.tokenId;
 
   // The post-swap leg carries the swap's output; a hop that quietly pays less
   // (or another asset) would otherwise settle while the recipient receives
@@ -992,23 +1012,6 @@ export async function executeCrossTokenPayment(
         });
       }
     }
-  }
-
-  if (delivered.amount !== requestedAmount) {
-    return failed({
-      success: false,
-      error: `ROUTE_AMOUNT_MISMATCH: route delivers ${delivered.amount}, request expects ${requestedAmount}`,
-      errorCode: 'ROUTE_AMOUNT_MISMATCH',
-      settledHops: [],
-    });
-  }
-  if (!sameAsset(delivered.tokenId, requestedToken)) {
-    return failed({
-      success: false,
-      error: `ROUTE_TOKEN_MISMATCH: route delivers ${delivered.tokenId}, request expects ${requestedToken}`,
-      errorCode: 'ROUTE_TOKEN_MISMATCH',
-      settledHops: [],
-    });
   }
 
   // OMN-FEE-BOUND: an output-denominated request names what the recipient
@@ -1042,11 +1045,24 @@ export async function executeCrossTokenPayment(
     }
   }
 
+  const effectiveMaxFee = binding?.maxFee !== undefined && paymentRequest.maxFee !== undefined
+    ? (binding.maxFee < paymentRequest.maxFee ? binding.maxFee : paymentRequest.maxFee)
+    : (binding?.maxFee ?? paymentRequest.maxFee);
+  if (effectiveMaxFee !== undefined && effectiveMaxFee < 0n) {
+    return failed({
+      success: false,
+      error: 'ROUTE_FEE_EXCEEDED: maxFee must be non-negative',
+      errorCode: 'ROUTE_FEE_EXCEEDED',
+      settledHops: [],
+    });
+  }
+
   const routeValidation = validateRoute(channels, route, {
     payer: binding?.payer ?? firstHop.from,
     recipient: binding?.recipient ?? lastHop.to,
     amount: requestedAmount,
     tokenId: requestedToken,
+    ...(effectiveMaxFee !== undefined ? { maxFee: effectiveMaxFee } : {}),
   });
   if (!routeValidation.ok) {
     return failed({
