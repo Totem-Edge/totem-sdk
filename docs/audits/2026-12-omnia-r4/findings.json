@@ -1,0 +1,133 @@
+{
+  "schemaVersion": 1,
+  "audit": "2026-12-omnia-r4",
+  "commit": "8756b13b",
+  "findings": [
+    {
+      "id": "AL-01",
+      "severity": "high",
+      "package": "@totemsdk/omnia-host",
+      "title": "payMultiHop silently drops payer maxInputAmount, minAmountOut, and maxFee limits",
+      "status": "fixed",
+      "invariant": "AUTH-16",
+      "probe": "probes/al-01-peer-limits.cjs",
+      "mechanism": "The host constructed PaymentRequest from hashlock/amount/tokenId/expiryBlock/preimage/description only. The router's new maxInputAmount, minAmountOut, and maxFee protections were unreachable through the host RPC even when the authenticated payer supplied them.",
+      "evidence": [
+        "packages/omnia-host/src/api/methods.ts:5736-5743",
+        "packages/omnia-router/src/execute.ts:888-905",
+        "packages/omnia-router/src/execute.ts:1017-1040"
+      ],
+      "fix": "Parse optional limits with strict decimal RPC amount validation (reject malformed/null/numeric/negative values) and propagate maxInputAmount, minAmountOut, and maxFee into PaymentRequest.",
+      "commit": "c670b7a5"
+    },
+    {
+      "id": "AL-02",
+      "severity": "high",
+      "package": "@totemsdk/omnia-router",
+      "title": "Complete RouteBinding bypasses original payment request amount and asset checks",
+      "status": "fixed",
+      "invariant": "AUTH-17",
+      "probe": "probes/al-02-binding-overrides-request.cjs",
+      "mechanism": "requestedAmount/requestedToken were initialized from binding and the request-vs-route conditional was skipped when both binding fields were supplied. A binding matching the route could replace payer-authorised amount/asset constraints instead of adding to them.",
+      "evidence": [
+        "packages/omnia-router/src/execute.ts:936-1015"
+      ],
+      "fix": "Always validate the original PaymentRequest independently, then enforce RouteBinding as an additional delivered amount/asset constraint; combine fee caps with the tighter effective limit.",
+      "commit": "c670b7a5"
+    },
+    {
+      "id": "AL-03",
+      "severity": "high",
+      "package": "@totemsdk/omnia-router",
+      "title": "Legacy six-argument buildPaymentRequest silently discards its maxInputAmount cap",
+      "status": "fixed",
+      "invariant": "AUTH-18",
+      "probe": "probes/al-03-six-arg-cap.cjs",
+      "mechanism": "The previous API took (amount, tokenId, expiryBlock, description, maxFee, maxInputAmount). The new implementation accepted only five arguments, so a sixth JavaScript argument was ignored while TypeScript callers failed to compile.",
+      "evidence": [
+        "packages/omnia-router/src/request.ts:23-49"
+      ],
+      "fix": "Retain a deprecated sixth-argument overload and normalize both calling conventions into PaymentRequestLimits, rejecting conflicting or negative limits.",
+      "commit": "c670b7a5"
+    },
+    {
+      "id": "AL-04",
+      "severity": "medium",
+      "package": "@totemsdk/omnia-router",
+      "title": "buildCrossTokenRequest cannot carry or attach payer limits for execution",
+      "status": "fixed",
+      "invariant": "AUTH-19",
+      "probe": "probes/al-04-cross-token-limits.cjs",
+      "mechanism": "The recipient-side cross-token builder forwarded no limits, so output-denominated requests could not be executed without caller-side mutation and there was no explicit payer-side limit attachment operation.",
+      "evidence": [
+        "packages/omnia-router/src/request.ts:52-64"
+      ],
+      "fix": "Forward optional limits through buildCrossTokenRequest and add attachPaymentLimits for payer-side attachment that preserves invoice terms and rejects conflicting limit values.",
+      "commit": "c670b7a5"
+    },
+    {
+      "id": "AL-05",
+      "severity": "medium",
+      "package": "@totemsdk/omnia-host",
+      "title": "Allowlisted getChannelState aliases can activate and persist a channel without authentication",
+      "status": "fixed",
+      "invariant": "AUTH-21",
+      "probe": "probes/al-05-get-channel-state-auth.cjs",
+      "mechanism": "Both getChannelState aliases were in READ_ONLY_METHODS, but the handler can call activateChannel and update the channel store when the funding coin is confirmed. An unauthenticated request therefore caused a state transition.",
+      "evidence": [
+        "packages/omnia-host/src/api/methods.ts:3894-3895",
+        "packages/omnia-host/src/api/methods.ts:4047-4048"
+      ],
+      "fix": "Remove both getChannelState aliases from the unauthenticated allowlist so activation requires authentication; add real HTTP/WS auth boundary tests.",
+      "commit": "c670b7a5"
+    },
+    {
+      "id": "AL-06",
+      "severity": "medium",
+      "package": "@totemsdk/wots-lease",
+      "title": "PersonalLeaseNodeProvider accepts reservations without verifying the certificate binding",
+      "status": "fixed",
+      "invariant": "CONC-18, CONC-19",
+      "probe": "probes/al-06-personal-lease-cert.cjs",
+      "mechanism": "reserveSpecificKeyUse compared returned indices only, and reserveKeyUse did not validate the certificate at all. A forged/expired/mismatched certificate or reservation response could be accepted, weakening one-time-key allocation assurance.",
+      "evidence": [
+        "packages/wots-lease/src/stubs.ts:117-146"
+      ],
+      "fix": "Validate reservation and certificate mutually and against the request (reservationId, indices, tree, branch, device, purpose, payloadHash, expiry), authenticate via verifyLeaseCertificate (fail closed without verifier), and test failure/conflict/restart safety.",
+      "commit": "c670b7a5"
+    },
+    {
+      "id": "AL-07",
+      "severity": "medium",
+      "package": "@totemsdk/wots-lease",
+      "title": "Axia lease providers advertise reserveSpecificKeyUse while unconditionally throwing",
+      "status": "fixed",
+      "invariant": "WIRING-5",
+      "probe": "probes/al-07-axia-capability.cjs",
+      "mechanism": "Both Axia providers exposed reserveSpecificKeyUse on the instance, so capability detection such as typeof provider.reserveSpecificKeyUse === 'function' (used by createGlobalLeaseProvider) reported unsupported explicit-index operations as available.",
+      "evidence": [
+        "packages/wots-lease/src/axia.ts:110-119",
+        "packages/wots-lease/src/omnia-axia.ts:187-196",
+        "packages/wots-lease/src/types.ts:148-164"
+      ],
+      "fix": "Omit reserveSpecificKeyUse from unsupported Axia providers so capability detection fails closed.",
+      "commit": "c670b7a5"
+    },
+    {
+      "id": "AL-08",
+      "severity": "medium",
+      "package": "@totemsdk/omnia-router",
+      "title": "Go PaymentRequest contract omits maxFee, maxInputAmount, and minAmountOut",
+      "status": "fixed",
+      "invariant": "AUTH-20",
+      "probe": "probes/al-08-go-payment-parity.cjs",
+      "mechanism": "The Go PaymentRequest struct and builders lacked the new financial limit fields, allowing a TS\u2192Go\u2192TS round trip to discard payer constraints.",
+      "evidence": [
+        "packages/omnia-router/go/types.go:90-97",
+        "packages/omnia-router/go/request.go:10-35"
+      ],
+      "fix": "Add lossless JSON fields for maxFee/maxInputAmount/minAmountOut, add limit-aware builders while preserving legacy signatures, and add Go/HTTP contract tests.",
+      "commit": "c670b7a5"
+    }
+  ]
+}

@@ -2,8 +2,8 @@
 
 **Baseline inspected:** `main` @ `a45048a79eef86d5020cdb0ed7007e6fc602d199` (2026-12-14)
 **Date:** 2026-12-17
-**Status of this change:** fixes reproduced and implemented in the working tree;
-not committed or released by this task.
+**Status of this change:** fixes reproduced and integrated in `5e278c73`;
+released-package qualification is not done by this task.
 **Scope:** `@totemsdk/agent-policy`, `@totemsdk/act-core`, and the
 non-publishable experiment tooling in `tests/experiment/`.
 **Invariant:** reuse first; zero new SDK packages; zero new dependencies.
@@ -18,12 +18,12 @@ evidence.
 
 | ID | Priority | Package | Finding | Disposition |
 |---|---|---|---|---|
-| SIM-5 | P0 | agent-policy | Mandate ceilings were evaluated from committed receipts only; outstanding reserved/unknown usage was excluded, usage was aggregated per-run rather than per-mandate, and limit check + reservation insert were not one atomic boundary. | **Fixed** in working tree |
-| SIM-6 | P0 | act-core | `transitionOperation()` replaced arbitrary records: ownership/prepared-command binding could change, terminal states could regress, stale updates were accepted; legacy ownerless records could be deduplicated as if owned. | **Fixed** in working tree |
-| SIM-7 | P1 | agent-policy | `MemoryRunStateStore.commitStep()` marked an expired reservation `unknown` without updating mandate usage to `unknown`; expired renewal and receipt ordering also diverged from SQLite. | **Fixed** in working tree |
-| SIM-8 | P1 | experiment tooling / storage | CLI treated missing model content as valid; paths were read without repository containment/symlink checks; bundles were not portable; missing/inconsistent/unauthenticated states were conflated. | **Fixed** in working tree |
-| SIM-9 | P1 | experiment tooling | Manifest committed only 3 model files, not RNG/statistics/device/SDK wiring/built dist/wasm/dependency state, and did not record dirty-source or stale-dist observations. | **Fixed** in working tree |
-| SIM-10 | P2 | experiment tooling | Tests enforced relative error + CI half-width + |z|, while CLI/manifest only enforced relative error. | **Fixed** in working tree |
+| SIM-5 | P0 | agent-policy | Mandate ceilings were evaluated from committed receipts only; outstanding reserved/unknown usage was excluded, usage was aggregated per-run rather than per-mandate, and limit check + reservation insert were not one atomic boundary. | **Fixed** in `5e278c73` |
+| SIM-6 | P0 | act-core | `transitionOperation()` replaced arbitrary records: ownership/prepared-command binding could change, terminal states could regress, stale updates were accepted; legacy ownerless records could be deduplicated as if owned. | **Fixed** in `5e278c73` |
+| SIM-7 | P1 | agent-policy | `MemoryRunStateStore.commitStep()` marked an expired reservation `unknown` without updating mandate usage to `unknown`; expired renewal and receipt ordering also diverged from SQLite. | **Fixed** in `5e278c73` |
+| SIM-8 | P1 | experiment tooling / storage | CLI treated missing model content as valid; paths were read without repository containment/symlink checks; bundles were not portable; missing/inconsistent/unauthenticated states were conflated. | **Fixed** in `5e278c73` |
+| SIM-9 | P1 | experiment tooling | Manifest committed only 3 model files, not RNG/statistics/device/SDK wiring/built dist/wasm/dependency state, and did not record dirty-source or stale-dist observations. | **Fixed** in `5e278c73` |
+| SIM-10 | P2 | experiment tooling | Tests enforced relative error + CI half-width + |z|, while CLI/manifest only enforced relative error. | **Fixed** in `5e278c73` |
 | SIM-11 | P1 | owners | Full RFC-022-A released-package and real-device qualification. | **Matrix produced; gaps remain** (see §4) |
 
 No finding was disproven. SIM-5's source inspection matched execution: two
