@@ -2,7 +2,7 @@
  * dApp integration tests — v4.0.0 consent-principle patterns
  * Exercises the real handleMessage function in background/index.ts.
  *
- * @jest-environment node
+ * @jest-environment jsdom
  */
 
 // Chrome API mocks must be set before any require()
@@ -13,6 +13,7 @@ const messageListeners: Array<(...a: unknown[]) => boolean> = [];
     onMessage: { addListener: jest.fn((fn: (...a: unknown[]) => boolean) => messageListeners.push(fn)), removeListener: jest.fn() },
     onInstalled: { addListener: jest.fn() },
     onStartup: { addListener: jest.fn() },
+    onSuspend: { addListener: jest.fn() },
     onConnect: { addListener: jest.fn() },
     getURL: jest.fn((p: string) => `chrome-extension://fakeextid/${p}`),
     sendMessage: jest.fn().mockResolvedValue(undefined),
@@ -48,7 +49,19 @@ const mockWalletManager = {
   getAccounts: jest.fn().mockReturnValue([]),
   restoreSession: jest.fn().mockResolvedValue('locked'),
   autoResumeGenerationOnStartup: jest.fn().mockResolvedValue(undefined),
+  getState: jest.fn().mockReturnValue({ locked: false }),
+  isSessionExpired: jest.fn().mockReturnValue(false),
+  getAllAddresses: jest.fn().mockReturnValue([]),
+  getPerAddressTreeKey: jest.fn().mockReturnValue(undefined),
 };
+
+const mockSendComplex = jest.fn();
+const mockBuildComplexUnsigned = jest.fn();
+
+jest.mock('../../core/transaction/complexTransactionService', () => ({
+  sendComplex: (...args: unknown[]) => mockSendComplex(...args),
+  buildComplexUnsigned: (...args: unknown[]) => mockBuildComplexUnsigned(...args),
+}));
 
 const mockConnectedSitesStore = {
   getSite: jest.fn().mockReturnValue(null),
@@ -62,9 +75,19 @@ const mockConnectedSitesStore = {
   revokeTransactionPermission: jest.fn().mockResolvedValue(true),
   getSitesWithTransactionPermissions: jest.fn().mockReturnValue([]),
   updateLastUsed: jest.fn().mockResolvedValue(undefined),
+  canExecuteTransaction: jest.fn().mockReturnValue({ allowed: true }),
+  canExecuteTransactionForIntents: jest.fn().mockReturnValue({ allowed: true }),
+  recordTransaction: jest.fn().mockResolvedValue(undefined),
+  recordTransactions: jest.fn().mockResolvedValue(undefined),
 };
 
+jest.mock('@noble/hashes/sha3.js', () => {
+  const sha3_256: any = (_data: Uint8Array) => new Uint8Array(32);
+  sha3_256.arrayBuffer = (_data: Uint8Array) => new ArrayBuffer(32);
+  return { sha3_256 };
+});
 jest.mock('../../core/wallet', () => ({ walletManager: mockWalletManager }));
+jest.mock('../../core/wasm-init', () => ({ ensureCoreWasm: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('../../core/stores/ConnectedSitesStore', () => ({ connectedSitesStore: mockConnectedSitesStore }));
 jest.mock('../../core/config/bootstrap', () => ({ initializeBootstrap: jest.fn().mockResolvedValue(undefined), getRpcEndpoint: jest.fn().mockResolvedValue('https://api.axia.to') }));
 jest.mock('../../core/recovery/startup', () => ({ performStartupRecovery: jest.fn().mockResolvedValue(undefined), saveRecoveryStatus: jest.fn().mockResolvedValue(undefined) }));
@@ -76,7 +99,17 @@ jest.mock('../../core/portfolio', () => ({ portfolioStreamManager: { start: jest
 jest.mock('../../core/stores/TransactionReceiptStore', () => ({ transactionReceiptStore: { get: jest.fn(), set: jest.fn(), getAll: jest.fn().mockReturnValue([]) } }));
 jest.mock('../../core/stores/WatermarkStore', () => ({ watermarkStore: { get: jest.fn(), set: jest.fn() } }));
 jest.mock('../../core/stores/LeaseStore', () => ({ leaseStore: { get: jest.fn(), set: jest.fn(), getAll: jest.fn().mockReturnValue([]) } }));
-jest.mock('../../core/transaction/CoinSelectionService', () => ({ coinSelectionService: { selectCoins: jest.fn() }, CoinSelectionError: class CoinSelectionError extends Error {} }));
+jest.mock('../../core/transaction/CoinSelectionService', () => {
+  const actual = jest.requireActual('../../core/transaction/CoinSelectionService');
+  return {
+    ...actual,
+    coinSelectionService: {
+      ...actual.coinSelectionService,
+      selectCoins: jest.fn(),
+      selectCoinsForSend: jest.fn(),
+    },
+  };
+});
 jest.mock('../../core/transaction/MinimaTransactionBuilder', () => ({ buildTransaction: jest.fn(), parseDecimalToBaseUnits: jest.fn(), extractAmountBytesFromCoinProof: jest.fn(), extractCoinDataFromCoinProof: jest.fn() }));
 jest.mock('../../core/announcements/wsSubscriber', () => ({ startAnnouncementSubscription: jest.fn() }));
 jest.mock('../../core/transaction/TxLogger', () => ({ TxSendLogger: jest.fn().mockReturnValue({ info: jest.fn(), error: jest.fn(), warn: jest.fn() }), TxSignLogger: jest.fn().mockReturnValue({ info: jest.fn(), error: jest.fn(), warn: jest.fn() }), generateTxCorrelationId: jest.fn().mockReturnValue('test-id') }));
@@ -84,6 +117,8 @@ jest.mock('../../core/api/QuotaTracker', () => ({ quotaTracker: { track: jest.fn
 
 import { TOTEM_CHAIN_ID } from '../../constants';
 import { fetchPortfolio } from '../../dapp-integration/consent-flow';
+import { buildMinimalTx1Input } from '../../core/transaction/txParser';
+import { coinSelectionService } from '../../core/transaction/CoinSelectionService';
 
 async function loadHandler() {
   jest.isolateModules(() => { require('../../background/index'); });
@@ -443,5 +478,346 @@ describe('background/index.ts handleMessage — v4.0.0 consent-principle pattern
     const result = r.result as Record<string, unknown>;
     expect(result.success).toBe(false);
     expect(result.errorCode).toMatch(/INVALID_REQUEST|SITE_NOT_CONNECTED/i);
+  });
+
+  // ── P0: multi-output / unsupported output feature fail closed ─────────────
+
+  test('TOTEM_SEND_TRANSACTION executes multi-output sends through the enhanced builder with per-token recording', async () => {
+    const WIN_ID = 703;
+    mockConnectedSitesStore.getSite.mockReturnValue({
+      origin: 'https://example.com',
+      addressIndex: 0,
+    });
+    mockWalletManager.getState.mockReturnValue({ locked: false });
+    mockWalletManager.getAccountByIndex.mockReturnValue({
+      index: 0,
+      address: COMPLEX_SOURCE,
+      publicKey: '0x' + '55'.repeat(32),
+    });
+    mockConnectedSitesStore.getTransactionPermission.mockReturnValue({
+      allowedIntents: ['send'],
+      expiresAt: Date.now() + 86400000,
+      tokenLimits: [],
+    });
+    (coinSelectionService.selectCoinsForSend as jest.Mock).mockResolvedValue({
+      selectedCoins: [{
+        coinId: '0x' + '66'.repeat(32),
+        address: COMPLEX_SOURCE,
+        amount: '5',
+        tokenid: '0x00',
+      }],
+      totalSelected: '5',
+      change: '2',
+      insufficientFunds: false,
+      fromAddresses: [COMPLEX_SOURCE],
+    });
+    mockSendComplex.mockReset();
+    mockSendComplex.mockResolvedValue({
+      success: true,
+      mode: 'submit',
+      txpowid: 'tx-multi-ok',
+      status: 'submitted',
+    });
+    (global as any).chrome.windows.create.mockImplementation((opts: unknown, cb?: (w: { id: number }) => void) => {
+      if (typeof cb === 'function') cb({ id: WIN_ID });
+      return Promise.resolve({ id: WIN_ID });
+    });
+
+    const pending = callHandler(handler, {
+      method: 'TOTEM_SEND_TRANSACTION',
+      params: {
+        request: {
+          version: 1,
+          intent: 'send',
+          outputs: [
+            { address: 'MxOne', amount: '1' },
+            { address: 'MxTwo', amount: '2' },
+          ],
+        },
+      },
+      id: 'send-multi-1',
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect((global as any).chrome.windows.create).toHaveBeenCalled();
+    fireApprovalMessage({ type: 'tx-approval', approved: true, windowId: WIN_ID }, WIN_ID);
+    const r = await pending;
+
+    expect(r.ok).toBe(true);
+    expect(r.result).toMatchObject({ success: true, txpowid: 'tx-multi-ok', status: 'submitted' });
+    expect(coinSelectionService.selectCoinsForSend).toHaveBeenCalledWith(
+      COMPLEX_SOURCE,
+      { targetAmount: '3', tokenId: '0x00' }
+    );
+    expect(mockSendComplex).toHaveBeenCalledTimes(1);
+    const executedBuildParams = mockSendComplex.mock.calls[0][0] as {
+      inputs: Array<Record<string, unknown>>;
+      outputs: Array<Record<string, unknown>>;
+    };
+    expect(executedBuildParams.inputs).toHaveLength(1);
+    expect(executedBuildParams.inputs[0].scriptDescriptor).toMatchObject({
+      scriptType: 'signedby',
+      address: COMPLEX_SOURCE,
+      script: expect.stringMatching(/^RETURN SIGNEDBY\(0x55/),
+    });
+    expect(executedBuildParams.outputs).toEqual([
+      { address: 'MxOne', amount: '1', tokenId: '0x00' },
+      { address: 'MxTwo', amount: '2', tokenId: '0x00' },
+      { address: COMPLEX_SOURCE, amount: '2', tokenId: '0x00' },
+    ]);
+    expect(mockConnectedSitesStore.recordTransactions).toHaveBeenCalledWith(
+      'https://example.com',
+      [{ tokenId: '0x00', amount: '3' }]
+    );
+    expect(mockConnectedSitesStore.recordTransaction).not.toHaveBeenCalled();
+
+    const popupOpts = (global as any).chrome.windows.create.mock.calls[0][0] as { url: string };
+    const popupUrl = new URL(popupOpts.url);
+    expect(JSON.parse(popupUrl.searchParams.get('outputs') || '[]')).toEqual([
+      { address: 'MxOne', amount: '1', tokenId: '0x00' },
+      { address: 'MxTwo', amount: '2', tokenId: '0x00' },
+    ]);
+  });
+
+  test('TOTEM_SEND_TRANSACTION rejects script-bearing outputs before approval or execution', async () => {
+    mockConnectedSitesStore.getSite.mockReturnValue({
+      origin: 'https://example.com',
+      addressIndex: 0,
+    });
+    (global as any).chrome.windows.create.mockClear();
+
+    const r = await callHandler(handler, {
+      method: 'TOTEM_SEND_TRANSACTION',
+      params: {
+        request: {
+          version: 1,
+          intent: 'send',
+          outputs: [
+            { address: 'MxOne', amount: '1', script: 'RETURN TRUE' },
+          ],
+        },
+      },
+      id: 'send-script-1',
+    });
+
+    expect(r.ok).toBe(true);
+    const result = r.result as Record<string, unknown>;
+    expect(result.success).toBe(false);
+    expect(result.errorCode).toBe('UNSUPPORTED_OUTPUT_FEATURE');
+    expect(mockConnectedSitesStore.canExecuteTransaction).not.toHaveBeenCalled();
+    expect((global as any).chrome.windows.create).not.toHaveBeenCalled();
+    expect(mockConnectedSitesStore.recordTransaction).not.toHaveBeenCalled();
+  });
+
+  // ── P0-2: complex-send permission and recording alignment ────────────────
+
+  const COMPLEX_SOURCE = '0x' + '11'.repeat(32);
+  const COMPLEX_TO_A = '0x' + '22'.repeat(32);
+  const COMPLEX_TO_B = '0x' + '33'.repeat(32);
+  const COMPLEX_TOKEN_A = '0x' + 'aa'.repeat(32);
+
+  function complexBuildParams(outputs: Array<Record<string, unknown>>) {
+    return {
+      inputs: [{
+        coinId: '0x' + '44'.repeat(32),
+        address: COMPLEX_SOURCE,
+        amount: '1',
+        scriptDescriptor: { scriptType: 'custom', script: 'RETURN TRUE' },
+      }],
+      outputs,
+    };
+  }
+
+  test('TOTEM_SEND_COMPLEX checks token limits for every output before approval or execution', async () => {
+    mockConnectedSitesStore.getSite.mockReturnValue({ origin: 'https://example.com', addressIndex: 0 });
+    mockWalletManager.getAccountByIndex.mockReturnValue({ index: 0, address: COMPLEX_SOURCE });
+    mockWalletManager.getAllAddresses.mockReturnValue([COMPLEX_SOURCE]);
+    mockConnectedSitesStore.getTransactionPermission.mockReturnValue({
+      allowedIntents: ['complex_send'],
+      expiresAt: Date.now() + 86400000,
+      tokenLimits: [],
+    });
+    mockConnectedSitesStore.canExecuteTransactionForIntents.mockReturnValue({
+      allowed: false,
+      reason: 'Token 0x00 not in allowlist',
+    });
+    (global as any).chrome.windows.create.mockClear();
+
+    const r = await callHandler(handler, {
+      method: 'TOTEM_SEND_COMPLEX',
+      params: {
+        buildParams: complexBuildParams([
+          { address: COMPLEX_TO_A, amount: '0.1' },
+          { address: COMPLEX_TO_B, amount: '0.2', tokenId: COMPLEX_TOKEN_A },
+        ]),
+      },
+      id: 'complex-denied-1',
+    });
+
+    expect(r.ok).toBe(true);
+    const result = r.result as Record<string, unknown>;
+    expect(result.success).toBe(false);
+    expect(result.errorCode).toBe('PERMISSION_DENIED');
+    expect(result.requestedToken).toBe('0x00');
+    expect(mockConnectedSitesStore.canExecuteTransactionForIntents).toHaveBeenCalledWith(
+      'https://example.com',
+      expect.arrayContaining(['complex_send']),
+      '0x00',
+      '0.1'
+    );
+    expect((global as any).chrome.windows.create).not.toHaveBeenCalled();
+    expect(mockSendComplex).not.toHaveBeenCalled();
+    expect(mockConnectedSitesStore.recordTransactions).not.toHaveBeenCalled();
+  });
+
+  test('TOTEM_SEND_COMPLEX approves and executes identical outputs and records exact per-token totals', async () => {
+    const WIN_ID = 501;
+    mockConnectedSitesStore.getSite.mockReturnValue({ origin: 'https://example.com', addressIndex: 0 });
+    mockWalletManager.getState.mockReturnValue({ locked: false });
+    mockWalletManager.getAccountByIndex.mockReturnValue({ index: 0, address: COMPLEX_SOURCE });
+    mockWalletManager.getAllAddresses.mockReturnValue([COMPLEX_SOURCE]);
+    mockConnectedSitesStore.getTransactionPermission.mockReturnValue({
+      allowedIntents: ['complex_send'],
+      expiresAt: Date.now() + 86400000,
+      tokenLimits: [],
+    });
+    mockConnectedSitesStore.canExecuteTransactionForIntents.mockReturnValue({ allowed: true });
+    mockSendComplex.mockResolvedValue({
+      success: true,
+      mode: 'submit',
+      txpowid: 'tx-complex-ok',
+      status: 'submitted',
+    });
+
+    (global as any).chrome.windows.create.mockImplementation((opts: unknown, cb?: (w: { id: number }) => void) => {
+      if (typeof cb === 'function') cb({ id: WIN_ID });
+      return Promise.resolve({ id: WIN_ID });
+    });
+
+    const requestBuildParams = complexBuildParams([
+      { address: COMPLEX_TO_A, amount: '0.1' },
+      { address: COMPLEX_TO_B, amount: '0.2', tokenId: COMPLEX_TOKEN_A },
+    ]);
+
+    const pending = callHandler(handler, {
+      method: 'TOTEM_SEND_COMPLEX',
+      params: { buildParams: requestBuildParams },
+      id: 'complex-submit-1',
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect((global as any).chrome.windows.create).toHaveBeenCalled();
+
+    fireApprovalMessage({ type: 'tx-approval', approved: true, windowId: WIN_ID }, WIN_ID);
+    const r = await pending;
+
+    expect(r.ok).toBe(true);
+    expect(r.result).toMatchObject({ success: true, txpowid: 'tx-complex-ok', status: 'submitted' });
+
+    const expectedOutputs = [
+      { address: COMPLEX_TO_A, amount: '0.1', tokenId: '0x00' },
+      { address: COMPLEX_TO_B, amount: '0.2', tokenId: COMPLEX_TOKEN_A },
+    ];
+
+    expect(mockSendComplex).toHaveBeenCalledTimes(1);
+    const executedParams = mockSendComplex.mock.calls[0][0] as { outputs: unknown[] };
+    expect(executedParams.outputs).toEqual(expectedOutputs);
+
+    const popupOpts = (global as any).chrome.windows.create.mock.calls[0][0] as { url: string };
+    const popupUrl = new URL(popupOpts.url);
+    expect(popupUrl.searchParams.get('to')).toBe(COMPLEX_TO_A);
+    expect(popupUrl.searchParams.get('amount')).toBe('0.1');
+    expect(popupUrl.searchParams.get('tokenId')).toBe('0x00');
+    expect(JSON.parse(popupUrl.searchParams.get('outputs') || '[]')).toEqual(expectedOutputs);
+
+    expect(mockConnectedSitesStore.canExecuteTransactionForIntents).toHaveBeenCalledWith(
+      'https://example.com',
+      expect.arrayContaining(['complex_send']),
+      '0x00',
+      '0.1'
+    );
+    expect(mockConnectedSitesStore.canExecuteTransactionForIntents).toHaveBeenCalledWith(
+      'https://example.com',
+      expect.arrayContaining(['complex_send']),
+      COMPLEX_TOKEN_A,
+      '0.2'
+    );
+    expect(mockConnectedSitesStore.recordTransactions).toHaveBeenCalledWith(
+      'https://example.com',
+      [
+        { tokenId: '0x00', amount: '0.1' },
+        { tokenId: COMPLEX_TOKEN_A, amount: '0.2' },
+      ]
+    );
+    expect(mockConnectedSitesStore.recordTransaction).not.toHaveBeenCalled();
+  });
+
+  // ── P1-1 / P1-2: shared-runtime approvals, signTransaction bridge ─────────
+
+  test('shared runtime reports the migrated signTransaction bridge as supported', async () => {
+    const manifestRes = await callHandler(handler, {
+      method: 'totem_getCapabilities',
+      params: {},
+      id: 'cap-p1-1',
+    });
+    expect(manifestRes.ok).toBe(true);
+    const manifest = manifestRes.result as { methods: Record<string, string>; reasons?: Record<string, string> };
+    expect(manifest.methods.totem_signTransaction).toBe('supported');
+  });
+
+  test('totem_signTransaction rejects unauthorized inputs fail-closed before opening approval', async () => {
+    mockConnectedSitesStore.getSite.mockReturnValue({ origin: 'https://example.com', addressIndex: 0 });
+    mockWalletManager.getAccountByIndex.mockReturnValue({ index: 0, address: COMPLEX_SOURCE });
+    (global as any).chrome.windows.create.mockClear();
+
+    const unsignedHex = '0x' + Array.from(buildMinimalTx1Input(
+      new Uint8Array(32).fill(0x42),
+      new Uint8Array(32).fill(0x11),
+    )).map((b) => b.toString(16).padStart(2, '0')).join('');
+
+    const res = await callHandler(handler, {
+      method: 'totem_signTransaction',
+      params: { unsignedHex, inputAddresses: ['0x' + 'ff'.repeat(32)] },
+      id: 'signtx-unauthorized',
+    });
+
+    expect(res.ok).toBe(true);
+    expect(res.result).toMatchObject({ success: false, errorCode: 'USER_REJECTED' });
+    expect((global as any).chrome.windows.create).not.toHaveBeenCalled();
+  });
+
+  test('totem_signTransaction requires sign_data permission after approval', async () => {
+    const WIN_ID = 701;
+    mockConnectedSitesStore.getSite.mockReturnValue({ origin: 'https://example.com', addressIndex: 0 });
+    mockWalletManager.getAccountByIndex.mockReturnValue({ index: 0, address: COMPLEX_SOURCE });
+    mockWalletManager.getState.mockReturnValue({ locked: false });
+    mockConnectedSitesStore.getTransactionPermission.mockReturnValue(null);
+    (global as any).chrome.windows.create.mockImplementation((opts: unknown, cb?: (w: { id: number }) => void) => {
+      if (typeof cb === 'function') cb({ id: WIN_ID });
+      return Promise.resolve({ id: WIN_ID });
+    });
+
+    const unsignedHex = '0x' + Array.from(buildMinimalTx1Input(
+      new Uint8Array(32).fill(0x42),
+      new Uint8Array(32).fill(0x11),
+    )).map((b) => b.toString(16).padStart(2, '0')).join('');
+
+    const pending = callHandler(handler, {
+      method: 'totem_signTransaction',
+      params: { unsignedHex, inputAddresses: [COMPLEX_SOURCE] },
+      id: 'signtx-permission',
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect((global as any).chrome.windows.create).toHaveBeenCalled();
+    fireApprovalMessage({ type: 'tx-approval', approved: true, windowId: WIN_ID }, WIN_ID);
+    const res = await pending;
+
+    expect(res.ok).toBe(true);
+    expect(res.result).toMatchObject({
+      success: false,
+      errorCode: 'PERMISSION_DENIED',
+      requiredIntent: 'sign_data',
+    });
   });
 });

@@ -14,6 +14,7 @@ import { leaseMonitor } from '../core/monitoring/lease';
 import { startAnnouncementSubscription } from '../core/announcements/wsSubscriber';
 import { checkForExtensionUpdate, UPDATE_CHECK_INTERVAL_MINUTES } from '../core/announcements/updateCheck';
 import { isSharedConnectMethod, dispatchSharedConnectMethod, isConnectMethod, configureExtensionWalletRuntime } from '../core/connect/walletRuntime';
+import { createExtensionApprovalPort } from '../core/connect/approvalPlan';
 import type { WalletHandlerContext } from '@totemsdk/connect';
 import { buildWalletLeaseProvider, loadWalletNetworkConfig, isSelfHostedLeaseActive } from '../core/config/selfHosted';
 import { activeChainProviderStore, resolveActiveChainProvider } from '../core/config/activeChainProvider';
@@ -43,6 +44,10 @@ import { formatMinimaAmount, parseMinimaAmount, MINIMA_DECIMALS, TOTEM_CHAIN_ID 
 import { sha3_256 } from '@noble/hashes/sha3.js';
 import { parseTxInputs } from '../core/transaction/txParser';
 import { validateSignData, computeManifestBlobHash, normalizeAddrToHex as normalizeSignAddr } from '../core/signing/signDataValidator';
+import { executeDAppSendTransaction } from '../core/dapp/sendTransactionService';
+import { executeDAppComplexTransaction } from '../core/dapp/complexSendService';
+import { executeMultiOutputSend } from '../core/dapp/multiOutputSendExecutor';
+import { normalizeSignTransactionRequest } from '../core/transaction/signTransactionRequest';
 import {
   acknowledgeCustodyDisclosure,
   isCustodyDisclosureAcknowledged,
@@ -653,6 +658,8 @@ async function showTransactionApprovalPopup(params: TxApprovalParams): Promise<b
 
 interface OmniaApprovalParams {
   kind: string;
+  origin?: string;
+  method?: string;
   channelId?: string;
   factoryId?: string;
   spliceId?: string;
@@ -671,6 +678,8 @@ async function showOmniaApprovalPopup(params: OmniaApprovalParams): Promise<bool
     const approvalUrl = chrome.runtime.getURL('approval/omnia.html');
     const urlParams = new URLSearchParams({
       kind: params.kind,
+      ...(params.origin ? { origin: params.origin } : {}),
+      ...(params.method ? { method: params.method } : {}),
       ...(params.channelId ? { channelId: params.channelId } : {}),
       ...(params.factoryId ? { factoryId: params.factoryId } : {}),
       ...(params.spliceId ? { spliceId: params.spliceId } : {}),
@@ -1463,6 +1472,35 @@ async function refreshExtensionOmniaPort(): Promise<void> {
   configureExtensionWalletRuntime(buildExtensionConnectPorts());
 }
 
+// Shared-runtime approvals: route through the extension's existing approval
+// popups. `createExtensionApprovalPort` fails closed on unknown methods,
+// missing trusted origins, malformed sign requests, and popup errors.
+const extensionApprovalPort = createExtensionApprovalPort({
+  showTransactionApproval: (plan) => showTransactionApprovalPopup(plan),
+  showOmniaApproval: (plan) => showOmniaApprovalPopup({
+    kind: plan.operation,
+    origin: plan.origin,
+    ...(plan.channelId ? { channelId: plan.channelId } : {}),
+    ...(plan.factoryId ? { factoryId: plan.factoryId } : {}),
+    ...(plan.spliceId ? { spliceId: plan.spliceId } : {}),
+    ...(plan.proposer ? { proposer: plan.proposer } : {}),
+  }),
+  authorizeInput: (origin, address) => {
+    const site = connectedSitesStore.getSite(origin);
+    if (!site) return false;
+    const account = walletManager.getAccountByIndex(site.addressIndex);
+    if (!account) return false;
+    try {
+      return normalizeToHex(account.address) === normalizeToHex(address);
+    } catch {
+      return false;
+    }
+  },
+  onReject: ({ method, reason }) => {
+    console.warn('[connect] shared approval rejected:', method, reason);
+  },
+});
+
 function buildExtensionConnectPorts(): Partial<WalletHandlerContext> {
   const legacy =
     (method: string, mapParams?: (p: Record<string, unknown>) => Record<string, unknown>) =>
@@ -1478,6 +1516,7 @@ function buildExtensionConnectPorts(): Partial<WalletHandlerContext> {
     };
 
   return {
+    approvals: extensionApprovalPort,
     signer: {
       connect: legacy('TOTEM_CONNECT'),
       verify: legacy('TOTEM_VERIFY'),
@@ -1491,7 +1530,85 @@ function buildExtensionConnectPorts(): Partial<WalletHandlerContext> {
       grantTxPermission: legacy('TOTEM_GRANT_TX_PERMISSION'),
       revokeTxPermission: legacy('TOTEM_REVOKE_TX_PERMISSION'),
       getTxPermissions: legacy('TOTEM_GET_TX_PERMISSIONS'),
-      signTransaction: legacy('TOTEM_SIGN_DATA'),
+      signTransaction: async (params: Record<string, unknown>) => {
+        const origin = typeof params.origin === 'string' ? params.origin : '';
+        if (!origin) {
+          return { success: false, error: 'Origin is required', errorCode: 'INVALID_REQUEST' };
+        }
+        const unlocked = await ensureUnlocked('A dApp wants to sign a transaction');
+        if (!unlocked) {
+          return { success: false, error: 'Wallet is locked', errorCode: 'WALLET_LOCKED' };
+        }
+        const site = connectedSitesStore.getSite(origin);
+        if (!site) {
+          return { success: false, error: 'Site not connected. Call TOTEM_CONNECT first.', errorCode: 'SITE_NOT_CONNECTED' };
+        }
+        const txPerm = connectedSitesStore.getTransactionPermission(origin);
+        if (!txPerm || !txPerm.allowedIntents.includes('sign_data' as any)) {
+          return {
+            success: false,
+            error: 'Signing permission required. Grant "sign_data" intent first.',
+            errorCode: 'PERMISSION_DENIED',
+            requiredIntent: 'sign_data',
+          };
+        }
+        const account = walletManager.getAccountByIndex(site.addressIndex);
+        if (!account) {
+          return { success: false, error: 'Connected address not found in wallet', errorCode: 'ACCOUNT_NOT_FOUND' };
+        }
+        const normalized = normalizeSignTransactionRequest(params, {
+          connectedAddress: account.address,
+        });
+        if (!normalized.ok || !normalized.value) {
+          return {
+            success: false,
+            error: normalized.error || 'Invalid transaction signing request',
+            errorCode: normalized.errorCode || 'INVALID_REQUEST',
+          };
+        }
+        const request = normalized.value;
+        const perAddressPubkey = (() => {
+          try {
+            const tk = walletManager.getPerAddressTreeKey(site.addressIndex);
+            if (tk) {
+              const pkBytes = tk.getPublicKey();
+              return '0x' + Array.from(pkBytes).map((b: number) => b.toString(16).padStart(2, '0')).join('');
+            }
+          } catch {}
+          return undefined;
+        })();
+        const internalSender: chrome.runtime.MessageSender = { id: chrome.runtime.id };
+        const signResult = await handleMessage({
+          method: 'WOTS_SIGN_DATA',
+          params: {
+            unsignedHex: request.unsignedHex,
+            inputIndices: request.inputIndices,
+            sourceAddress: account.address,
+            inputAddresses: request.inputAddresses,
+            returnFormat: request.returnFormat,
+            perAddressPublicKey: perAddressPubkey,
+          },
+          id: `sign-transaction-${Date.now()}`,
+        }, internalSender);
+        if (signResult.error) {
+          return {
+            success: false,
+            error: signResult.error,
+            errorCode: signResult.errorCode || 'SIGN_FAILED',
+          };
+        }
+        await connectedSitesStore.updateLastUsed(origin);
+        return {
+          success: true,
+          signedHex: signResult.result?.signedHex,
+          signatures: signResult.result?.signatures,
+          signerAddress: ensureMx(account.address),
+          signerIndex: site.addressIndex,
+          inputsSigned: signResult.result?.inputsSigned ?? request.inputIndices,
+          digestTx: request.digestHex,
+          status: 'signed',
+        };
+      },
       broadcastTxPoW: legacy('TOTEM_BROADCAST_HEX', (p) => ({
         ...p,
         signedHex: p.minedHex ?? p.signedHex,
@@ -1727,6 +1844,7 @@ async function handleMessage(request: any, sender: chrome.runtime.MessageSender)
   let params = request.params;
   const messageType = type || method; // Support both 'type' and 'method' for compatibility
 
+  let trustedOrigin: string | undefined;
   if (isDAppSender(sender)) {
     if (!DAPP_ALLOWED_METHODS.has(messageType) && !isConnectMethod(messageType)) {
       console.warn('[Background] Blocked DApp message:', messageType, 'from tab:', sender.tab?.url);
@@ -1738,9 +1856,8 @@ async function handleMessage(request: any, sender: chrome.runtime.MessageSender)
     // request.origin field and any caller-supplied params.origin are
     // attacker-controlled and MUST NOT be used for authorization. Normalize
     // once here so every downstream handler reads the trusted value.
-    let trustedOrigin: string | null = null;
     if (sender.tab?.url) {
-      try { trustedOrigin = new URL(sender.tab.url).origin; } catch { trustedOrigin = null; }
+      try { trustedOrigin = new URL(sender.tab.url).origin; } catch { trustedOrigin = undefined; }
     }
     if (!trustedOrigin) {
       console.warn('[Background] Blocked DApp message with no determinable origin:', messageType);
@@ -1757,6 +1874,7 @@ async function handleMessage(request: any, sender: chrome.runtime.MessageSender)
     const result = await dispatchSharedConnectMethod(
       messageType,
       params && typeof params === 'object' ? params : {},
+      trustedOrigin,
     );
     return { ok: true, result, id };
   }
@@ -4010,231 +4128,42 @@ async function handleMessage(request: any, sender: chrome.runtime.MessageSender)
 
     case 'TOTEM_SEND_TRANSACTION': {
       try {
-        const { origin, request: txRequest } = params || {};
-        
-        if (!origin) {
-          return { 
-            ok: true,
-            result: { success: false, error: 'Origin is required', errorCode: 'INVALID_REQUEST' },
-            id 
-          };
-        }
-        
-        console.log('[TOTEM_SEND_TRANSACTION] Transaction request from:', origin);
-        
-        const site = connectedSitesStore.getSite(origin);
-        if (!site) {
-          return { 
-            ok: true,
-            result: { success: false, error: 'Site not connected. Call TOTEM_CONNECT first.', errorCode: 'SITE_NOT_CONNECTED' },
-            id 
-          };
-        }
-        
-        if (!txRequest || typeof txRequest !== 'object') {
-          return {
-            ok: true,
-            result: { success: false, error: 'Invalid transaction request', errorCode: 'INVALID_REQUEST' },
-            id
-          };
-        }
-        
-        if (txRequest.version !== 1) {
-          return {
-            ok: true,
-            result: { success: false, error: `Unsupported version: ${txRequest.version}. Expected 1`, errorCode: 'INVALID_REQUEST' },
-            id
-          };
-        }
-        
-        if (!Array.isArray(txRequest.outputs) || txRequest.outputs.length === 0) {
-          return {
-            ok: true,
-            result: { success: false, error: 'outputs must be a non-empty array', errorCode: 'INVALID_REQUEST' },
-            id
-          };
-        }
-        
-        for (let i = 0; i < txRequest.outputs.length; i++) {
-          const output = txRequest.outputs[i];
-          if (!output.address || typeof output.address !== 'string') {
-            return {
-              ok: true,
-              result: { success: false, error: `outputs[${i}].address is required`, errorCode: 'INVALID_REQUEST' },
-              id
-            };
-          }
-          if (!output.amount || typeof output.amount !== 'string') {
-            return {
-              ok: true,
-              result: { success: false, error: `outputs[${i}].amount is required`, errorCode: 'INVALID_REQUEST' },
-              id
-            };
-          }
-        }
-        
-        const intent = txRequest.intent || 'send';
-        const primaryOutput = txRequest.outputs[0];
-        const tokenId = primaryOutput.tokenId || '0x00';
-        const amount = primaryOutput.amount;
-
-        // dApp API amounts are display units ("1.5"). WOTS_SEND takes base
-        // units, while tolerating an already-base-unit integer for older dApps.
-        const amountBaseUnits = /^\d{44,}$/.test(amount)
-          ? amount
-          : parseMinimaAmount(amount);
-        const burnBaseUnits = typeof txRequest.burn === 'string' &&
-          txRequest.burn.length > 0 && txRequest.burn !== '0'
-          ? (/^\d{44,}$/.test(txRequest.burn)
-              ? txRequest.burn
-              : parseMinimaAmount(txRequest.burn))
-          : undefined;
-
-        // RFC-005 #3: stateful simple send. State is supported on the primary
-        // (single) recipient output and as transaction-level state. Multi-output
-        // requests with per-output state are not representable by the single-send
-        // builder, so reject rather than silently dropping state.
-        const transactionState = Array.isArray(txRequest.transactionState) ? txRequest.transactionState : undefined;
-        const outputState = Array.isArray(primaryOutput.state) ? primaryOutput.state : undefined;
-        const storeState = typeof primaryOutput.storeState === 'boolean' ? primaryOutput.storeState : undefined;
-        for (let i = 1; i < txRequest.outputs.length; i++) {
-          const o = txRequest.outputs[i];
-          if (o && (o.state !== undefined || o.storeState !== undefined)) {
-            return {
-              ok: true,
-              result: {
-                success: false,
-                error: `outputs[${i}] carries state; stateful multi-output sends require TOTEM_SEND_COMPLEX`,
-                errorCode: 'UNSUPPORTED_STATEFUL_SEND'
-              },
-              id
-            };
-          }
-        }
-        
-        const permissionCheck = connectedSitesStore.canExecuteTransaction(
-          origin,
-          intent,
-          tokenId,
-          amount
-        );
-        
-        if (!permissionCheck.allowed) {
-          console.log('[TOTEM_SEND_TRANSACTION] Permission denied:', permissionCheck.reason);
-          
-          const txPerm = connectedSitesStore.getTransactionPermission(origin);
-          if (!txPerm) {
-            return {
-              ok: true,
-              result: { 
-                success: false, 
-                error: 'Transaction permission required',
-                errorCode: 'PERMISSION_DENIED',
-                requiresApproval: true,
-                requestedIntent: intent,
-                requestedToken: tokenId,
-                requestedAmount: amount
-              },
-              id
-            };
-          }
-          
-          return {
-            ok: true,
-            result: { 
-              success: false, 
-              error: permissionCheck.reason,
-              errorCode: 'PERMISSION_DENIED'
-            },
-            id
-          };
-        }
-        
-        console.log('[TOTEM_SEND_TRANSACTION] Showing approval popup for user confirmation...');
-        
-        const approved = await showTransactionApprovalPopup({
-          origin,
-          to: primaryOutput.address,
-          amount: amount,
-          tokenId: tokenId,
-          intent: intent,
-          outputs: txRequest.outputs.map((o: any) => ({ address: o.address, amount: o.amount, tokenId: o.tokenId })),
-        });
-        
-        if (!approved) {
-          console.log('[TOTEM_SEND_TRANSACTION] User rejected transaction');
-          return {
-            ok: true,
-            result: {
-              success: false,
-              error: 'Transaction rejected by user',
-              errorCode: 'USER_REJECTED'
-            },
-            id
-          };
-        }
-        
-        console.log('[TOTEM_SEND_TRANSACTION] User approved transaction, proceeding...');
-        
-        console.log('[TOTEM_SEND_TRANSACTION] Permission granted, preparing transaction...');
-        
-        const account = walletManager.getAccountByIndex(site.addressIndex);
-        if (!account) {
-          return { 
-            ok: true,
-            result: { success: false, error: 'Connected address not found in wallet', errorCode: 'BUILD_FAILED' },
-            id 
-          };
-        }
-        
         const internalSender: chrome.runtime.MessageSender = { id: chrome.runtime.id };
-        const wotsSendResult = await handleMessage({
-          method: 'WOTS_SEND',
-          params: {
-            to: primaryOutput.address,
-            amount: amountBaseUnits,
-            tokenid: tokenId,
-            sourceAddress: account.address,
-            ...(burnBaseUnits ? { burn: burnBaseUnits } : {}),
-            ...(outputState ? { state: outputState } : {}),
-            ...(storeState !== undefined ? { storeState } : {}),
-            ...(transactionState ? { transactionState } : {})
-          },
-          id: `wots-send-${Date.now()}`
-        }, internalSender);
-        
-        if (wotsSendResult.error) {
-          return {
-            ok: true,
-            result: { 
-              success: false, 
-              error: wotsSendResult.error,
-              errorCode: 'BUILD_FAILED'
-            },
-            id
-          };
-        }
-        
-        await connectedSitesStore.recordTransaction(origin, tokenId, amount);
-        await connectedSitesStore.updateLastUsed(origin);
-        
-        console.log('[TOTEM_SEND_TRANSACTION] Transaction successful:', wotsSendResult.result?.txpowid);
-        
-        return {
-          ok: true,
-          result: {
-            success: true,
-            txpowid: wotsSendResult.result?.txpowid,
-            status: 'submitted'
-          },
-          id
-        };
+        const result = await executeDAppSendTransaction(params, {
+          getSite: (origin) => connectedSitesStore.getSite(origin),
+          canExecuteTransaction: (origin, intent, tokenId, amount) =>
+            connectedSitesStore.canExecuteTransaction(origin, intent as any, tokenId, amount),
+          getTransactionPermission: (origin) => connectedSitesStore.getTransactionPermission(origin) as any,
+          showTransactionApprovalPopup: (request) => showTransactionApprovalPopup(request),
+          getAccountByIndex: (index) => walletManager.getAccountByIndex(index),
+          sendViaWots: (wotsParams) => handleMessage({
+            method: 'WOTS_SEND',
+            params: wotsParams,
+            id: `wots-send-${Date.now()}`,
+          }, internalSender),
+          sendMultiOutput: (plan, site, account) => executeMultiOutputSend(plan, site, account.address, {
+            getAccountByIndex: (index) => walletManager.getAccountByIndex(index),
+            selectCoinsForSend: (sourceAddress, options) =>
+              coinSelectionService.selectCoinsForSend(sourceAddress, options),
+            sendComplex: (buildParams, intent) => handleMessage({
+              method: 'WOTS_SEND_COMPLEX',
+              params: { buildParams, intent },
+              id: `multi-send-${Date.now()}`,
+            }, internalSender),
+          }),
+          recordTransaction: (origin, tokenId, amount) =>
+            connectedSitesStore.recordTransaction(origin, tokenId, amount),
+          recordTransactions: (origin, transfers) =>
+            connectedSitesStore.recordTransactions(origin, transfers),
+          updateLastUsed: (origin) => connectedSitesStore.updateLastUsed(origin),
+        });
+        return { ok: true, result, id };
       } catch (error: any) {
         console.error('[TOTEM_SEND_TRANSACTION] Error:', error);
-        return { 
+        return {
           ok: false,
           error: error.message,
-          id 
+          id
         };
       }
     }
@@ -4694,7 +4623,7 @@ async function handleMessage(request: any, sender: chrome.runtime.MessageSender)
       try {
         const { origin, buildParams, mode: requestMode } = params || {};
         const mode = (requestMode === 'build') ? 'build' : 'submit';
-        
+
         if (!origin) {
           return { ok: true, result: { success: false, error: 'Origin is required', errorCode: 'INVALID_REQUEST' }, id };
         }
@@ -4713,336 +4642,45 @@ async function handleMessage(request: any, sender: chrome.runtime.MessageSender)
         if (custody && !(await ensureCustodyDisclosure(custody))) {
           return { ok: true, result: { success: false, error: 'Custody disclosure rejected', errorCode: 'USER_REJECTED' }, id };
         }
-        
-        console.log(`[TOTEM_SEND_COMPLEX] Complex transaction request (mode=${mode}) from:`, origin);
-        
-        const site = connectedSitesStore.getSite(origin);
-        if (!site) {
-          return { ok: true, result: { success: false, error: 'Site not connected. Call TOTEM_CONNECT first.', errorCode: 'SITE_NOT_CONNECTED' }, id };
-        }
-        
-        if (!buildParams || typeof buildParams !== 'object') {
-          return { ok: true, result: { success: false, error: 'buildParams object required', errorCode: 'INVALID_REQUEST' }, id };
-        }
-        
-        const bp = buildParams as any;
-        
-        if (!Array.isArray(bp.inputs) || bp.inputs.length === 0) {
-          return { ok: true, result: { success: false, error: 'buildParams.inputs must be a non-empty array', errorCode: 'INVALID_REQUEST' }, id };
-        }
-        
-        if (!Array.isArray(bp.outputs) || bp.outputs.length === 0) {
-          return { ok: true, result: { success: false, error: 'buildParams.outputs must be a non-empty array', errorCode: 'INVALID_REQUEST' }, id };
-        }
-        
-        for (let i = 0; i < bp.inputs.length; i++) {
-          const input = bp.inputs[i];
-          if (!input.coinId || !input.address || !input.amount) {
-            return { ok: true, result: { success: false, error: `inputs[${i}] requires coinId, address, and amount`, errorCode: 'INVALID_REQUEST' }, id };
-          }
-          if (!input.scriptDescriptor || !input.scriptDescriptor.scriptType || !input.scriptDescriptor.script) {
-            return { ok: true, result: { success: false, error: `inputs[${i}].scriptDescriptor requires scriptType and script`, errorCode: 'INVALID_REQUEST' }, id };
-          }
-        }
-        
-        for (let i = 0; i < bp.outputs.length; i++) {
-          const output = bp.outputs[i];
-          if (!output.address || !output.amount) {
-            return { ok: true, result: { success: false, error: `outputs[${i}] requires address and amount`, errorCode: 'INVALID_REQUEST' }, id };
-          }
-        }
-        
-        const account = walletManager.getAccountByIndex(site.addressIndex);
-        if (!account) {
-          return { ok: true, result: { success: false, error: 'Connected account not found', errorCode: 'ACCOUNT_NOT_FOUND' }, id };
-        }
-        
-        const walletAddressesHex = walletManager.getAllAddresses().map((a: string) => normalizeToHex(a));
-        const inputAddresses = bp.inputs.map((inp: any) => normalizeToHex(inp.address || ''));
-        const ownedInputCount = inputAddresses.filter((a: string) => walletAddressesHex.includes(a)).length;
-        
-        if (ownedInputCount === 0) {
-          return {
-            ok: true,
-            result: {
-              success: false,
-              error: 'None of the input addresses belong to the connected wallet. At least one input must be owned by the signer.',
-              errorCode: 'INPUT_OWNERSHIP_VIOLATION'
-            },
-            id
-          };
-        }
-        
-        const scriptTypes = bp.inputs.map((inp: any) => inp.scriptDescriptor?.scriptType || 'unknown');
-        const hasMultisig = scriptTypes.some((t: string) => t === 'multisig' || t === 'multisig_mofn');
-        const hasMAST = scriptTypes.some((t: string) => t === 'mast');
-        const hasHTLC = scriptTypes.some((t: string) => t === 'htlc');
-        const hasExchange = scriptTypes.some((t: string) => t === 'exchange');
-        
-        const detectedIntent = hasMultisig ? 'multisig'
-          : hasHTLC ? 'htlc'
-          : hasExchange ? 'swap'
-          : hasMAST ? 'contract_call'
-          : 'complex_send';
-        
-        const txPerm = connectedSitesStore.getTransactionPermission(origin);
-        if (!txPerm || (!txPerm.allowedIntents.includes('complex_send' as any) && !txPerm.allowedIntents.includes(detectedIntent as any))) {
-          return {
-            ok: true,
-            result: {
-              success: false,
-              error: `Permission required for "${detectedIntent}" transactions. Grant "complex_send" or "${detectedIntent}" intent.`,
-              errorCode: 'PERMISSION_DENIED',
-              detectedIntent,
-              scriptTypes,
-              requiredIntent: 'complex_send'
-            },
-            id
-          };
-        }
-        
-        const totalOutputAmount = bp.outputs.reduce((sum: string, o: any) => {
-          try {
-            const a = parseFloat(sum || '0');
-            const b = parseFloat(o.amount || '0');
-            return String(a + b);
-          } catch { return sum; }
-        }, '0');
-        
-        const primaryOutput = bp.outputs[0];
-        const primaryTokenId = primaryOutput.tokenId || '0x00';
-        
-        const approvalDetails: TxApprovalParams = {
-          origin,
-          to: primaryOutput.address,
-          amount: totalOutputAmount,
-          tokenId: primaryTokenId,
-          intent: detectedIntent,
-          mode,
-          outputs: bp.outputs.map((o: any) => ({ address: o.address, amount: o.amount, tokenId: o.tokenId })),
-        };
-        
-        console.log(`[TOTEM_SEND_COMPLEX] Showing approval popup (mode=${mode}):`, {
-          scriptTypes,
-          detectedIntent,
-          inputCount: bp.inputs.length,
-          outputCount: bp.outputs.length,
-          ownedInputs: ownedInputCount,
-          externalInputs: bp.inputs.length - ownedInputCount,
-          totalAmount: totalOutputAmount
-        });
-        
-        const approved = await showTransactionApprovalPopup(approvalDetails);
-        
-        if (!approved) {
-          console.log('[TOTEM_SEND_COMPLEX] User rejected complex transaction');
-          return {
-            ok: true,
-            result: { success: false, error: 'Transaction rejected by user', errorCode: 'USER_REJECTED' },
-            id
-          };
-        }
-        
-        if (mode === 'build') {
-          console.log('[TOTEM_SEND_COMPLEX] Build mode - constructing unsigned transaction blob...');
-          
-          const internalSender: chrome.runtime.MessageSender = { id: chrome.runtime.id };
-          const buildResult = await handleMessage({
+
+        const internalSender: chrome.runtime.MessageSender = { id: chrome.runtime.id };
+        const result = await executeDAppComplexTransaction({ origin, buildParams, mode }, {
+          getSite: (o) => connectedSitesStore.getSite(o),
+          getAccountByIndex: (i) => walletManager.getAccountByIndex(i),
+          getAllWalletAddresses: () => walletManager.getAllAddresses(),
+          getTransactionPermission: (o) => connectedSitesStore.getTransactionPermission(o) as any,
+          canExecuteTransactionForIntents: (o, intents, tokenId, amount) =>
+            connectedSitesStore.canExecuteTransactionForIntents(o, intents as any, tokenId, amount),
+          showTransactionApprovalPopup: (request) => showTransactionApprovalPopup(request),
+          buildUnsigned: (bp, intent, sourceAddress) => handleMessage({
             method: 'WOTS_BUILD_UNSIGNED',
+            params: { buildParams: bp, sourceAddress, intent },
+            id: `complex-build-${Date.now()}`,
+          }, internalSender),
+          sendComplex: (bp, intent, sourceAddress, perAddressPublicKey) => handleMessage({
+            method: 'WOTS_SEND_COMPLEX',
             params: {
               buildParams: bp,
-              sourceAddress: account.address,
-              intent: detectedIntent
+              sourceAddress,
+              intent,
+              ...(perAddressPublicKey ? { perAddressPublicKey } : {}),
             },
-            id: `complex-build-${Date.now()}`
-          }, internalSender);
-          
-          if (buildResult.error || !buildResult.result) {
-            return {
-              ok: true,
-              result: {
-                success: false,
-                error: buildResult.error || 'Build failed',
-                errorCode: 'BUILD_FAILED'
-              },
-              id
-            };
-          }
-          
-          const built = buildResult.result as any;
-          
-          const inputCoinProofs =
-            Array.isArray(built.inputCoinProofs) && built.inputCoinProofs.length > 0
-              ? built.inputCoinProofs.map((proof: any) => ({
-                  coinId: proof.coinId,
-                  amount: proof.amount,
-                  tokenId: proof.tokenId || '0x00',
-                  address: ensureMx(proof.address),
-                  proof: proof.proof || null,
-                }))
-              : bp.inputs.map((inp: any) => ({
-                  coinId: inp.coinId,
-                  amount: inp.amount,
-                  tokenId: inp.tokenId || '0x00',
-                  address: ensureMx(inp.address),
-                  proof: inp.coinProof || null,
-                }));
-          
-          const scriptDescriptors = bp.inputs.map((inp: any) => {
-            const sd = inp.scriptDescriptor || {};
-            return {
-              scriptType: sd.scriptType || 'unknown',
-              script: sd.script || '',
-              ...(sd.scriptType === 'mast' ? {
-                root: sd.root || null,
-                branchScript: sd.branchScript || sd.script || '',
-                proofPath: sd.proofPath || [],
-                extraScripts: sd.extraScripts || []
-              } : {}),
-              ...(sd.scriptType === 'multisig' || sd.scriptType === 'multisig_mofn' ? {
-                requiredSignatures: sd.requiredSignatures || sd.m || null,
-                totalSigners: sd.totalSigners || sd.n || null,
-                signerKeys: sd.signerKeys || []
-              } : {})
-            };
-          });
-          
-          const chainId = TOTEM_CHAIN_ID;
-          
-          const unsignedHex = built.unsignedHex || '';
-          const digestTx = built.digestTxHex || built.digestTx || '';
-          
-          function canonicalJson(obj: any): string {
-            if (obj === null || obj === undefined) return JSON.stringify(obj);
-            if (typeof obj !== 'object') return JSON.stringify(obj);
-            if (Array.isArray(obj)) {
-              return '[' + obj.map(item => canonicalJson(item)).join(',') + ']';
-            }
-            const sortedKeys = Object.keys(obj).sort();
-            const pairs = sortedKeys.map(key => JSON.stringify(key) + ':' + canonicalJson(obj[key]));
-            return '{' + pairs.join(',') + '}';
-          }
-          
-          const canonicalBlob = canonicalJson({
-            unsignedHex,
-            digestTx,
-            inputCoinProofs,
-            scriptDescriptors,
-            chainId
-          });
-          
-          let blobHash = '';
-          try {
-            const { sha3_256 } = await import('@noble/hashes/sha3.js');
-            const hashBytes = sha3_256(new TextEncoder().encode(canonicalBlob));
-            blobHash = '0x' + Array.from(hashBytes).map(b => b.toString(16).padStart(2, '0')).join('');
-          } catch (hashError) {
-            console.warn('[TOTEM_SEND_COMPLEX] blobHash computation failed:', hashError);
-          }
-          
-          const plan = {
-            inputs: bp.inputs.map((inp: any) => ({
-              coinId: inp.coinId,
-              amount: inp.amount,
-              tokenId: inp.tokenId || '0x00',
-              address: ensureMx(inp.address)
-            })),
-            outputs: bp.outputs.map((out: any) => ({
-              address: ensureMx(out.address),
-              amount: out.amount,
-              tokenId: out.tokenId || '0x00'
-            })),
-            change: built.changeOutput || null,
-            fee: built.fee || null
-          };
-          
-          console.log('[TOTEM_SEND_COMPLEX] Build mode complete:', {
-            unsignedHexLength: unsignedHex.length,
-            digestTx: digestTx.slice(0, 20) + '...',
-            blobHash: blobHash.slice(0, 20) + '...',
-            inputCount: inputCoinProofs.length,
-            scriptDescriptorCount: scriptDescriptors.length
-          });
-          
-          return {
-            ok: true,
-            result: {
-              success: true,
-              mode: 'build',
-              unsignedHex,
-              digestTx,
-              plan,
-              inputCoinProofs,
-              scriptDescriptors,
-              chainId,
-              blobHash,
-              detectedIntent,
-              scriptTypes
-            },
-            id
-          };
-        }
-        
-        console.log('[TOTEM_SEND_COMPLEX] User approved, building enhanced transaction...');
-        
-        const internalSender: chrome.runtime.MessageSender = { id: chrome.runtime.id };
-        
-        const complexAccount = walletManager.getAccountByIndex(site.addressIndex);
-        const complexPerAddressPubkey = complexAccount
-          ? (() => {
-              try {
-                const tk = walletManager.getPerAddressTreeKey(complexAccount.index);
-                if (tk) {
-                  const pkBytes = tk.getPublicKey();
-                  return '0x' + Array.from(pkBytes).map((b: number) => b.toString(16).padStart(2, '0')).join('');
-                }
-              } catch {}
-              return undefined;
-            })()
-          : undefined;
-
-        const wotsSendResult = await handleMessage({
-          method: 'WOTS_SEND_COMPLEX',
-          params: {
-            buildParams: bp,
-            sourceAddress: account.address,
-            intent: detectedIntent,
-            perAddressPublicKey: complexPerAddressPubkey
+            id: `complex-send-${Date.now()}`,
+          }, internalSender),
+          getPerAddressPublicKey: (index) => {
+            try {
+              const tk = walletManager.getPerAddressTreeKey(index);
+              if (tk) {
+                const pkBytes = tk.getPublicKey();
+                return '0x' + Array.from(pkBytes).map((b: number) => b.toString(16).padStart(2, '0')).join('');
+              }
+            } catch {}
+            return undefined;
           },
-          id: `complex-send-${Date.now()}`
-        }, internalSender);
-        
-        if (wotsSendResult.error) {
-          return {
-            ok: true,
-            result: {
-              success: false,
-              error: wotsSendResult.error,
-              errorCode: 'BUILD_FAILED'
-            },
-            id
-          };
-        }
-        
-        await connectedSitesStore.recordTransaction(origin, primaryTokenId, totalOutputAmount);
-        await connectedSitesStore.updateLastUsed(origin);
-        
-        console.log('[TOTEM_SEND_COMPLEX] Complex transaction successful:', wotsSendResult.result?.txpowid);
-        
-        return {
-          ok: true,
-          result: {
-            success: true,
-            mode: 'submit',
-            txpowid: wotsSendResult.result?.txpowid,
-            status: 'submitted',
-            detectedIntent,
-            scriptTypes,
-            inputCount: bp.inputs.length,
-            outputCount: bp.outputs.length
-          },
-          id
-        };
+          recordTransactions: (o, transfers) => connectedSitesStore.recordTransactions(o, transfers),
+          updateLastUsed: (o) => connectedSitesStore.updateLastUsed(o),
+        });
+        return { ok: true, result, id };
       } catch (error: any) {
         console.error('[TOTEM_SEND_COMPLEX] Error:', error);
         return { ok: false, error: error.message, id };

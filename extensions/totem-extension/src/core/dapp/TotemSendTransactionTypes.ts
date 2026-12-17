@@ -144,7 +144,10 @@ export type TotemTransactionErrorCode =
   | 'BUILD_FAILED'
   | 'SIGN_FAILED'
   | 'BROADCAST_FAILED'
-  | 'TIMEOUT';
+  | 'TIMEOUT'
+  | 'UNSUPPORTED_MULTI_OUTPUT_SEND'
+  | 'UNSUPPORTED_OUTPUT_FEATURE'
+  | 'UNSUPPORTED_STATEFUL_SEND';
 
 export interface SiteTransactionPermission {
   origin: string;

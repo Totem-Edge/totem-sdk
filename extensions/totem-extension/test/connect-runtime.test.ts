@@ -96,4 +96,55 @@ describe('extension shared connect runtime', () => {
     expect(manifest.methods.totem_reserveWotsLease).toBe('supported');
     expect(manifest.methods.totem_releaseWotsLease).toBe('supported');
   });
+
+  it('fails closed for approval-required methods when no approvals port is configured', async () => {
+    const pay = jest.fn().mockResolvedValue({ success: true });
+    configureExtensionWalletRuntime({ omnia: { pay } });
+
+    const result = (await dispatchSharedConnectMethod(
+      'totem_omniaPay',
+      { channelId: 'c1' },
+      'https://trusted.example'
+    )) as { errorCode?: string };
+
+    expect(result.errorCode).toBe('APPROVAL_REQUIRED');
+    expect(pay).not.toHaveBeenCalled();
+  });
+
+  it('routes approval-required methods through approvals with trusted origin and no legacy bypass', async () => {
+    const pay = jest.fn().mockResolvedValue({ success: true, channelId: 'c1' });
+    const request = jest.fn().mockResolvedValue(false);
+    configureExtensionWalletRuntime({
+      omnia: { pay },
+      approvals: { request },
+    });
+
+    const denied = (await dispatchSharedConnectMethod(
+      'totem_omniaPay',
+      { origin: 'https://evil.example', channelId: 'c1' },
+      'https://trusted.example'
+    )) as { success?: boolean; errorCode?: string };
+
+    expect(denied.success).toBe(false);
+    expect(denied.errorCode).toBe('USER_REJECTED');
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({
+      method: 'totem_omniaPay',
+      origin: 'https://trusted.example',
+    }));
+    expect(pay).not.toHaveBeenCalled();
+
+    request.mockResolvedValue(true);
+    const approved = await dispatchSharedConnectMethod(
+      'totem_omniaPay',
+      { origin: 'https://evil.example', channelId: 'c1' },
+      'https://trusted.example'
+    );
+
+    expect(approved).toEqual({ success: true, channelId: 'c1' });
+    expect(pay).toHaveBeenCalledWith(expect.objectContaining({
+      origin: 'https://trusted.example',
+      channelId: 'c1',
+    }));
+    expect(pay.mock.calls[0][0].origin).not.toBe('https://evil.example');
+  });
 });

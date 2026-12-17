@@ -1,4 +1,4 @@
-const DECIMAL_PRECISION = 8;
+const DECIMAL_PRECISION = 44;
 
 function decimalToBigInt(value: string): bigint {
   const str = (value || '0').trim();
@@ -357,6 +357,21 @@ export class ConnectedSitesStore {
     tokenId: string,
     amount: string
   ): { allowed: boolean; reason?: string } {
+    return this.canExecuteTransactionForIntents(origin, [intent], tokenId, amount);
+  }
+
+  /**
+   * Check permission for a transaction whose detected intent may match any of
+   * `intents` (for example, complex sends accept either `complex_send` or the
+   * detected script intent). Token allowlist, per-tx, and daily limits are
+   * still enforced for the supplied token/amount.
+   */
+  canExecuteTransactionForIntents(
+    origin: string,
+    intents: DAppTransactionIntent[],
+    tokenId: string,
+    amount: string
+  ): { allowed: boolean; reason?: string } {
     const site = this.getSite(origin);
     if (!site) {
       return { allowed: false, reason: 'Site not connected' };
@@ -375,8 +390,11 @@ export class ConnectedSitesStore {
       return { allowed: false, reason: 'Transaction permission expired' };
     }
 
-    if (!txPerm.allowedIntents.includes(intent)) {
-      return { allowed: false, reason: `Intent "${intent}" not allowed for this site` };
+    if (!intents.some(intent => txPerm.allowedIntents.includes(intent))) {
+      const reason = intents.length === 1
+        ? `Intent "${intents[0]}" not allowed for this site`
+        : `None of the requested intents (${intents.join(', ')}) are allowed for this site`;
+      return { allowed: false, reason };
     }
 
     const tokenLimit = txPerm.tokenLimits.find(t => t.tokenId === tokenId);
@@ -404,7 +422,10 @@ export class ConnectedSitesStore {
     return { allowed: true };
   }
 
-  async recordTransaction(origin: string, tokenId: string, amount: string): Promise<void> {
+  async recordTransactions(
+    origin: string,
+    transfers: Array<{ tokenId: string; amount: string }>
+  ): Promise<void> {
     const site = this.getSite(origin);
     if (!site || !site.transactionPermissions) {
       return;
@@ -414,9 +435,10 @@ export class ConnectedSitesStore {
     txPerm.totalTransactions += 1;
     txPerm.lastTransactionAt = Date.now();
 
-    const tokenLimit = txPerm.tokenLimits.find(t => t.tokenId === tokenId);
-    if (tokenLimit) {
-      const today = new Date().toISOString().split('T')[0];
+    const today = new Date().toISOString().split('T')[0];
+    for (const { tokenId, amount } of transfers) {
+      const tokenLimit = txPerm.tokenLimits.find(t => t.tokenId === tokenId);
+      if (!tokenLimit) continue;
       if (tokenLimit.lastResetDate !== today) {
         tokenLimit.dailyUsed = '0';
         tokenLimit.lastResetDate = today;
@@ -428,10 +450,13 @@ export class ConnectedSitesStore {
 
     await this.persistSites();
     console.log(`[ConnectedSites] 📊 Recorded transaction for ${origin}:`, {
-      tokenId,
-      amount,
+      transfers,
       totalTransactions: txPerm.totalTransactions
     });
+  }
+
+  async recordTransaction(origin: string, tokenId: string, amount: string): Promise<void> {
+    await this.recordTransactions(origin, [{ tokenId, amount }]);
   }
 
   getSitesWithTransactionPermissions(): ConnectedSite[] {

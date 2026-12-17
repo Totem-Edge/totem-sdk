@@ -3,6 +3,7 @@
 
 const urlParams = new URLSearchParams(window.location.search);
 const kind = urlParams.get('kind') || 'coordination';
+const origin = urlParams.get('origin') || '';
 const channelId = urlParams.get('channelId') || '';
 const factoryId = urlParams.get('factoryId') || '';
 const spliceId = urlParams.get('spliceId') || '';
@@ -18,6 +19,16 @@ const LABELS = {
   'factory-close': { label: 'Factory Settlement', caption: 'You are co-signing a cooperative factory settlement.' },
   'vc-open': { label: 'Virtual Channel Open', caption: 'You are co-signing a virtual-channel opening within a factory.' },
   'custody-disclosure': { label: 'Custody Disclosure', caption: 'Review the hosted-custody disclosure before signing.' },
+  'open-channel': { label: 'Open Omnia Channel', caption: 'The requesting site asks your wallet to fund and open an Omnia payment channel.' },
+  pay: { label: 'Omnia Payment', caption: 'The requesting site asks your wallet to send an off-chain channel payment.' },
+  settle: { label: 'Settle Omnia Channel', caption: 'The requesting site asks your wallet to settle the channel balance on-chain.' },
+  'close-channel': { label: 'Close Omnia Channel', caption: 'The requesting site asks your wallet to co-sign closing the channel.' },
+  'pay-multi-hop': { label: 'Multi-hop Omnia Payment', caption: 'The requesting site asks your wallet to lock funds for a routed multi-hop payment.' },
+  'create-factory': { label: 'Create Omnia Factory', caption: 'The requesting site asks your wallet to fund and open a channel factory.' },
+  'open-virtual-channel': { label: 'Open Virtual Channel', caption: 'The requesting site asks your wallet to open a virtual channel.' },
+  'close-factory': { label: 'Close Omnia Factory', caption: 'The requesting site asks your wallet to co-sign closing the factory.' },
+  'splice-in': { label: 'Splice Into Channel', caption: 'The requesting site asks your wallet to add funds to a channel.' },
+  'splice-out': { label: 'Splice Out of Channel', caption: 'The requesting site asks your wallet to withdraw funds from a channel.' },
 };
 
 const info = LABELS[kind] || { label: kind, caption: 'You are co-signing a peer-initiated channel operation.' };
@@ -30,6 +41,7 @@ function show(id, value) {
   row.style.display = 'flex';
   row.querySelector('.value').textContent = value;
 }
+show('row-origin', origin);
 show('row-channel', channelId);
 show('row-factory', factoryId);
 show('row-splice', spliceId);

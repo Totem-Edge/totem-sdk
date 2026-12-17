@@ -80,7 +80,14 @@ let runtime: WalletRuntime | undefined;
  */
 export function configureExtensionWalletRuntime(ports: Partial<WalletHandlerContext> = {}): void {
   if (ports.omnia) activeOmniaPort = ports.omnia as OmniaSupportProbe;
-  runtime = createWalletRuntime({ info: EXTENSION_INFO, ...ports });
+  const approvals = ports.approvals;
+  const options = approvals
+    ? {
+        approve: (request: { method: string; params: Record<string, unknown>; origin?: string }) =>
+          Promise.resolve(approvals.request<boolean>(request)).then((approved) => approved === true),
+      }
+    : {};
+  runtime = createWalletRuntime({ info: EXTENSION_INFO, ...ports }, options);
 }
 
 function getRuntime(): WalletRuntime {
@@ -93,12 +100,23 @@ export function isSharedConnectMethod(method: string): boolean {
   return isConnectMethod(method) && method.startsWith('totem_');
 }
 
-/** Dispatch a shared connect method through the wallet runtime. */
+/**
+ * Dispatch a shared connect method through the wallet runtime. `origin` must
+ * be the host-resolved trusted origin; when present it is forwarded to the
+ * runtime approval callback and wins over any `params.origin`.
+ */
 export function dispatchSharedConnectMethod(
   method: string,
   params: Record<string, unknown>,
+  origin?: string,
 ): Promise<unknown> {
-  return getRuntime().provider.request({ method, params });
+  const trustedOrigin = typeof origin === 'string' && origin.length > 0 ? origin : undefined;
+  const requestParams = trustedOrigin ? { ...params, origin: trustedOrigin } : params;
+  return getRuntime().provider.request({
+    method,
+    params: requestParams,
+    ...(trustedOrigin ? { origin: trustedOrigin } : {}),
+  });
 }
 
 /** The method-support manifest served by `totem_getCapabilities`. */

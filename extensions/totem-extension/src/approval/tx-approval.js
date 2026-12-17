@@ -52,6 +52,7 @@ const INTENT_WARNINGS = {
   timelock:         { label: 'Timelock',              risk: 'high',   text: 'Your coins will be locked until a future block height or timestamp. They cannot be spent until the timelock expires.' },
   htlc:             { label: 'Atomic Swap (HTLC)',    risk: 'high',   text: 'This creates a Hash Time-Locked Contract for an atomic swap. If not claimed in time, funds return to you automatically.' },
   complex_send:     { label: 'Complex Send',          risk: 'high',   text: 'This transaction has multiple inputs or outputs. Carefully verify the amounts and addresses before approving.' },
+  sign_transaction: { label: 'Sign Transaction',      risk: 'high',   text: 'This signs a transaction with your WOTS key. Verify the inputs and ensure you trust the requesting site.' },
   sign_data:        { label: 'Sign Data',             risk: 'signing', text: 'This uses your private WOTS key to produce a cryptographic signature. No funds move, but the signature proves your identity.' },
   broadcast_tx:     { label: 'Broadcast Transaction', risk: 'signing', text: 'This submits a pre-built raw transaction to the Minima network. Ensure you fully trust the site that constructed it.' },
   custom:           { label: 'Custom Transaction',    risk: 'high',   text: 'This is a custom transaction type. Review all details carefully — you are approving an operation the requesting site defined.' },
