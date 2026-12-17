@@ -21,8 +21,10 @@ import {
   MODEL,
   PLAN,
   digestWaits,
+  evaluateAcceptance,
   runReplication,
   runReplications,
+  summarise,
 } from './reference.mjs';
 
 test('Erlang C reduces to the closed-form M/M/1 result', () => {
@@ -46,23 +48,50 @@ test('unstable offered load has no stationary reference', () => {
 });
 
 test('simulation reproduces the analytic mean wait within the predeclared tolerance', () => {
-  const ci = confidenceInterval95(runReplications().map((r) => r.meanWait));
-  const relErr = relativeError(ci.mean, ANALYTIC.wq);
-  const relHalf = ci.halfWidth / ANALYTIC.wq;
-  const z = (ci.mean - ANALYTIC.wq) / ci.se;
+  // SIM-10: one authoritative acceptance function covers relative error, CI
+  // half-width and standardised deviation (also used by the CLI and manifest).
+  const summary = summarise();
+  const acceptance = evaluateAcceptance(summary);
+  const { relativeErrorOfMeanWait, relativeHalfWidth, absZ } = acceptance.criteria;
+  assert.equal(
+    acceptance.passed,
+    true,
+    `acceptance failed: ${acceptance.failed.join(', ')}; `
+      + `relErr=${relativeErrorOfMeanWait.value.toFixed(4)}, `
+      + `relHalf=${relativeHalfWidth.value.toFixed(4)}, z=${absZ.value.toFixed(2)}`,
+  );
+  assert.deepEqual(acceptance.failed, []);
+  assert.ok(relativeErrorOfMeanWait.value <= ACCEPTANCE.maxRelativeErrorOfMeanWait);
+  assert.ok(relativeHalfWidth.value <= ACCEPTANCE.maxRelativeHalfWidth);
+  assert.ok(absZ.value <= ACCEPTANCE.maxAbsZ);
+});
 
-  assert.ok(
-    relErr <= ACCEPTANCE.maxRelativeErrorOfMeanWait,
-    `mean wait ${ci.mean.toFixed(4)} vs analytic ${ANALYTIC.wq.toFixed(4)}: relErr ${relErr.toFixed(4)} > ${ACCEPTANCE.maxRelativeErrorOfMeanWait}`,
-  );
-  assert.ok(
-    relHalf <= ACCEPTANCE.maxRelativeHalfWidth,
-    `CI half-width ${ci.halfWidth.toFixed(4)} is ${(relHalf * 100).toFixed(1)}% of analytic (> ${(ACCEPTANCE.maxRelativeHalfWidth * 100).toFixed(0)}%)`,
-  );
-  assert.ok(
-    Math.abs(z) <= ACCEPTANCE.maxAbsZ,
-    `standardised deviation z=${z.toFixed(2)} exceeds ${ACCEPTANCE.maxAbsZ}`,
-  );
+test('acceptance rejects a summary that fails any declared criterion', () => {
+  const base = summarise();
+  const failingHalfWidth = {
+    ...base,
+    meanWait: { ...base.meanWait, halfWidth: base.analytic.wq },
+  };
+  const half = evaluateAcceptance(failingHalfWidth);
+  assert.equal(half.passed, false);
+  assert.ok(half.failed.includes('relativeHalfWidth'));
+
+  const failingZ = {
+    ...base,
+    meanWait: { ...base.meanWait, mean: base.analytic.wq + 10 * base.meanWait.se },
+    relativeError: 0,
+  };
+  const z = evaluateAcceptance(failingZ);
+  assert.equal(z.passed, false);
+  assert.ok(z.failed.includes('absZ'));
+
+  const failingRel = {
+    ...base,
+    relativeError: 0.5,
+  };
+  const rel = evaluateAcceptance(failingRel);
+  assert.equal(rel.passed, false);
+  assert.deepEqual(rel.failed, ['relativeErrorOfMeanWait']);
 });
 
 test('every replication is individually close, not just the average', () => {

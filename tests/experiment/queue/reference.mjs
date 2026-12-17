@@ -67,3 +67,45 @@ export function summarise(masterSeed = MASTER_SEED) {
     measuredCustomers: runs.reduce((acc, r) => acc + r.kept, 0),
   };
 }
+
+/**
+ * SIM-10: single authoritative statistical acceptance calculation, used by the
+ * reference tests, CLI output and evidence manifest. Declared thresholds cover:
+ *   - relative error of the simulated mean wait vs Erlang C;
+ *   - 95% CI half-width as a fraction of the analytic value;
+ *   - standardised deviation |z| of the estimate from the analytic value.
+ */
+export function evaluateAcceptance(summary, acceptance = ACCEPTANCE) {
+  const ci = summary?.meanWait;
+  const analyticWq = summary?.analytic?.wq;
+  if (!ci || typeof analyticWq !== 'number' || analyticWq === 0) {
+    throw new Error('evaluateAcceptance: summary must include meanWait CI and non-zero analytic.wq');
+  }
+  const relErr = summary.relativeError ?? relativeError(ci.mean, analyticWq);
+  const relHalfWidth = ci.halfWidth / Math.abs(analyticWq);
+  const z = ci.se > 0
+    ? Math.abs((ci.mean - analyticWq) / ci.se)
+    : (ci.mean === analyticWq ? 0 : Number.POSITIVE_INFINITY);
+
+  const criteria = {
+    relativeErrorOfMeanWait: {
+      value: relErr,
+      threshold: acceptance.maxRelativeErrorOfMeanWait,
+      passed: relErr <= acceptance.maxRelativeErrorOfMeanWait,
+    },
+    relativeHalfWidth: {
+      value: relHalfWidth,
+      threshold: acceptance.maxRelativeHalfWidth,
+      passed: relHalfWidth <= acceptance.maxRelativeHalfWidth,
+    },
+    absZ: {
+      value: z,
+      threshold: acceptance.maxAbsZ,
+      passed: z <= acceptance.maxAbsZ,
+    },
+  };
+  const failed = Object.entries(criteria)
+    .filter(([, c]) => !c.passed)
+    .map(([name]) => name);
+  return { passed: failed.length === 0, failed, criteria };
+}

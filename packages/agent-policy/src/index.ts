@@ -95,6 +95,8 @@ export type {
   OutOfBandReservation,
   ReservationSettlementOutcome,
   RunMandateUsage,
+  RunMandateUsageEntry,
+  RunMandateUsageLimit,
 } from './run-state-store.js';
 
 export {

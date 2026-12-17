@@ -53,6 +53,14 @@ The suites import built `packages/*/dist` output, so build the workspace first
   revision ⇒ identical traces and identical ledger values. This is *not* a
   claim of bit-identical floats across platforms; see
   `docs/engineering/SIMULATION-AND-EXPERIMENTATION.md` §7.
+- **Executed-artifact provenance (SIM-9).** Bundles embed content-addressed
+  bytes for all model and executed inputs (sources, transitive built dist
+  closure, WASM, lockfile) and record source revision, dirty worktree/packages,
+  stale dist and runtime environment.
+- **Verification statuses (SIM-8).** `cli.mjs verify <bundle>` reports
+  `valid-and-complete`, `valid-but-incomplete`, `unauthenticated` or `invalid`,
+  and exits non-zero unless complete; embedded bundles verify without the
+  original repository files.
 
 ## What this deliberately is not
 
@@ -85,3 +93,28 @@ Recorded in `docs/audits/2026-12-simulation-composition/` with probes.
    the durable operation record binds to that reservation, and a different
    reservation re-claiming the same operation is refused as a proven
    non-dispatch so its reservation is released. One actuation settles once.
+
+**Fixed in Working Tree (Simnia Phase III, 2026-12-17 — uncommitted):**
+
+5. **SIM-5** — mandate ceilings excluded outstanding/unknown usage and were
+   not checked atomically with reservation; fixed across all runs in both
+   run-state authorities (`mandate-limit-atomicity.test.ts`).
+6. **SIM-6** — durable operation ownership, prepared-command binding and
+   lifecycle transitions are now enforced at the operation-store boundary;
+   legacy ownerless records cannot acquire ownership (`operation-store-invariants.test.ts`).
+7. **SIM-7** — one shared transition engine (`run-state-transitions.ts`) now
+   drives both authorities; `MemoryRunStateStore` persists via `@totemsdk/storage`
+   `MemoryStore` atomic `conditionalUpdate`, and `SqliteRunStateStore` applies
+   the same plans inside `SqliteStore.transactionalSync`
+   (`state-store-conformance.test.ts`).
+8. **SIM-8** — portable bundles embed content-addressed artifact bytes; paths
+   are containment-checked; CLI verification distinguishes
+   `valid-and-complete`, `valid-but-incomplete`, `unauthenticated`, `invalid`.
+9. **SIM-9** — manifest commits to the complete transitive executed inputs
+   (RNG, statistics, device, SDK wiring, built dist, WASM, lockfile) plus
+   dirty-source/stale-dist provenance.
+10. **SIM-10** — one authoritative statistical acceptance function is shared
+    by tests, CLI and manifest.
+
+See `docs/audits/2026-12-simnia-phase-iii/README.md` for the Phase III report
+and the RFC-022-A A01–A22 coverage matrix.

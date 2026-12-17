@@ -82,7 +82,13 @@ export type {
   ToEdgeActionOptions,
 } from './edge-adapter.js'
 
-export { createDurableDeviceOperationStore, isTerminalOperationStatus, isReconcilableOperationStatus } from './operation-store.js'
+export {
+  createDurableDeviceOperationStore,
+  isTerminalOperationStatus,
+  isReconcilableOperationStatus,
+  isLegalOperationTransition,
+  validateOperationTransition,
+} from './operation-store.js'
 export type {
   DeviceOperationStore,
   DeviceOperationRecord,

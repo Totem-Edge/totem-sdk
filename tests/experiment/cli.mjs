@@ -13,12 +13,17 @@
 
 import { readFileSync, writeFileSync } from 'node:fs';
 
-import { ACCEPTANCE, MODEL, PLAN, summarise } from './queue/reference.mjs';
+import { ACCEPTANCE, MODEL, PLAN, evaluateAcceptance, summarise } from './queue/reference.mjs';
 import { OUTCOME, createSettlementHarness } from './lib/harness.mjs';
 import { MANDATE_PROOF_ID } from './lib/sdk-native.mjs';
 import { buildReferenceEvidence } from './lib/reference-experiment.mjs';
-import { REPO_ROOT, verifyBundle } from './lib/evidence.mjs';
-import { verifyModelArtifacts } from './lib/artifacts.mjs';
+import {
+  REPO_ROOT,
+  VERIFICATION_STATUS,
+  classifyVerification,
+  verifyBundle,
+} from './lib/evidence.mjs';
+import { verifyExecutedArtifacts, verifyModelArtifacts } from './lib/artifacts.mjs';
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -31,11 +36,13 @@ function print(value) {
 
 async function cmdQueue() {
   const summary = summarise(arg('seed', undefined));
+  const verdict = evaluateAcceptance(summary);
   print({
     experiment: 'mmc-erlang-reference',
     model: summary.model,
     plan: summary.plan,
     acceptance: ACCEPTANCE,
+    acceptanceVerdict: verdict,
     analytic: summary.analytic,
     simulated: {
       meanWait: summary.meanWait.mean,
@@ -45,9 +52,9 @@ async function cmdQueue() {
       measuredCustomers: summary.measuredCustomers,
     },
     quantiles: summary.quantiles,
-    passed: summary.relativeError <= ACCEPTANCE.maxRelativeErrorOfMeanWait,
+    passed: verdict.passed,
   });
-  return summary.relativeError <= ACCEPTANCE.maxRelativeErrorOfMeanWait ? 0 : 1;
+  return verdict.passed ? 0 : 1;
 }
 
 async function cmdSettlement() {
@@ -113,20 +120,51 @@ async function cmdVerify() {
     return 2;
   }
   const bundle = JSON.parse(readFileSync(path, 'utf8'));
-  const result = verifyBundle(bundle);
-  const models = await verifyModelArtifacts(REPO_ROOT, bundle?.manifest?.models ?? []);
-  const valid = result.valid && models.mismatches.length === 0;
+  const structural = verifyBundle(bundle);
+  const embedded = Array.isArray(bundle?.artifacts) ? bundle.artifacts : undefined;
+  const models = await verifyModelArtifacts(REPO_ROOT, bundle?.manifest?.models ?? [], embedded);
+  const executed = await verifyExecutedArtifacts(REPO_ROOT, bundle?.manifest?.executedArtifacts ?? [], embedded);
+  const assessment = classifyVerification({
+    structural,
+    models,
+    executed,
+    manifest: bundle?.manifest,
+  });
+  const modelTotal = bundle?.manifest?.models?.length ?? 0;
+  const modelUnavailable = new Set(models.unavailable ?? []);
+  const modelMismatches = new Set((models.mismatches ?? []).map((m) => m.id));
+  const modelRejected = new Set((models.rejected ?? []).map((m) => m.id));
   print({
     path,
-    valid,
-    reasons: result.reasons,
+    valid: assessment.valid,
+    status: assessment.status,
+    complete: assessment.complete,
+    authenticated: assessment.authenticated,
+    structuralValid: assessment.structuralValid,
+    reasons: structural.reasons,
+    verification: {
+      status: assessment.status,
+      mismatches: assessment.mismatches,
+      rejected: assessment.rejected,
+      unavailable: assessment.unavailable,
+    },
     models: {
-      verified: (bundle?.manifest?.models?.length ?? 0) - models.mismatches.length - models.unavailable.length,
+      total: modelTotal,
+      verified: modelTotal - modelUnavailable.size - modelMismatches.size - modelRejected.size,
       mismatches: models.mismatches,
       unavailable: models.unavailable,
+      rejected: models.rejected ?? [],
     },
+    executedArtifacts: {
+      total: bundle?.manifest?.executedArtifacts?.length ?? 0,
+      verified: executed.verified?.length ?? 0,
+      mismatches: executed.mismatches,
+      unavailable: executed.unavailable,
+      rejected: executed.rejected ?? [],
+    },
+    artifactSource: embedded ? 'embedded' : 'repository',
   });
-  return valid ? 0 : 1;
+  return assessment.status === VERIFICATION_STATUS.VALID_COMPLETE ? 0 : 1;
 }
 
 const command = process.argv[2];

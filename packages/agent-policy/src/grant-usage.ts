@@ -9,6 +9,7 @@
  */
 
 import type { UsageLimit } from '@totemsdk/authority';
+import { MemoryStore } from '@totemsdk/storage';
 import type { StepAuthorization, StepReceipt } from './run.js';
 import type { OutOfBandReservation, ReservationSettlementOutcome } from './run-state-store.js';
 import {
@@ -19,19 +20,13 @@ import {
   type SettlementInstructionV1,
   type TerminalOutcome,
 } from './settlement.js';
+import {
+  assertUsageWithinLimit,
+  GrantUsageLimitExceededError,
+  type UsageLimitEntry,
+} from './usage-limits.js';
 
-/**
- * Thrown by `authorizeAndReserve` when the requested delta would exceed the
- * supplied mandate usage limit. The check and the reservation happen in one
- * critical section (AUD-020), so concurrent callers cannot each observe the
- * same remaining budget.
- */
-export class GrantUsageLimitExceededError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'GrantUsageLimitExceededError';
-  }
-}
+export { GrantUsageLimitExceededError } from './usage-limits.js';
 
 export interface GrantUsageStore {
   /**
@@ -105,19 +100,80 @@ interface ReservationRecord {
   actualConsumption?: ActualConsumptionV1;
 }
 
+interface GrantUsageDocument {
+  reservations: Record<string, ReservationRecord>;
+}
+
+const MEMORY_GRANT_STATE_KEY = 'totem:agent-policy:grant-usage:v1';
+
+function emptyGrantUsageDocument(): GrantUsageDocument {
+  return { reservations: {} };
+}
+
+/** Conservative expiry: unsettled past-deadline grants become `unknown` (HELD). */
+function expireGrantRecords(doc: GrantUsageDocument, now: number): void {
+  for (const rec of Object.values(doc.reservations)) {
+    if (rec.status === 'reserved' && now > rec.authorization.expiresAt) {
+      rec.status = 'unknown';
+    }
+  }
+}
+
+function usageEntriesForMandate(doc: GrantUsageDocument, mandateId: string): UsageLimitEntry[] {
+  const entries: UsageLimitEntry[] = [];
+  for (const rec of Object.values(doc.reservations)) {
+    if (rec.authorization.mandateId !== mandateId) continue;
+    if (rec.status !== 'committed' && rec.status !== 'reserved' && rec.status !== 'unknown') continue;
+    const charged = rec.status === 'committed'
+      ? (rec.actualUsageDelta ?? rec.authorization.usageDelta)
+      : rec.authorization.usageDelta;
+    entries.push({
+      count: charged.count,
+      ...(charged.amount !== undefined ? { amount: charged.amount } : {}),
+      status: rec.status,
+      reservedAt: rec.authorization.reservedAt,
+    });
+  }
+  return entries;
+}
+
 /**
- * In-memory `GrantUsageStore`. Atomic within a single process (single-threaded
- * JS event loop), so concurrent steps observe a consistent budget. Swap for a
- * durable store (SQLite/Postgres) at the wallet boundary.
+ * In-memory `GrantUsageStore` persisted through `@totemsdk/storage`'s
+ * `MemoryStore` using atomic `conditionalUpdate` mutations. Every reservation,
+ * commit, abort, recovery and settlement transition is a single critical
+ * section in the storage adapter; there is no ad-hoc mutable map state.
  */
 export class MemoryGrantUsageStore implements GrantUsageStore {
-  private readonly reservations = new Map<string, ReservationRecord>();
+  private readonly store: MemoryStore;
   private readonly now: () => number;
   private readonly ttlMs: number;
+  /** Read-through mirror used only for the legacy synchronous `getReceipt`. */
+  private snapshot: GrantUsageDocument = emptyGrantUsageDocument();
 
   constructor(options?: MemoryGrantUsageStoreOptions) {
+    this.store = new MemoryStore();
     this.now = options?.now ?? (() => Date.now());
     this.ttlMs = options?.ttlMs ?? 60_000;
+  }
+
+  private async mutate<T>(mutator: (doc: GrantUsageDocument) => T): Promise<T> {
+    let result!: T;
+    let nextDoc: GrantUsageDocument | undefined;
+    await this.store.conditionalUpdate<GrantUsageDocument>(MEMORY_GRANT_STATE_KEY, (current) => {
+      const doc = current ? structuredClone(current) : emptyGrantUsageDocument();
+      result = mutator(doc);
+      nextDoc = doc;
+      return { next: doc };
+    });
+    if (nextDoc) this.snapshot = nextDoc;
+    return result;
+  }
+
+  private async readDocument(): Promise<GrantUsageDocument> {
+    const stored = await this.store.get<GrantUsageDocument>(MEMORY_GRANT_STATE_KEY);
+    const doc = stored ?? emptyGrantUsageDocument();
+    this.snapshot = structuredClone(doc);
+    return doc;
   }
 
   async authorizeAndReserve(input: {
@@ -130,105 +186,117 @@ export class MemoryGrantUsageStore implements GrantUsageStore {
     ttlMs?: number;
     usageLimit?: UsageLimit;
   }): Promise<StepAuthorization> {
-    this.cleanExpired(input.now);
-    const reservedAt = input.now;
-    const expiresAt = reservedAt + (input.ttlMs ?? this.ttlMs);
-    // Unique over the complete request binding (AUD-021): truncating the
-    // mandate/step ids let unrelated runs/actions share a reservation id and
-    // silently reuse each other's authorization.
-    const reservationId = `res:${input.runId}:${input.stepId}:${input.mandateId}:${input.actionDigest}:${reservedAt}`;
+    return this.mutate((doc) => {
+      expireGrantRecords(doc, input.now);
+      const reservedAt = input.now;
+      const expiresAt = reservedAt + (input.ttlMs ?? this.ttlMs);
+      // Unique over the complete request binding (AUD-021).
+      const reservationId = `res:${input.runId}:${input.stepId}:${input.mandateId}:${input.actionDigest}:${reservedAt}`;
 
-    const existing = this.reservations.get(reservationId);
-    if (existing && existing.status === 'reserved') {
-      const a = existing.authorization;
-      if (
-        a.runId !== input.runId ||
-        a.stepId !== input.stepId ||
-        a.mandateId !== input.mandateId ||
-        a.actionDigest !== input.actionDigest
-      ) {
-        throw new Error(`reservation id collision for ${reservationId}`);
+      const existing = doc.reservations[reservationId];
+      if (existing && existing.status === 'reserved') {
+        const a = existing.authorization;
+        if (
+          a.runId !== input.runId ||
+          a.stepId !== input.stepId ||
+          a.mandateId !== input.mandateId ||
+          a.actionDigest !== input.actionDigest
+        ) {
+          throw new Error(`reservation id collision for ${reservationId}`);
+        }
+        return structuredClone(a);
       }
-      return a;
-    }
 
-    // Atomic limit enforcement (AUD-020): committed + outstanding reserved usage
-    // is checked in the same synchronous critical section that inserts the
-    // reservation, so concurrent callers cannot each see the same free budget.
-    if (input.usageLimit) {
-      this.assertWithinLimit(input.mandateId, input.usageDelta, input.usageLimit, input.now);
-    }
+      // Atomic limit enforcement inside the same MemoryStore CAS mutation.
+      if (input.usageLimit) {
+        assertUsageWithinLimit(
+          input.mandateId,
+          usageEntriesForMandate(doc, input.mandateId),
+          input.usageDelta,
+          input.usageLimit,
+          input.now,
+        );
+      }
 
-    const authorization: StepAuthorization = {
-      reservationId,
-      decision: {
-        allowed: true,
-        matchedRules: ['grant:usage:reserved'],
-        failedRules: [],
-        intentId: input.actionDigest,
-        mandateId: input.mandateId,
-        decisionId: `totem:decision:${reservationId}`,
-        evaluatedAt: reservedAt,
-        policyVersion: '0.1.0',
-        mandateVerification: {
-          valid: true,
-          identityVerified: true,
-          scopeMatch: true,
-          usageExceeded: false,
-          expired: false,
-          identityRevoked: false,
-          mandateRevoked: false,
+      const authorization: StepAuthorization = {
+        reservationId,
+        decision: {
+          allowed: true,
+          matchedRules: ['grant:usage:reserved'],
+          failedRules: [],
+          intentId: input.actionDigest,
+          mandateId: input.mandateId,
+          decisionId: `totem:decision:${reservationId}`,
+          evaluatedAt: reservedAt,
+          policyVersion: '0.1.0',
+          mandateVerification: {
+            valid: true,
+            identityVerified: true,
+            scopeMatch: true,
+            usageExceeded: false,
+            expired: false,
+            identityRevoked: false,
+            mandateRevoked: false,
+          },
+          usageSnapshot: {
+            mandateProofId: input.mandateId,
+            totalCount: 0,
+          },
+          usageSnapshotHash: '',
+          evidenceIds: [],
+          usageDelta: input.usageDelta,
         },
-        usageSnapshot: {
-          mandateProofId: input.mandateId,
-          totalCount: 0,
-        },
-        usageSnapshotHash: '',
-        evidenceIds: [],
         usageDelta: input.usageDelta,
-      },
-      usageDelta: input.usageDelta,
-      mandateId: input.mandateId,
-      runId: input.runId,
-      stepId: input.stepId,
-      actionDigest: input.actionDigest,
-      reservedAt,
-      expiresAt,
-    };
+        mandateId: input.mandateId,
+        runId: input.runId,
+        stepId: input.stepId,
+        actionDigest: input.actionDigest,
+        reservedAt,
+        expiresAt,
+      };
 
-    this.reservations.set(reservationId, { authorization, status: 'reserved' });
-    return authorization;
+      doc.reservations[reservationId] = { authorization, status: 'reserved' };
+      return structuredClone(authorization);
+    });
   }
 
   async commit(reservationId: string, receipt: StepReceipt): Promise<void> {
-    const rec = this.reservations.get(reservationId);
-    if (!rec) throw new Error(`reservation ${reservationId} not found`);
-    if (rec.status !== 'reserved') throw new Error(`reservation ${reservationId} is in status '${rec.status}'`);
-    if (this.now() > rec.authorization.expiresAt) {
-      // Conservative: an expired, unsettled execution is outcome-unknown. The
-      // budget stays HELD until the host reconciles it explicitly.
-      rec.status = 'unknown';
-      throw new Error(`reservation ${reservationId} has expired`);
-    }
-    rec.status = 'committed';
-    rec.receipt = receipt;
-    rec.actualUsageDelta = rec.authorization.usageDelta;
+    let expiryError: string | undefined;
+    await this.mutate((doc) => {
+      const rec = doc.reservations[reservationId];
+      if (!rec) throw new Error(`reservation ${reservationId} not found`);
+      if (rec.status !== 'reserved') throw new Error(`reservation ${reservationId} is in status '${rec.status}'`);
+      if (this.now() > rec.authorization.expiresAt) {
+        rec.status = 'unknown';
+        expiryError = `reservation ${reservationId} has expired`;
+        return;
+      }
+      rec.status = 'committed';
+      rec.receipt = structuredClone(receipt);
+      rec.actualUsageDelta = structuredClone(rec.authorization.usageDelta);
+    });
+    if (expiryError) throw new Error(expiryError);
   }
 
   async abort(reservationId: string, reason: string): Promise<void> {
-    const rec = this.reservations.get(reservationId);
-    if (!rec) throw new Error(`reservation ${reservationId} not found`);
-    if (rec.status !== 'reserved') throw new Error(`reservation ${reservationId} is in status '${rec.status}'`);
-    rec.status = 'aborted';
-    rec.abortReason = reason;
+    await this.mutate((doc) => {
+      const rec = doc.reservations[reservationId];
+      if (!rec) throw new Error(`reservation ${reservationId} not found`);
+      if (rec.status !== 'reserved') throw new Error(`reservation ${reservationId} is in status '${rec.status}'`);
+      rec.status = 'aborted';
+      rec.abortReason = reason;
+    });
   }
 
   async getReservation(reservationId: string): Promise<StepAuthorization | undefined> {
-    return this.reservations.get(reservationId)?.authorization;
+    const doc = await this.readDocument();
+    const rec = doc.reservations[reservationId];
+    return rec ? structuredClone(rec.authorization) : undefined;
   }
 
   getReceipt(reservationId: string): StepReceipt | undefined {
-    return this.reservations.get(reservationId)?.receipt;
+    const rec = this.snapshot.reservations[reservationId];
+    return rec?.receipt ? structuredClone(rec.receipt) : undefined;
   }
 
   async countCommitted(runId: string): Promise<number> {
@@ -248,16 +316,18 @@ export class MemoryGrantUsageStore implements GrantUsageStore {
   }
 
   async recoverReservations(runId?: string): Promise<OutOfBandReservation[]> {
-    this.cleanExpired(this.now());
-    const unsettled: OutOfBandReservation[] = [];
-    for (const rec of this.reservations.values()) {
-      if (runId !== undefined && rec.authorization.runId !== runId) continue;
-      if (rec.status === 'unknown') {
-        const a = rec.authorization;
-        unsettled.push({ reservationId: a.reservationId, runId: a.runId, stepId: a.stepId, kind: 'grant', reservedAt: a.reservedAt, expiresAt: a.expiresAt });
+    return this.mutate((doc) => {
+      expireGrantRecords(doc, this.now());
+      const unsettled: OutOfBandReservation[] = [];
+      for (const rec of Object.values(doc.reservations)) {
+        if (runId !== undefined && rec.authorization.runId !== runId) continue;
+        if (rec.status === 'unknown') {
+          const a = rec.authorization;
+          unsettled.push({ reservationId: a.reservationId, runId: a.runId, stepId: a.stepId, kind: 'grant', reservedAt: a.reservedAt, expiresAt: a.expiresAt });
+        }
       }
-    }
-    return unsettled;
+      return unsettled;
+    });
   }
 
   async reconcileReservation(
@@ -265,193 +335,149 @@ export class MemoryGrantUsageStore implements GrantUsageStore {
     outcome: ReservationSettlementOutcome,
     opts?: { receipt?: StepReceipt; reason?: string },
   ): Promise<void> {
-    const rec = this.reservations.get(reservationId);
-    if (!rec) throw new Error(`reservation ${reservationId} not found`);
-    const expired = rec.status === 'reserved' && this.now() > rec.authorization.expiresAt;
-    if (expired) rec.status = 'unknown';
-    if (rec.status !== 'unknown') throw new Error(`reservation ${reservationId} is in status '${rec.status}' — only unsettled reservations reconcile`);
-
-    if (outcome === 'definitely-not-executed') {
-      rec.status = 'aborted';
-      rec.abortReason = opts?.reason ?? 'reconciled: definitely not executed';
-      return;
-    }
-
-    rec.status = 'committed';
-    rec.actualUsageDelta = rec.authorization.usageDelta;
-    rec.receipt = opts?.receipt ?? {
-      reservationId: rec.authorization.reservationId,
-      runId: rec.authorization.runId,
-      stepId: rec.authorization.stepId,
-      mandateId: rec.authorization.mandateId,
-      actionDigest: rec.authorization.actionDigest,
-      committedAt: this.now(),
-      usageDelta: rec.authorization.usageDelta,
-    };
+    await this.mutate((doc) => {
+      const rec = doc.reservations[reservationId];
+      if (!rec) throw new Error(`reservation ${reservationId} not found`);
+      if (rec.status === 'reserved' && this.now() > rec.authorization.expiresAt) {
+        rec.status = 'unknown';
+      }
+      if (rec.status !== 'unknown') {
+        throw new Error(`reservation ${reservationId} is in status '${rec.status}' — only unsettled reservations reconcile`);
+      }
+      if (outcome === 'definitely-not-executed') {
+        rec.status = 'aborted';
+        rec.abortReason = opts?.reason ?? 'reconciled: definitely not executed';
+        return;
+      }
+      rec.status = 'committed';
+      rec.actualUsageDelta = structuredClone(rec.authorization.usageDelta);
+      rec.receipt = structuredClone(opts?.receipt ?? {
+        reservationId: rec.authorization.reservationId,
+        runId: rec.authorization.runId,
+        stepId: rec.authorization.stepId,
+        mandateId: rec.authorization.mandateId,
+        actionDigest: rec.authorization.actionDigest,
+        committedAt: this.now(),
+        usageDelta: rec.authorization.usageDelta,
+      });
+    });
   }
 
   async settleActual(instruction: SettlementInstructionV1): Promise<StepReceipt> {
-    const rec = this.reservations.get(instruction.reservationId);
-    if (!rec) throw new Error(`reservation ${instruction.reservationId} not found`);
+    return this.mutate((doc) => {
+      const rec = doc.reservations[instruction.reservationId];
+      if (!rec) throw new Error(`reservation ${instruction.reservationId} not found`);
 
-    if (rec.receipt?.settlementId === instruction.settlementId) return rec.receipt;
-    if (rec.status === 'committed' || rec.status === 'aborted') {
-      throw new Error(
-        `reservation ${instruction.reservationId} is already settled; conflicting settlement ${instruction.settlementId}`,
+      if (rec.receipt?.settlementId === instruction.settlementId) return structuredClone(rec.receipt);
+      if (rec.status === 'committed' || rec.status === 'aborted') {
+        throw new Error(
+          `reservation ${instruction.reservationId} is already settled; conflicting settlement ${instruction.settlementId}`,
+        );
+      }
+
+      // Validate before mutating expiry state: a rejected settlement leaves the
+      // record untouched, matching the SQLite transaction rollback path.
+      assertSettlementInstruction(
+        instruction,
+        undefined,
+        [{ mandateId: rec.authorization.mandateId, delta: rec.authorization.usageDelta }],
       );
-    }
 
-    if (rec.status === 'reserved' && this.now() > rec.authorization.expiresAt) {
-      rec.status = 'unknown';
-      rec.abortReason = 'reservation expired';
-    }
+      if (rec.status === 'reserved' && this.now() > rec.authorization.expiresAt) {
+        rec.status = 'unknown';
+        rec.abortReason = 'reservation expired';
+      }
 
-    assertSettlementInstruction(
-      instruction,
-      undefined,
-      [{ mandateId: rec.authorization.mandateId, delta: rec.authorization.usageDelta }],
-    );
+      const reserved = sumReservedUsage([{
+        mandateId: rec.authorization.mandateId,
+        delta: rec.authorization.usageDelta,
+      }]);
+      const actualUsage = instruction.actual
+        ? sumReservedUsage(instruction.actual.mandateUsage.map((u) => ({
+          mandateId: u.mandateId,
+          delta: { count: u.count, ...(u.amount !== undefined ? { amount: u.amount } : {}) },
+        })))
+        : undefined;
+      const released = instruction.disposition === 'commit-reserved'
+        ? (reserved.amount !== undefined ? { count: 0, amount: '0' } : { count: 0 })
+        : releasedUsage(reserved, actualUsage);
 
-    const reserved = sumReservedUsage([{
-      mandateId: rec.authorization.mandateId,
-      delta: rec.authorization.usageDelta,
-    }]);
-    const actualUsage = instruction.actual
-      ? sumReservedUsage(instruction.actual.mandateUsage.map((u) => ({
-        mandateId: u.mandateId,
-        delta: { count: u.count, ...(u.amount !== undefined ? { amount: u.amount } : {}) },
-      })))
-      : undefined;
-    const released = instruction.disposition === 'commit-reserved'
-      ? (reserved.amount !== undefined ? { count: 0, amount: '0' } : { count: 0 })
-      : releasedUsage(reserved, actualUsage);
+      const receipt: StepReceipt = {
+        reservationId: rec.authorization.reservationId,
+        runId: rec.authorization.runId,
+        stepId: rec.authorization.stepId,
+        mandateId: rec.authorization.mandateId,
+        actionDigest: rec.authorization.actionDigest,
+        committedAt: this.now(),
+        usageDelta: reserved,
+        settlementId: instruction.settlementId,
+        dispatchState: instruction.dispatchState,
+        terminalOutcome: instruction.terminalOutcome,
+        ...(instruction.actual !== undefined ? { actualConsumption: instruction.actual } : {}),
+        reservedUsage: reserved,
+        releasedUsage: released,
+      };
 
-    const receipt: StepReceipt = {
-      reservationId: rec.authorization.reservationId,
-      runId: rec.authorization.runId,
-      stepId: rec.authorization.stepId,
-      mandateId: rec.authorization.mandateId,
-      actionDigest: rec.authorization.actionDigest,
-      committedAt: this.now(),
-      usageDelta: reserved,
-      settlementId: instruction.settlementId,
-      dispatchState: instruction.dispatchState,
-      terminalOutcome: instruction.terminalOutcome,
-      ...(instruction.actual !== undefined ? { actualConsumption: instruction.actual } : {}),
-      reservedUsage: reserved,
-      releasedUsage: released,
-    };
+      rec.receipt = receipt;
+      rec.settlementId = instruction.settlementId;
+      rec.terminalOutcome = instruction.terminalOutcome;
+      if (instruction.actual !== undefined) rec.actualConsumption = instruction.actual;
 
-    rec.receipt = receipt;
-    rec.settlementId = instruction.settlementId;
-    rec.terminalOutcome = instruction.terminalOutcome;
-    if (instruction.actual !== undefined) rec.actualConsumption = instruction.actual;
+      if (instruction.disposition === 'release-nonexecution') {
+        rec.status = 'aborted';
+        rec.abortReason = `settled: ${instruction.terminalOutcome} (not dispatched)`;
+      } else {
+        rec.status = 'committed';
+        rec.actualUsageDelta = instruction.disposition === 'commit-reserved'
+          ? structuredClone(rec.authorization.usageDelta)
+          : actualUsage;
+      }
 
-    if (instruction.disposition === 'release-nonexecution') {
-      rec.status = 'aborted';
-      rec.abortReason = `settled: ${instruction.terminalOutcome} (not dispatched)`;
-    } else {
-      rec.status = 'committed';
-      rec.actualUsageDelta = instruction.disposition === 'commit-reserved'
-        ? rec.authorization.usageDelta
-        : actualUsage;
-    }
-
-    return receipt;
+      return structuredClone(receipt);
+    });
   }
 
   async renewReservation(reservationId: string, extendsTo: number, now: number = this.now()): Promise<void> {
-    const rec = this.reservations.get(reservationId);
-    if (!rec) throw new Error(`reservation ${reservationId} not found`);
-    if (rec.status !== 'reserved') {
-      throw new Error(`reservation ${reservationId} is in status '${rec.status}' — only reserved leases renew`);
-    }
-    if (now > rec.authorization.expiresAt) {
-      rec.status = 'unknown';
-      throw new Error(`reservation ${reservationId} has expired and requires reconciliation, not renewal`);
-    }
-    if (!Number.isFinite(extendsTo) || extendsTo <= rec.authorization.expiresAt) {
-      throw new Error(`reservation ${reservationId} renewal must extend past ${rec.authorization.expiresAt}`);
-    }
-    rec.authorization.expiresAt = extendsTo;
+    let expiryError: string | undefined;
+    await this.mutate((doc) => {
+      const rec = doc.reservations[reservationId];
+      if (!rec) throw new Error(`reservation ${reservationId} not found`);
+      if (rec.status !== 'reserved') {
+        throw new Error(`reservation ${reservationId} is in status '${rec.status}' — only reserved leases renew`);
+      }
+      if (now > rec.authorization.expiresAt) {
+        rec.status = 'unknown';
+        expiryError = `reservation ${reservationId} has expired and requires reconciliation, not renewal`;
+        return;
+      }
+      if (!Number.isFinite(extendsTo) || extendsTo <= rec.authorization.expiresAt) {
+        throw new Error(`reservation ${reservationId} renewal must extend past ${rec.authorization.expiresAt}`);
+      }
+      rec.authorization.expiresAt = extendsTo;
+    });
+    if (expiryError) throw new Error(expiryError);
   }
 
   async listCommittedReceipts(mandateId: string): Promise<StepReceipt[]> {
+    const doc = await this.readDocument();
     const out: StepReceipt[] = [];
-    for (const rec of this.reservations.values()) {
+    for (const rec of Object.values(doc.reservations)) {
       if (rec.status === 'committed' && rec.receipt && rec.receipt.mandateId === mandateId) {
-        out.push(rec.receipt);
+        out.push(structuredClone(rec.receipt));
       }
     }
     return out.sort((a, b) => a.committedAt - b.committedAt);
   }
 
-  private countByRun(runId: string, status: ReservationRecord['status']): number {
-    // Expire stale reservations before counting (AUD-022): otherwise an
-    // expired-but-unreconciled reservation keeps blocking the parallel-slot
-    // precheck forever, since policy checks never reach authorizeAndReserve.
-    this.cleanExpired(this.now());
-    let n = 0;
-    for (const rec of this.reservations.values()) {
-      if (rec.status === status && rec.authorization.runId === runId) n++;
-    }
-    return n;
-  }
-
-  /** Committed + outstanding reserved usage for a mandate (windowed when asked). */
-  private currentUsage(mandateId: string, now: number, windowMs?: number): { count: number; amount: bigint } {
-    let windowStart: number | undefined;
-    if (windowMs !== undefined && windowMs > 0) {
-      windowStart = Math.floor(now / windowMs) * windowMs;
-    }
-    let count = 0;
-    let amount = 0n;
-    for (const rec of this.reservations.values()) {
-      if (rec.authorization.mandateId !== mandateId) continue;
-      if (rec.status !== 'committed' && rec.status !== 'reserved') continue;
-      if (windowStart !== undefined && rec.authorization.reservedAt < windowStart) continue;
-      const charged = rec.status === 'committed'
-        ? (rec.actualUsageDelta ?? rec.authorization.usageDelta)
-        : rec.authorization.usageDelta;
-      count += charged.count;
-      if (charged.amount !== undefined) {
-        amount += BigInt(charged.amount);
+  private async countByRun(runId: string, status: ReservationRecord['status']): Promise<number> {
+    return this.mutate((doc) => {
+      // Expire stale reservations before counting (AUD-022).
+      expireGrantRecords(doc, this.now());
+      let n = 0;
+      for (const rec of Object.values(doc.reservations)) {
+        if (rec.status === status && rec.authorization.runId === runId) n++;
       }
-    }
-    return { count, amount };
-  }
-
-  private assertWithinLimit(
-    mandateId: string,
-    delta: { count: number; amount?: string },
-    limit: UsageLimit,
-    now: number,
-  ): void {
-    const current = this.currentUsage(mandateId, now, limit.windowMs);
-    if (limit.maxCount !== undefined && current.count + delta.count > limit.maxCount) {
-      throw new GrantUsageLimitExceededError(
-        `grant usage limit exceeded for mandate ${mandateId}: count ${current.count} + ${delta.count} > maxCount ${limit.maxCount}`,
-      );
-    }
-    if (limit.maxTotal !== undefined) {
-      const proposed = delta.amount !== undefined ? BigInt(delta.amount) : 0n;
-      if (current.amount + proposed > BigInt(limit.maxTotal)) {
-        throw new GrantUsageLimitExceededError(
-          `grant usage limit exceeded for mandate ${mandateId}: amount ${current.amount} + ${proposed} > maxTotal ${limit.maxTotal}`,
-        );
-      }
-    }
-  }
-
-  private cleanExpired(now: number): void {
-    for (const [id, rec] of this.reservations) {
-      // Conservative: never auto-release an unsettled reservation. Expiry
-      // classifies it `unknown` (outcome-unknown) — the budget is HELD until
-      // the host reconciles via `reconcileReservation`.
-      if (rec.status === 'reserved' && now > rec.authorization.expiresAt) {
-        rec.status = 'unknown';
-        this.reservations.set(id, rec);
-      }
-    }
+      return n;
+    });
   }
 }

@@ -6,7 +6,13 @@
  */
 
 import { amountToAtoms, atomsToAmount } from '@totemsdk/core';
-import { evaluateAuthority, snapshotFromUsage, type AuthorityIdentityResolver, type MandateStatusSnapshot } from '@totemsdk/authority';
+import {
+  evaluateAuthority,
+  snapshotFromUsage,
+  type AuthorityIdentityResolver,
+  type MandateStatusSnapshot,
+  type UsageLimit,
+} from '@totemsdk/authority';
 import type { SignedProof } from '@totemsdk/proof';
 import {
   canonicalAgentActionDigest,
@@ -23,12 +29,14 @@ import {
   type OutOfBandReservation,
   type ReservationSettlementOutcome,
   type RunMandateUsage,
+  type RunMandateUsageLimit,
   type RunReservation,
   type RunStateSnapshot,
   type RunStateStore,
   type RunStepEvidence,
   type RunStepReceipt,
 } from './run-state-store.js';
+import { GrantUsageLimitExceededError } from './grant-usage.js';
 
 export interface OpenRunParams {
   runId: string;
@@ -123,6 +131,8 @@ export class GrantBoundAutonomyPolicy {
   private readonly mandateStatusResolver?: () => Promise<MandateStatusSnapshot>;
   private readonly stateStore: RunStateStore;
   private readonly now: () => number;
+  /** Serialises authorization snapshots within this policy instance. */
+  private authorizationTail: Promise<void> = Promise.resolve();
 
   constructor(options: GrantBoundAutonomyOptions) {
     this.profiles = options.autonomyProfiles;
@@ -173,6 +183,22 @@ export class GrantBoundAutonomyPolicy {
   }
 
   async authorizeAndReserve(params: AuthorizeAndReserveParams): Promise<AuthorizeAndReserveResult> {
+    // Serialize the read-check-reserve section within this policy instance.
+    // The authoritative store still enforces mandate ceilings atomically across
+    // processes/instances; this prevents local interleaving of run-level
+    // checks (maxParallel, transitions) with a pending reservation.
+    const previous = this.authorizationTail;
+    let release!: () => void;
+    this.authorizationTail = new Promise<void>((resolve) => { release = resolve; });
+    await previous;
+    try {
+      return await this.authorizeAndReserveQueueSafe(params);
+    } finally {
+      release();
+    }
+  }
+
+  private async authorizeAndReserveQueueSafe(params: AuthorizeAndReserveParams): Promise<AuthorizeAndReserveResult> {
     const run = await this.stateStore.getRun(params.runId);
     if (!run) return { outcome: 'rejected', reason: `run ${params.runId} not found` };
     const profile = this.profiles[run.profileId];
@@ -237,6 +263,7 @@ export class GrantBoundAutonomyPolicy {
     const authorizedGrantIds: string[] = [];
     const decisionIds: string[] = [];
     const usageDeltas: Array<{ mandateId: string; delta: { count: number; amount?: string } }> = [];
+    const mandateLimits: RunMandateUsageLimit[] = [];
 
     for (const mandateId of run.grantProofIds) {
       const mandate = await this.mandateResolver(mandateId);
@@ -246,6 +273,9 @@ export class GrantBoundAutonomyPolicy {
       authorizedGrantIds.push(mandateId);
       decisionIds.push(evalResult.decisionId);
       usageDeltas.push({ mandateId, delta: evalResult.usageDelta });
+      if (evalResult.usageLimit) {
+        mandateLimits.push({ mandateId, usageLimit: evalResult.usageLimit });
+      }
     }
 
     if (!evaluateGrantRequirement(requirement, authorizedGrantIds)) {
@@ -282,7 +312,14 @@ export class GrantBoundAutonomyPolicy {
       usageDeltas,
       evidence: params.evidence,
     };
-    await this.stateStore.reserveStep(reservation);
+    try {
+      await this.stateStore.reserveStep(reservation, mandateLimits);
+    } catch (error) {
+      if (error instanceof GrantUsageLimitExceededError) {
+        return { outcome: 'requires_human', reason: error.message };
+      }
+      throw error;
+    }
 
     return {
       outcome: 'approved',
@@ -381,37 +418,29 @@ export class GrantBoundAutonomyPolicy {
     action: CanonicalAgentAction,
     run: RunStateSnapshot,
     now: number,
-  ): Promise<{ decisionId: string; usageDelta: { count: number; amount?: string } } | undefined> {
+  ): Promise<{ decisionId: string; usageDelta: { count: number; amount?: string }; usageLimit?: UsageLimit } | undefined> {
     const mandateBody = mandate.payload?.mandate as { scope?: string; constraints?: unknown[]; usageLimit?: unknown } | undefined;
     if (!mandateBody) return undefined;
 
     const mandateId = mandateRefId;
-    const receipts = await this.stateStore.listStepReceipts(run.runId);
-    const mandateReceipts = receipts.filter((r) => r.mandateIds.includes(mandateId));
-    // Read the per-mandate usage row, not just the receipt count: this is the
-    // persisted count+amount that `maxTotal` must be evaluated against.
+    // Mandate usage is scoped to the mandate, not the run: aggregate every
+    // committed, reserved and outcome-unknown row across all runs. Only
+    // aborted reservations release capacity. This is the same ledger that the
+    // store enforces atomically on reservation.
+    const usageRows = await this.stateStore.listMandateUsage(mandateId);
     const usageSnapshot = snapshotFromUsage(
-      await Promise.all(mandateReceipts.map(async (r, i) => {
-        const rows = await this.stateStore.getMandateUsage(r.reservationId);
-        const row = rows.find((u) => u.mandateId === mandateId);
-        if (!row) {
-          // A committed receipt without its mandate usage row is an invariant
-          // violation, not a legacy row to round up as count 1.
-          throw new Error(
-            `committed receipt ${r.reservationId} has no mandate usage row for ${mandateId}`,
-          );
-        }
-        return {
-          usageId: `${r.reservationId}:${i}`,
+      usageRows
+        .filter((row) => row.status === 'committed' || row.status === 'reserved' || row.status === 'unknown')
+        .map((row) => ({
+          usageId: row.reservationId,
           mandateProofId: mandateId,
-          intentId: r.actionDigest,
-          usedAt: r.committedAt,
+          intentId: 'mandate-usage',
+          usedAt: row.reservedAt,
           countsToward: {
             count: row.count,
             ...(row.amount !== undefined ? { amount: row.amount } : {}),
           },
-        };
-      })),
+        })),
       now,
       mandateBody.usageLimit as never,
     );
@@ -439,7 +468,11 @@ export class GrantBoundAutonomyPolicy {
       usageDelta: effectUsage,
     });
     if (!decision.allowed) return undefined;
-    return { decisionId: decision.decisionId, usageDelta };
+    return {
+      decisionId: decision.decisionId,
+      usageDelta,
+      ...(mandateBody.usageLimit !== undefined ? { usageLimit: mandateBody.usageLimit as UsageLimit } : {}),
+    };
   }
 }
 

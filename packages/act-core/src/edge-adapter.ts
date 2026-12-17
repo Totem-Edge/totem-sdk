@@ -465,7 +465,24 @@ export function toEdgeActionDefinition<TResult = unknown>(
         preparedCommandHash: op.preparedCommandHash,
         ...(result.data !== undefined ? { result: result.data } : {}),
       };
-      await store.transitionOperation(next);
+      const transitioned = await store.transitionOperation(next);
+      if (!transitioned) {
+        const latest = await store.getOperation(op.operationId);
+        if (latest) {
+          const existing = resolveExisting(def, latest, reservationId);
+          return {
+            ...existing,
+            receipt: createIndustrialReceipt(op, existing, {
+              startedAt,
+              completedAt: now(),
+              ...(op.semanticDecisionId !== undefined ? { semanticDecisionId: op.semanticDecisionId } : {}),
+            }),
+          };
+        }
+        throw new ActionCommitmentError(
+          `durable operation ${op.operationId} transition was rejected`,
+        );
+      }
       return { ...result, receipt: createIndustrialReceipt(op, result, { startedAt, completedAt: now(), ...(op.semanticDecisionId !== undefined ? { semanticDecisionId: op.semanticDecisionId } : {}) }) };
     },
   };
@@ -491,6 +508,24 @@ function resolveExisting<TResult>(
       ok: false,
       error: `operation ${record.operationId} is already owned by reservation ${record.reservationId}`,
       errorCode: 'OPERATION_DUPLICATE',
+      outcome: 'aborted',
+      failureMode: mode,
+      attempts: record.attempts,
+      deduplicated: true,
+      dispatchState: 'not-dispatched',
+      terminalOutcome: 'aborted',
+      operationId: record.operationId,
+    };
+  }
+  // SIM-6: a legacy record without recorded ownership must not silently become
+  // owned by whichever reservation happens to re-submit the operation. Refuse
+  // as a proven non-dispatch so the caller's reservation is released and the
+  // record requires explicit host reconciliation.
+  if (callerReservationId !== undefined && record.reservationId === undefined) {
+    return {
+      ok: false,
+      error: `operation ${record.operationId} has no recorded owner; explicit reconciliation is required`,
+      errorCode: 'OPERATION_UNOWNED',
       outcome: 'aborted',
       failureMode: mode,
       attempts: record.attempts,

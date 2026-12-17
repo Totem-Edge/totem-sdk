@@ -9,6 +9,8 @@
  */
 
 import { amountToAtoms, atomsToAmount } from '@totemsdk/core';
+import type { UsageLimit } from '@totemsdk/authority';
+import { MemoryStore } from '@totemsdk/storage';
 import type { CanonicalAgentAction } from './run.js';
 import {
   assertSettlementInstruction,
@@ -20,6 +22,22 @@ import {
   type SettlementReceiptFields,
   type TerminalOutcome,
 } from './settlement.js';
+import {
+  applyCommittedTotals,
+  bumpAborted,
+  bumpReserved,
+  cloneRunStateDocument,
+  emptyRunStateDocument,
+  planAbortStep,
+  planCommitStep,
+  planReconcileReservation,
+  planRecoverReservations,
+  planRenewReservation,
+  planReserveStep,
+  planSettleReservation,
+  sortStepReceipts,
+  type RunStateDocument,
+} from './run-state-transitions.js';
 
 export interface RunSessionTotals {
   committedSteps: number;
@@ -128,10 +146,32 @@ export interface RunMandateUsage {
   status: 'reserved' | 'committed' | 'aborted' | 'unknown';
 }
 
+export interface RunMandateUsageEntry {
+  reservationId: string;
+  mandateId: string;
+  count: number;
+  amount?: string;
+  status: 'reserved' | 'committed' | 'aborted' | 'unknown';
+  /** Reservation timestamp used for mandate usage windows. */
+  reservedAt: number;
+}
+
+/** Mandate ceiling enforced atomically with a run-state reservation (SIM-5). */
+export interface RunMandateUsageLimit {
+  mandateId: string;
+  usageLimit: UsageLimit;
+}
+
 export interface RunStateStore {
   createRun(snapshot: RunStateSnapshot): Promise<void>;
   getRun(runId: string): Promise<RunStateSnapshot | undefined>;
-  reserveStep(reservation: RunReservation): Promise<void>;
+  /**
+   * Reserve a run step. When `limits` are supplied, mandate usage
+   * (committed + reserved + outcome-unknown, across all runs) is checked in
+   * the same atomic section as the reservation. Exceeding a limit rejects
+   * with `GrantUsageLimitExceededError` and leaves no reservation behind.
+   */
+  reserveStep(reservation: RunReservation, limits?: RunMandateUsageLimit[]): Promise<void>;
   commitStep(reservationId: string, receipt: RunStepReceipt): Promise<void>;
   abortStep(reservationId: string, reason: string): Promise<void>;
   getReservation(reservationId: string): Promise<RunReservation | undefined>;
@@ -169,6 +209,12 @@ export interface RunStateStore {
   renewReservation(reservationId: string, extendsTo: number, now?: number): Promise<void>;
   /** Per-mandate reserved/actual usage rows for ledger assertions. */
   getMandateUsage(reservationId: string): Promise<RunMandateUsage[]>;
+  /**
+   * All mandate usage rows for a mandate across every run (committed,
+   * reserved, aborted and outcome-unknown). Used for mandate-wide snapshots
+   * and ceilings — a mandate is not scoped to one run.
+   */
+  listMandateUsage(mandateId: string): Promise<RunMandateUsageEntry[]>;
 }
 
 export type ReservationSettlementOutcome = 'completed' | 'definitely-not-executed';
@@ -187,135 +233,187 @@ export interface MemoryRunStateStoreOptions {
   now?: () => number;
 }
 
+const MEMORY_STATE_KEY = 'totem:agent-policy:run-state:v1';
+
+function mandateUsageEntriesFromDocument(doc: RunStateDocument, mandateId: string): RunMandateUsageEntry[] {
+  const out: RunMandateUsageEntry[] = [];
+  for (const [reservationId, rows] of Object.entries(doc.mandateUsage)) {
+    const reservation = doc.reservations[reservationId];
+    for (const row of rows) {
+      if (row.mandateId !== mandateId) continue;
+      out.push({
+        reservationId,
+        mandateId: row.mandateId,
+        count: row.count,
+        ...(row.amount !== undefined ? { amount: row.amount } : {}),
+        status: row.status,
+        reservedAt: reservation?.reservedAt ?? 0,
+      });
+    }
+  }
+  return out.sort((a, b) => a.reservedAt - b.reservedAt || a.reservationId.localeCompare(b.reservationId));
+}
+
+function setUsageStatusInDocument(
+  doc: RunStateDocument,
+  reservationId: string,
+  status: RunMandateUsage['status'],
+): void {
+  const rows = doc.mandateUsage[reservationId];
+  if (!rows) throw new Error(`reservation ${reservationId} has no mandate usage rows`);
+  doc.mandateUsage[reservationId] = rows.map((u) => ({ ...u, status }));
+}
+
+/**
+ * In-memory run-state authority persisted through `@totemsdk/storage`'s
+ * `MemoryStore`. Every mutation is an atomic `conditionalUpdate` over the
+ * canonical `RunStateDocument`, and all transition rules come from the shared
+ * planner module used by `SqliteRunStateStore` (SIM-7).
+ */
 export class MemoryRunStateStore implements RunStateStore {
-  private readonly runs = new Map<string, RunStateSnapshot>();
-  private readonly reservations = new Map<string, RunReservation>();
-  private readonly receipts = new Map<string, RunStepReceipt>();
-  private readonly mandateUsage = new Map<string, RunMandateUsage[]>();
+  private readonly store: MemoryStore;
   private readonly now: () => number;
 
   constructor(options?: MemoryRunStateStoreOptions) {
+    this.store = new MemoryStore();
     this.now = options?.now ?? (() => Date.now());
   }
 
+  private async mutate<T>(mutator: (doc: RunStateDocument) => T): Promise<T> {
+    let result!: T;
+    await this.store.conditionalUpdate<RunStateDocument>(MEMORY_STATE_KEY, (current) => {
+      const doc = current ? cloneRunStateDocument(current) : emptyRunStateDocument();
+      result = mutator(doc);
+      return { next: doc };
+    });
+    return result;
+  }
+
+  private async readDocument(): Promise<RunStateDocument | undefined> {
+    return (await this.store.get<RunStateDocument>(MEMORY_STATE_KEY)) ?? undefined;
+  }
+
   async createRun(snapshot: RunStateSnapshot): Promise<void> {
-    if (this.runs.has(snapshot.runId)) {
-      throw new Error(`run ${snapshot.runId} already exists`);
-    }
-    this.runs.set(snapshot.runId, snapshot);
+    await this.mutate((doc) => {
+      if (doc.runs[snapshot.runId]) throw new Error(`run ${snapshot.runId} already exists`);
+      doc.runs[snapshot.runId] = structuredClone(snapshot);
+    });
   }
 
   async getRun(runId: string): Promise<RunStateSnapshot | undefined> {
-    return this.runs.get(runId);
+    const doc = await this.readDocument();
+    const run = doc?.runs[runId];
+    return run ? structuredClone(run) : undefined;
   }
 
-  async reserveStep(reservation: RunReservation): Promise<void> {
-    const existing = this.reservations.get(reservation.reservationId);
-    if (existing && existing.status === 'reserved') return;
-    this.reservations.set(reservation.reservationId, reservation);
-    this.mandateUsage.set(
-      reservation.reservationId,
-      (reservation.usageDeltas ?? []).map((u) => ({
-        mandateId: u.mandateId,
-        count: u.delta.count,
-        ...(u.delta.amount !== undefined ? { amount: u.delta.amount } : {}),
-        status: 'reserved' as const,
-      })),
-    );
-    const run = this.runs.get(reservation.runId);
-    if (run) {
-      run.totals.reservedSteps += 1;
-    }
+  async reserveStep(reservation: RunReservation, limits?: RunMandateUsageLimit[]): Promise<void> {
+    await this.mutate((doc) => {
+      const existing = doc.reservations[reservation.reservationId];
+      const plan = planReserveStep(
+        reservation,
+        existing?.status,
+        limits,
+        (mandateId) => mandateUsageEntriesFromDocument(doc, mandateId),
+      );
+      if (plan.kind === 'noop') return;
+      doc.reservations[reservation.reservationId] = structuredClone(reservation);
+      doc.mandateUsage[reservation.reservationId] = plan.usageRows;
+      const run = doc.runs[reservation.runId];
+      if (run) bumpReserved(run.totals);
+    });
   }
 
   async commitStep(reservationId: string, receipt: RunStepReceipt): Promise<void> {
-    const res = this.reservations.get(reservationId);
-    if (!res) throw new Error(`reservation ${reservationId} not found`);
-    if (res.status !== 'reserved') throw new Error(`reservation ${reservationId} is in status '${res.status}'`);
-    if (this.now() > res.expiresAt) {
-      // Conservative: an expired, unsettled reservation is outcome-unknown.
-      // Its budget stays HELD until the host reconciles it explicitly.
-      res.status = 'unknown';
-      throw new Error(`reservation ${reservationId} has expired`);
-    }
-    res.status = 'committed';
-    res.receipt = receipt;
-    this.receipts.set(reservationId, receipt);
-    // RFC-022-A A21: the mandate usage row follows the reservation transition
-    // in both authorities (SQLite already did this).
-    this.setMandateUsageStatus(reservationId, 'committed');
-
-    const run = this.runs.get(res.runId);
-    if (run) {
-      run.totals.committedSteps += 1;
-      run.totals.reservedSteps = Math.max(0, run.totals.reservedSteps - 1);
-      // Fold verified step effects into run totals.
-      for (const s of receipt.effects?.spends ?? []) {
-        run.totals.spentByToken[s.tokenId] = accumulate(run.totals.spentByToken[s.tokenId], s.amount);
+    let expiryError: string | undefined;
+    await this.mutate((doc) => {
+      const reservation = doc.reservations[reservationId];
+      if (!reservation) throw new Error(`reservation ${reservationId} not found`);
+      const plan = planCommitStep(reservation, receipt, this.now());
+      if (plan.kind === 'expired') {
+        reservation.status = plan.reservationPatch.status;
+        reservation.abortReason = plan.reservationPatch.abortReason;
+        setUsageStatusInDocument(doc, reservationId, plan.mandateUsageStatus);
+        expiryError = plan.error;
+        return;
       }
-      for (const f of receipt.effects?.fees ?? []) {
-        run.totals.feesByToken[f.tokenId] = accumulate(run.totals.feesByToken[f.tokenId], f.amount);
-      }
-      for (const c of receipt.effects?.channels ?? []) {
-        run.totals.outstandingByToken[c.channelId] = accumulate(run.totals.outstandingByToken[c.channelId], '0');
-      }
-    }
+      reservation.status = plan.reservationPatch.status;
+      reservation.receipt = plan.reservationPatch.receipt;
+      doc.receipts[reservationId] = receipt;
+      setUsageStatusInDocument(doc, reservationId, plan.mandateUsageStatus);
+      const run = doc.runs[reservation.runId];
+      if (run) applyCommittedTotals(run.totals, receipt.effects);
+    });
+    if (expiryError) throw new Error(expiryError);
   }
 
   async abortStep(reservationId: string, reason: string): Promise<void> {
-    const res = this.reservations.get(reservationId);
-    if (!res) throw new Error(`reservation ${reservationId} not found`);
-    if (res.status !== 'reserved') return;
-    res.status = 'aborted';
-    res.abortReason = reason;
-    this.setMandateUsageStatus(reservationId, 'aborted');
-    const run = this.runs.get(res.runId);
-    if (run) {
-      run.totals.abortedSteps += 1;
-      run.totals.reservedSteps = Math.max(0, run.totals.reservedSteps - 1);
-    }
+    await this.mutate((doc) => {
+      const reservation = doc.reservations[reservationId];
+      if (!reservation) throw new Error(`reservation ${reservationId} not found`);
+      const plan = planAbortStep(reservation, reason);
+      if (plan.kind === 'noop') return;
+      reservation.status = plan.reservationPatch.status;
+      reservation.abortReason = plan.reservationPatch.abortReason;
+      setUsageStatusInDocument(doc, reservationId, plan.mandateUsageStatus);
+      const run = doc.runs[reservation.runId];
+      if (run) bumpAborted(run.totals);
+    });
   }
 
   async getReservation(reservationId: string): Promise<RunReservation | undefined> {
-    return this.reservations.get(reservationId);
+    const doc = await this.readDocument();
+    const reservation = doc?.reservations[reservationId];
+    return reservation ? structuredClone(reservation) : undefined;
   }
 
   async getReceipt(reservationId: string): Promise<RunStepReceipt | undefined> {
-    return this.receipts.get(reservationId);
+    const doc = await this.readDocument();
+    const receipt = doc?.receipts[reservationId];
+    return receipt ? structuredClone(receipt) : undefined;
   }
 
   async listStepReceipts(runId: string): Promise<RunStepReceipt[]> {
+    const doc = await this.readDocument();
+    if (!doc) return [];
     const out: RunStepReceipt[] = [];
-    for (const r of this.reservations.values()) {
-      if (r.runId === runId && r.status === 'committed' && r.receipt) out.push(r.receipt);
+    for (const reservation of Object.values(doc.reservations)) {
+      if (reservation.runId === runId && reservation.status === 'committed' && reservation.receipt) {
+        out.push(structuredClone(reservation.receipt));
+      }
     }
-    return out.sort((a, b) => a.committedAt - b.committedAt);
+    return sortStepReceipts(out);
   }
 
   async checkNonce(runId: string, nonce: string): Promise<boolean> {
-    const run = this.runs.get(runId);
-    if (!run) throw new Error(`run ${runId} not found`);
-    if (run.totals.usedNonces.includes(nonce)) return false;
-    run.totals.usedNonces.push(nonce);
-    return true;
+    return this.mutate((doc) => {
+      const run = doc.runs[runId];
+      if (!run) throw new Error(`run ${runId} not found`);
+      if (run.totals.usedNonces.includes(nonce)) return false;
+      run.totals.usedNonces.push(nonce);
+      return true;
+    });
   }
 
   async recoverReservations(runId?: string): Promise<OutOfBandReservation[]> {
-    const now = this.now();
-    const unsettled: OutOfBandReservation[] = [];
-    for (const res of this.reservations.values()) {
-      if (runId !== undefined && res.runId !== runId) continue;
-      if (res.status === 'reserved' && now > res.expiresAt) {
-        // Outcome-unknown — hold the budget until the host reconciles.
-        res.status = 'unknown';
-        this.setMandateUsageStatus(res.reservationId, 'unknown');
-        if (res.abortReason === undefined) res.abortReason = 'reservation expired';
+    return this.mutate((doc) => {
+      const items = Object.values(doc.reservations).map((reservation) => ({
+        reservationId: reservation.reservationId,
+        runId: reservation.runId,
+        stepId: reservation.stepId,
+        kind: 'run' as const,
+        status: reservation.status,
+        reservedAt: reservation.reservedAt,
+        expiresAt: reservation.expiresAt,
+      }));
+      const plan = planRecoverReservations(items, this.now(), runId);
+      for (const expired of plan.expired) {
+        const reservation = doc.reservations[expired.reservationId];
+        reservation.status = 'unknown';
+        if (reservation.abortReason === undefined) reservation.abortReason = expired.abortReason;
+        setUsageStatusInDocument(doc, expired.reservationId, expired.mandateUsageStatus);
       }
-      if (res.status === 'unknown') {
-        unsettled.push({ reservationId: res.reservationId, runId: res.runId, stepId: res.stepId, kind: 'run', reservedAt: res.reservedAt, expiresAt: res.expiresAt });
-      }
-    }
-    return unsettled;
+      return plan.outOfBand;
+    });
   }
 
   async reconcileReservation(
@@ -323,199 +421,79 @@ export class MemoryRunStateStore implements RunStateStore {
     outcome: ReservationSettlementOutcome,
     opts?: { receipt?: RunStepReceipt; reason?: string },
   ): Promise<void> {
-    const res = this.reservations.get(reservationId);
-    if (!res) throw new Error(`reservation ${reservationId} not found`);
-    if (res.status === 'reserved' && this.now() > res.expiresAt) {
-      res.status = 'unknown';
-    }
-    if (res.status !== 'unknown') throw new Error(`reservation ${reservationId} is in status '${res.status}' — only unsettled reservations reconcile`);
-
-    if (outcome === 'definitely-not-executed') {
-      res.status = 'aborted';
-      res.abortReason = opts?.reason ?? 'reconciled: definitely not executed';
-      this.setMandateUsageStatus(reservationId, 'aborted');
-      const run = this.runs.get(res.runId);
+    await this.mutate((doc) => {
+      const reservation = doc.reservations[reservationId];
+      if (!reservation) throw new Error(`reservation ${reservationId} not found`);
+      const plan = planReconcileReservation(reservation, outcome, opts, this.now());
+      reservation.status = plan.reservationPatch.status;
+      reservation.abortReason = plan.reservationPatch.abortReason;
+      if (plan.kind === 'completed') {
+        reservation.receipt = plan.receipt;
+        doc.receipts[reservationId] = plan.receipt;
+      }
+      setUsageStatusInDocument(doc, reservationId, plan.mandateUsageStatus);
+      const run = doc.runs[reservation.runId];
       if (run) {
-        run.totals.abortedSteps += 1;
-        run.totals.reservedSteps = Math.max(0, run.totals.reservedSteps - 1);
+        if (plan.runEffect === 'aborted') bumpAborted(run.totals);
+        else applyCommittedTotals(run.totals, plan.receipt.effects);
       }
-      return;
-    }
-
-    const receipt: RunStepReceipt = opts?.receipt ?? {
-      reservationId: res.reservationId,
-      runId: res.runId,
-      stepId: res.stepId,
-      actionDigest: res.actionDigest,
-      committedAt: this.now(),
-      mandateIds: res.mandateIds ?? [],
-      decisionIds: res.decisionIds ?? [],
-      effects: res.effects,
-      ...(res.evidence !== undefined ? { evidence: res.evidence } : {}),
-    };
-    res.status = 'committed';
-    res.receipt = receipt;
-    this.receipts.set(reservationId, receipt);
-    // RFC-022-A A21: the mandate usage row follows the reservation transition
-    // in both authorities (SQLite already did this).
-    this.setMandateUsageStatus(reservationId, 'committed');
-
-    const run = this.runs.get(res.runId);
-    if (run) {
-      run.totals.committedSteps += 1;
-      run.totals.reservedSteps = Math.max(0, run.totals.reservedSteps - 1);
-      for (const s of receipt.effects?.spends ?? []) {
-        run.totals.spentByToken[s.tokenId] = accumulate(run.totals.spentByToken[s.tokenId], s.amount);
-      }
-      for (const f of receipt.effects?.fees ?? []) {
-        run.totals.feesByToken[f.tokenId] = accumulate(run.totals.feesByToken[f.tokenId], f.amount);
-      }
-      for (const c of receipt.effects?.channels ?? []) {
-        run.totals.outstandingByToken[c.channelId] = accumulate(run.totals.outstandingByToken[c.channelId], '0');
-      }
-    }
+    });
   }
 
   async settleReservation(instruction: SettlementInstructionV1): Promise<RunStepReceipt> {
-    const res = this.reservations.get(instruction.reservationId);
-    if (!res) throw new Error(`reservation ${instruction.reservationId} not found`);
-
-    // Idempotent replay: the same settlement id returns the persisted receipt.
-    if (res.receipt?.settlementId === instruction.settlementId) return res.receipt;
-    if (res.status === 'committed' || res.status === 'aborted') {
-      throw new Error(
-        `reservation ${instruction.reservationId} is already settled; conflicting settlement ${instruction.settlementId}`,
-      );
-    }
-
-    // A terminal event after TTL is still settleable through this recovery path.
-    if (res.status === 'reserved' && this.now() > res.expiresAt) {
-      res.status = 'unknown';
-      res.abortReason = 'reservation expired';
-    }
-
-    assertSettlementInstruction(instruction, res.effects, res.usageDeltas ?? []);
-
-    const reserved = sumReservedUsage(res.usageDeltas);
-    const actualUsage = instruction.actual
-      ? sumReservedUsage(instruction.actual.mandateUsage.map((u) => ({
-        mandateId: u.mandateId,
-        delta: { count: u.count, ...(u.amount !== undefined ? { amount: u.amount } : {}) },
-      })))
-      : undefined;
-    const released = instruction.disposition === 'commit-reserved'
-      ? (reserved.amount !== undefined ? { count: 0, amount: '0' } : { count: 0 })
-      : releasedUsage(reserved, actualUsage);
-
-    const effects = instruction.disposition === 'release-nonexecution'
-      ? { spends: [], fees: [], channels: [] }
-      : instruction.disposition === 'commit-reserved'
-        ? res.effects
-        : {
-          spends: instruction.actual?.spends ?? [],
-          ...(instruction.actual?.fees !== undefined ? { fees: instruction.actual.fees } : {}),
-          channels: [],
-        };
-
-    const receipt: RunStepReceipt = {
-      reservationId: res.reservationId,
-      runId: res.runId,
-      stepId: res.stepId,
-      actionDigest: res.actionDigest,
-      committedAt: this.now(),
-      mandateIds: res.mandateIds ?? [],
-      decisionIds: res.decisionIds ?? [],
-      effects,
-      ...(res.evidence !== undefined ? { evidence: res.evidence } : {}),
-      settlementId: instruction.settlementId,
-      dispatchState: instruction.dispatchState,
-      terminalOutcome: instruction.terminalOutcome,
-      ...(instruction.actual !== undefined ? { actualConsumption: instruction.actual } : {}),
-      reservedUsage: reserved,
-      releasedUsage: released,
-    };
-
-    res.receipt = receipt;
-    res.settlementId = instruction.settlementId;
-    res.dispatchState = instruction.dispatchState;
-    res.terminalOutcome = instruction.terminalOutcome;
-    if (instruction.actual !== undefined) res.actualConsumption = instruction.actual;
-    this.receipts.set(res.reservationId, receipt);
-
-    const run = this.runs.get(res.runId);
-    if (instruction.disposition === 'release-nonexecution') {
-      res.status = 'aborted';
-      res.abortReason = `settled: ${instruction.terminalOutcome} (not dispatched)`;
+    return this.mutate((doc) => {
+      const reservation = doc.reservations[instruction.reservationId];
+      if (!reservation) throw new Error(`reservation ${instruction.reservationId} not found`);
+      const existingRows = doc.mandateUsage[instruction.reservationId] ?? [];
+      const plan = planSettleReservation(reservation, existingRows, instruction, this.now());
+      if (plan.kind === 'replay') return plan.receipt;
+      const patch = plan.reservationPatch;
+      reservation.status = patch.status;
+      reservation.receipt = patch.receipt;
+      reservation.settlementId = patch.settlementId;
+      reservation.dispatchState = patch.dispatchState;
+      reservation.terminalOutcome = patch.terminalOutcome;
+      if (patch.actualConsumption !== undefined) reservation.actualConsumption = patch.actualConsumption;
+      if (patch.abortReason !== undefined) reservation.abortReason = patch.abortReason;
+      else delete reservation.abortReason;
+      doc.receipts[instruction.reservationId] = plan.receipt;
+      doc.mandateUsage[instruction.reservationId] = plan.mandateUsageRows.map((u) => ({ ...u }));
+      const run = doc.runs[reservation.runId];
       if (run) {
-        run.totals.abortedSteps += 1;
-        run.totals.reservedSteps = Math.max(0, run.totals.reservedSteps - 1);
+        if (plan.runEffect === 'aborted') bumpAborted(run.totals);
+        else applyCommittedTotals(run.totals, plan.receipt.effects);
       }
-      this.mandateUsage.set(res.reservationId, (this.mandateUsage.get(res.reservationId) ?? [])
-        .map((u) => ({ ...u, status: 'aborted' as const })));
-    } else {
-      res.status = 'committed';
-      if (run) {
-        run.totals.committedSteps += 1;
-        run.totals.reservedSteps = Math.max(0, run.totals.reservedSteps - 1);
-        for (const s of receipt.effects?.spends ?? []) {
-          run.totals.spentByToken[s.tokenId] = accumulate(run.totals.spentByToken[s.tokenId], s.amount);
-        }
-        for (const f of receipt.effects?.fees ?? []) {
-          run.totals.feesByToken[f.tokenId] = accumulate(run.totals.feesByToken[f.tokenId], f.amount);
-        }
-        for (const c of receipt.effects?.channels ?? []) {
-          run.totals.outstandingByToken[c.channelId] = accumulate(run.totals.outstandingByToken[c.channelId], '0');
-        }
-      }
-      const actualByMandate = new Map((instruction.actual?.mandateUsage ?? []).map((u) => [u.mandateId, u]));
-      this.mandateUsage.set(res.reservationId, (this.mandateUsage.get(res.reservationId) ?? [])
-        .map((u) => {
-          if (instruction.disposition === 'commit-reserved') {
-            return { ...u, status: 'committed' as const };
-          }
-          const actual = actualByMandate.get(u.mandateId);
-          return {
-            mandateId: u.mandateId,
-            count: actual?.count ?? 0,
-            ...(actual?.amount !== undefined ? { amount: actual.amount } : {}),
-            status: 'committed' as const,
-          };
-        }));
-    }
-
-    return receipt;
+      return plan.receipt;
+    });
   }
 
   async renewReservation(reservationId: string, extendsTo: number, now: number = this.now()): Promise<void> {
-    const res = this.reservations.get(reservationId);
-    if (!res) throw new Error(`reservation ${reservationId} not found`);
-    if (res.status !== 'reserved') {
-      throw new Error(`reservation ${reservationId} is in status '${res.status}' — only reserved leases renew`);
-    }
-    if (now > res.expiresAt) {
-      res.status = 'unknown';
-      throw new Error(`reservation ${reservationId} has expired and requires reconciliation, not renewal`);
-    }
-    if (!Number.isFinite(extendsTo) || extendsTo <= res.expiresAt) {
-      throw new Error(`reservation ${reservationId} renewal must extend past ${res.expiresAt}`);
-    }
-    res.expiresAt = extendsTo;
+    let expiryError: string | undefined;
+    await this.mutate((doc) => {
+      const reservation = doc.reservations[reservationId];
+      if (!reservation) throw new Error(`reservation ${reservationId} not found`);
+      const plan = planRenewReservation(reservation, extendsTo, now);
+      if (plan.kind === 'expired') {
+        reservation.status = plan.reservationPatch.status;
+        reservation.abortReason = plan.reservationPatch.abortReason;
+        setUsageStatusInDocument(doc, reservationId, plan.mandateUsageStatus);
+        expiryError = plan.error;
+        return;
+      }
+      reservation.expiresAt = plan.expiresAt;
+    });
+    if (expiryError) throw new Error(expiryError);
   }
 
   async getMandateUsage(reservationId: string): Promise<RunMandateUsage[]> {
-    return (this.mandateUsage.get(reservationId) ?? []).map((u) => ({ ...u }));
+    const doc = await this.readDocument();
+    return (doc?.mandateUsage[reservationId] ?? []).map((u) => ({ ...u }));
   }
 
-  /** Keep the mandate usage row in lock-step with its reservation. */
-  private setMandateUsageStatus(
-    reservationId: string,
-    status: RunMandateUsage['status'],
-  ): void {
-    const rows = this.mandateUsage.get(reservationId);
-    if (!rows) {
-      throw new Error(`reservation ${reservationId} has no mandate usage rows`);
-    }
-    this.mandateUsage.set(reservationId, rows.map((u) => ({ ...u, status })));
+  async listMandateUsage(mandateId: string): Promise<RunMandateUsageEntry[]> {
+    const doc = await this.readDocument();
+    if (!doc) return [];
+    return mandateUsageEntriesFromDocument(doc, mandateId);
   }
 }
 

@@ -85,6 +85,74 @@ export function isReconcilableOperationStatus(status: OperationStatus): boolean 
   return status === 'unknown' || status === 'accepted' || status === 'running' || status === 'reconciling';
 }
 
+const NON_TERMINAL_NEXT: Record<string, ReadonlySet<OperationStatus>> = {
+  'in-flight': new Set([
+    'accepted', 'running', 'reconciling', 'unknown',
+    'confirmed', 'failed', 'aborted', 'safe-stated', 'suppressed', 'requires-reset',
+  ]),
+  accepted: new Set([
+    'accepted', 'running', 'reconciling', 'unknown',
+    'confirmed', 'failed', 'aborted', 'safe-stated', 'suppressed', 'requires-reset',
+  ]),
+  running: new Set([
+    'running', 'accepted', 'reconciling', 'unknown',
+    'confirmed', 'failed', 'aborted', 'safe-stated', 'suppressed', 'requires-reset',
+  ]),
+  reconciling: new Set([
+    'reconciling', 'accepted', 'running', 'unknown',
+    'confirmed', 'failed', 'aborted', 'safe-stated', 'suppressed', 'requires-reset',
+  ]),
+  unknown: new Set([
+    'unknown', 'accepted', 'running', 'reconciling',
+    'confirmed', 'failed', 'aborted', 'safe-stated', 'suppressed', 'requires-reset',
+  ]),
+};
+
+/**
+ * Legal lifecycle transition (SIM-6): terminal states are absorbing; an
+ * in-flight operation cannot regress back to in-flight; unknown/reconciling
+ * stay reconcilable until a terminal outcome is established.
+ */
+export function isLegalOperationTransition(from: OperationStatus, to: OperationStatus): boolean {
+  if (isTerminalOperationStatus(from)) return false;
+  return NON_TERMINAL_NEXT[from]?.has(to) ?? false;
+}
+
+/**
+ * Validate an update against the existing durable record (SIM-6). Ownership,
+ * operation identity, proposal binding and the first prepared-command binding
+ * are immutable; terminal records cannot be rewritten; timestamps and attempt
+ * counts cannot move backwards.
+ */
+export function validateOperationTransition(
+  current: DeviceOperationRecord,
+  next: DeviceOperationRecord,
+): string | undefined {
+  if (current.operationId !== next.operationId) return 'operationId is immutable';
+  if (current.proposalId !== next.proposalId) return 'proposalId is immutable';
+  if (current.reservationId !== next.reservationId) {
+    return current.reservationId === undefined
+      ? 'legacy ownerless operation cannot acquire a reservation owner'
+      : 'reservation ownership is immutable';
+  }
+  if (current.preparedCommandHash !== undefined && next.preparedCommandHash !== current.preparedCommandHash) {
+    return 'prepared-command binding is immutable';
+  }
+  if (!isLegalOperationTransition(current.status, next.status)) {
+    return `illegal operation transition '${current.status}' -> '${next.status}'`;
+  }
+  if (!Number.isFinite(next.updatedAt) || next.updatedAt < current.updatedAt) {
+    return 'stale operation update';
+  }
+  if (next.attempts < current.attempts || !Number.isInteger(next.attempts) || next.attempts < 0) {
+    return 'attempts cannot move backwards';
+  }
+  if (current.cancelRequested === true && next.cancelRequested !== true) {
+    return 'cancelRequested cannot be cleared';
+  }
+  return undefined;
+}
+
 export interface DurableDeviceOperationStoreOptions {
   readonly namespace?: string;
   readonly requireAckMode?: WriteAckMode;
@@ -132,7 +200,9 @@ export function createDurableDeviceOperationStore(
     async transitionOperation(next) {
       let transitioned = false;
       await snapshots.mutate((state) => {
-        if (!state.operations[next.operationId]) return state;
+        const current = state.operations[next.operationId];
+        if (!current) return state;
+        if (validateOperationTransition(current, next) !== undefined) return state;
         transitioned = true;
         return { ...state, operations: { ...state.operations, [next.operationId]: next } };
       });

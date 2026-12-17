@@ -140,6 +140,67 @@ describe.each(CASES)('RunStateStore conformance — $name', ({ create, close }) 
     }
   });
 
+  it('orders committed receipts identically by commit time (SIM-7)', async () => {
+    const clock = { t: 1_000 };
+    const store = create(() => clock.t);
+    try {
+      await store.createRun(snapshot(RUN_ID));
+      const first = reservation('res-order-a', 1_000);
+      const second = reservation('res-order-b', 1_010);
+      await store.reserveStep(first);
+      await store.reserveStep(second);
+      // Commit the later reservation first; its receipt has the later commit time
+      // only if committed last, so exercise out-of-order commit timestamps.
+      await store.commitStep(first.reservationId, { ...receipt(first.reservationId), committedAt: 5_000 });
+      await store.commitStep(second.reservationId, { ...receipt(second.reservationId), committedAt: 2_000 });
+      const listed = await store.listStepReceipts(RUN_ID);
+      expect(listed.map((r) => r.reservationId)).toEqual([second.reservationId, first.reservationId]);
+    } finally {
+      close?.(store);
+    }
+  });
+
+  it('keeps reservation and mandate usage unknown on a direct commit after expiry (SIM-7)', async () => {
+    const clock = { t: 1_000 };
+    const store = create(() => clock.t);
+    try {
+      await store.createRun(snapshot(RUN_ID));
+      const res = reservation('res-direct-expire', clock.t, 100);
+      await store.reserveStep(res);
+
+      clock.t = 10_000;
+      await expect(store.commitStep(res.reservationId, receipt(res.reservationId))).rejects.toThrow(/expired/);
+      expect((await store.getReservation(res.reservationId))?.status).toBe('unknown');
+      expect(await store.getMandateUsage(res.reservationId)).toEqual([
+        { mandateId: MANDATE_ID, count: 1, amount: '100', status: 'unknown' },
+      ]);
+      const run = await store.getRun(RUN_ID);
+      expect(run?.totals.reservedSteps).toBe(1);
+      expect(run?.totals.committedSteps).toBe(0);
+    } finally {
+      close?.(store);
+    }
+  });
+
+  it('keeps reservation and mandate usage unknown on an expired renewal (SIM-7)', async () => {
+    const clock = { t: 1_000 };
+    const store = create(() => clock.t);
+    try {
+      await store.createRun(snapshot(RUN_ID));
+      const res = reservation('res-renew-expire', clock.t, 100);
+      await store.reserveStep(res);
+
+      clock.t = 10_000;
+      await expect(store.renewReservation(res.reservationId, 20_000, clock.t)).rejects.toThrow(/expired/);
+      expect((await store.getReservation(res.reservationId))?.status).toBe('unknown');
+      expect(await store.getMandateUsage(res.reservationId)).toEqual([
+        { mandateId: MANDATE_ID, count: 1, amount: '100', status: 'unknown' },
+      ]);
+    } finally {
+      close?.(store);
+    }
+  });
+
   it('keeps an expired reservation unknown until reconciliation', async () => {
     const clock = { t: 1_000 };
     const store = create(() => clock.t);

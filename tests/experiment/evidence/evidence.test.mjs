@@ -8,7 +8,15 @@
  */
 
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -19,16 +27,30 @@ import {
   verifyEpisodeEntries,
 } from '../../../packages/experience/dist/index.js';
 import { RNG_ALGORITHM } from '../lib/rng.mjs';
-import { PLAN } from '../queue/reference.mjs';
-import { BUNDLE_SCHEMA, verifyBundle } from '../lib/evidence.mjs';
-import { REPO_ROOT } from '../lib/evidence.mjs';
+import { ACCEPTANCE, PLAN, evaluateAcceptance } from '../queue/reference.mjs';
+import {
+  BUNDLE_SCHEMA,
+  REPO_ROOT,
+  VERIFICATION_STATUS,
+  classifyVerification,
+  packageBuildState,
+  verifyBundle,
+} from '../lib/evidence.mjs';
 import {
   canonicalArtifactDigest,
   canonicalBytes,
   createEvidenceArtifactStore,
+  verifyExecutedArtifacts,
   verifyModelArtifacts,
 } from '../lib/artifacts.mjs';
-import { JOURNAL_ID, MODEL_FILES, SESSION_ID, buildReferenceEvidence } from '../lib/reference-experiment.mjs';
+import {
+  BUILD_ENTRY_FILES,
+  JOURNAL_ID,
+  MODEL_FILES,
+  SESSION_ID,
+  buildReferenceEvidence,
+  collectExecutedInputIds,
+} from '../lib/reference-experiment.mjs';
 
 test('a composed evidence bundle verifies', async () => {
   const { bundle } = await buildReferenceEvidence();
@@ -206,4 +228,176 @@ test('synthetic records cannot be re-sealed as real', async () => {
   assert.equal(result.valid, false);
   assert.ok(result.reasons.includes('EPISODE_NOT_SYNTHETIC'));
   assert.ok(result.reasons.some((r) => r.startsWith('ACTIVITY_ENVIRONMENT_MISMATCH')));
+});
+
+// ── SIM-8 / SIM-9: portable evidence, containment, provenance ──────────────
+
+test('SIM-9 the manifest commits to the complete executed implementation', async () => {
+  const { bundle } = await buildReferenceEvidence();
+  const ids = bundle.manifest.executedArtifacts.map((entry) => entry.id);
+  for (const required of [
+    'tests/experiment/lib/mmc.mjs',
+    'tests/experiment/lib/erlang.mjs',
+    'tests/experiment/lib/rng.mjs',
+    'tests/experiment/lib/stats.mjs',
+    'tests/experiment/lib/device.mjs',
+    'tests/experiment/lib/harness.mjs',
+    'tests/experiment/lib/sdk-native.mjs',
+    'tests/experiment/queue/reference.mjs',
+    ...BUILD_ENTRY_FILES,
+    'packages/core-wasm/pkg-web/totemsdk_core_wasm.js',
+    'packages/core-wasm/pkg-web/totemsdk_core_wasm_bg.wasm',
+    'pnpm-lock.yaml',
+  ]) {
+    assert.ok(ids.includes(required), `executedArtifacts must include ${required}`);
+  }
+  for (const id of MODEL_FILES) {
+    assert.ok(bundle.manifest.models.some((m) => m.id === id), `models must include ${id}`);
+  }
+  // The runnable transitive dependency closure is larger than the entry list.
+  assert.ok(ids.length > BUILD_ENTRY_FILES.length);
+  assert.ok(collectExecutedInputIds().length >= ids.length - MODEL_FILES.length);
+  assert.equal(bundle.manifest.provenance.sourceRevision, bundle.manifest.sourceRevision);
+  assert.ok(bundle.manifest.provenance.sourceRevision.length >= 7);
+  assert.equal(typeof bundle.manifest.provenance.workingTreeDirty, 'boolean');
+  assert.ok(Array.isArray(bundle.manifest.provenance.dirtyExecutedInputs));
+  assert.ok(Array.isArray(bundle.manifest.provenance.staleDist));
+  assert.equal(typeof bundle.manifest.dependencies['@totemsdk/act-core'], 'string');
+  assert.equal(typeof bundle.manifest.dependencies['@totemsdk/decision'], 'string');
+});
+
+test('SIM-8 portable bundle verifies embedded bytes away from the repository', async () => {
+  const { bundle } = await buildReferenceEvidence();
+  assert.ok(Array.isArray(bundle.artifacts));
+  assert.equal(bundle.artifacts.length, bundle.manifest.executedArtifacts.length);
+
+  const missingRoot = join(tmpdir(), `totem-no-such-repo-${Date.now()}`);
+  const models = await verifyModelArtifacts(missingRoot, bundle.manifest.models, bundle.artifacts);
+  assert.deepEqual(models.mismatches, []);
+  assert.deepEqual(models.unavailable, []);
+  assert.deepEqual(models.rejected, []);
+
+  const executed = await verifyExecutedArtifacts(missingRoot, bundle.manifest.executedArtifacts, bundle.artifacts);
+  assert.deepEqual(executed.mismatches, []);
+  assert.deepEqual(executed.unavailable, []);
+  assert.deepEqual(executed.rejected, []);
+
+  const assessment = classifyVerification({
+    structural: verifyBundle(bundle),
+    models,
+    executed,
+    manifest: bundle.manifest,
+  });
+  assert.equal(assessment.status, VERIFICATION_STATUS.VALID_COMPLETE);
+  assert.equal(assessment.valid, true);
+  assert.equal(assessment.complete, true);
+});
+
+test('SIM-8 missing embedded artifact content is incomplete, never valid', async () => {
+  const { bundle } = await buildReferenceEvidence();
+  const tampered = structuredClone(bundle);
+  const index = tampered.artifacts.findIndex((a) => a.id === 'tests/experiment/lib/rng.mjs');
+  assert.ok(index >= 0);
+  tampered.artifacts.splice(index, 1);
+
+  const structural = verifyBundle(tampered);
+  assert.equal(structural.valid, true, 'structural commitment remains internally consistent');
+  const models = await verifyModelArtifacts('/nonexistent', tampered.manifest.models, tampered.artifacts);
+  const executed = await verifyExecutedArtifacts('/nonexistent', tampered.manifest.executedArtifacts, tampered.artifacts);
+  assert.ok(models.unavailable.includes('tests/experiment/lib/rng.mjs'));
+  assert.ok(executed.unavailable.includes('tests/experiment/lib/rng.mjs'));
+  const assessment = classifyVerification({ structural, models, executed, manifest: tampered.manifest });
+  assert.equal(assessment.status, VERIFICATION_STATUS.INCOMPLETE);
+  assert.equal(assessment.valid, false);
+  assert.equal(assessment.complete, false);
+});
+
+test('SIM-8 tampered embedded artifact bytes are detected', async () => {
+  const { bundle } = await buildReferenceEvidence();
+  const tampered = structuredClone(bundle);
+  const art = tampered.artifacts.find((a) => a.id === 'tests/experiment/lib/rng.mjs');
+  const replacement = art.bytes[0] === 'A' ? 'B' : 'A';
+  art.bytes = replacement + art.bytes.slice(1);
+  const structural = verifyBundle(tampered);
+  assert.equal(structural.valid, false);
+  assert.ok(structural.reasons.includes('ARTIFACT_DIGEST_MISMATCH@tests/experiment/lib/rng.mjs'));
+});
+
+test('SIM-8 a bundle without executed provenance is classified unauthenticated', () => {
+  const assessment = classifyVerification({
+    structural: { valid: true, reasons: [] },
+    models: { mismatches: [], unavailable: [], rejected: [], verified: [] },
+    executed: { mismatches: [], unavailable: [], rejected: [], verified: [] },
+    manifest: { validation: { passed: true } },
+  });
+  assert.equal(assessment.status, VERIFICATION_STATUS.UNAUTHENTICATED);
+  assert.equal(assessment.valid, false);
+  assert.equal(assessment.authenticated, false);
+});
+
+test('SIM-8 artifact paths cannot escape the repository via traversal or symlinks', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'totem-artifact-root-'));
+  const outsideDir = mkdtempSync(join(tmpdir(), 'totem-artifact-outside-'));
+  try {
+    const outside = join(outsideDir, 'secret.txt');
+    writeFileSync(outside, 'outside bytes\n');
+    const { store, dispose } = createEvidenceArtifactStore();
+    let ref;
+    try {
+      const receipt = await store.put('experiment:model', readFileSync(outside));
+      ref = receipt.ref;
+    } finally {
+      dispose();
+    }
+
+    const traversal = await verifyModelArtifacts(root, [{ id: '../outside/secret.txt', ref }]);
+    assert.equal(traversal.mismatches.length, 0);
+    assert.ok(traversal.rejected.some((r) => r.reason === 'invalid-path'));
+    assert.ok(traversal.unavailable.includes('../outside/secret.txt'));
+
+    symlinkSync(outside, join(root, 'leak.txt'));
+    const linked = await verifyModelArtifacts(root, [{ id: 'leak.txt', ref }]);
+    assert.equal(linked.mismatches.length, 0);
+    assert.ok(linked.rejected.some((r) => r.reason === 'symlink'));
+    assert.ok(linked.unavailable.includes('leak.txt'));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(outsideDir, { recursive: true, force: true });
+  }
+});
+
+test('SIM-10 manifest validation uses the same authoritative acceptance verdict', async () => {
+  const { bundle, queue, acceptance } = await buildReferenceEvidence();
+  assert.deepEqual(bundle.manifest.validation.acceptance, ACCEPTANCE);
+  assert.deepEqual(bundle.manifest.validation.acceptanceVerdict, evaluateAcceptance(queue));
+  assert.deepEqual(bundle.manifest.validation.acceptanceVerdict, acceptance);
+  assert.equal(bundle.manifest.validation.passed, acceptance.passed);
+  assert.deepEqual(
+    Object.keys(acceptance.criteria).sort(),
+    ['absZ', 'relativeErrorOfMeanWait', 'relativeHalfWidth'],
+  );
+});
+
+test('SIM-9 packageBuildState detects stale dist output', () => {
+  const root = mkdtempSync(join(tmpdir(), 'totem-build-state-'));
+  try {
+    const srcDir = join(root, 'packages', 'agent-policy', 'src');
+    const distDir = join(root, 'packages', 'agent-policy', 'dist');
+    mkdirSync(srcDir, { recursive: true });
+    mkdirSync(distDir, { recursive: true });
+    const src = join(srcDir, 'index.ts');
+    const dist = join(distDir, 'index.js');
+    writeFileSync(src, 'export {};\n');
+    writeFileSync(dist, 'export {};\n');
+    const old = new Date(Date.now() - 60_000);
+    const recent = new Date();
+    utimesSync(src, old, old);
+    utimesSync(dist, recent, recent);
+    assert.deepEqual(packageBuildState(root, ['agent-policy']).staleDist, []);
+    utimesSync(src, recent, recent);
+    utimesSync(dist, old, old);
+    assert.deepEqual(packageBuildState(root, ['agent-policy']).staleDist, ['agent-policy']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
