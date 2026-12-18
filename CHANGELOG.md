@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — Omnia R4 and hardening release train (unreleased)
+
+- **Omnia R4 security remediation:** `omnia-host@0.18.0` enforces
+  control-plane authentication for mutating RPCs (including `getChannelState`)
+  and propagates payer financial limits through `payMultiHop`;
+  `omnia-router@0.9.0` keeps `RouteBinding` additive, preserves legacy
+  payment-request caps, adds payer limit attachment and Go payment-request
+  parity; `wots-lease@1.1.2` verifies personal-lease certificate binding and
+  removes unsupported Axia explicit-index capability; `lookup-node@0.4.3`
+  binds issued certificates to reservation fields; `omnia-pool@0.9.0` binds
+  withdrawal payouts and approvals to the position owner and pool operator.
+- **Invariant hardening:** `agent-policy@0.7.1` enforces mandate usage limits
+  atomically across memory and SQLite stores; `act-core@0.7.0` enforces durable
+  operation ownership and transition invariants; `edge@1.8.0` supplies trusted
+  execution context bound to the reservation.
+- **Multi-output funding:** `tx-builder@0.5.0` adds multi-recipient and
+  multi-token `buildFundedPayment`.
+- **Release metadata:** `governance@0.3.1`, `pubsub-transport@0.2.2`,
+  `stream-transport@0.2.3` carry documentation and package metadata updates.
+- **Dependency-range carriers:** `act-core`'s 0.x minor bump requires
+  `edge-ros2@0.3.2`, `act-training@0.1.2`, `edge-ocpp@0.2.2` and
+  `edge-mavlink@0.2.2`; `omnia-router`'s bump requires `connect@3.3.5` and
+  `omnia-relay@0.13.1`; `tx-builder`'s bump requires `omnia@3.0.0-rc.4`,
+  `omnia-factory@0.11.2`, `omnia-splice@0.5.2`, `recursive-mast@0.4.2`,
+  `statechain@0.3.5`, `vtxo@0.12.3` and `proof-anchor@0.1.1`.
+- Also includes the pending Beta releases `entity@0.2.1` and
+  `experience@0.4.1`.
+
 ### Changed — Experience and Entity promoted to Beta (2026-12-12)
 
 - `@totemsdk/experience@0.4.1` is **Beta**. Adds

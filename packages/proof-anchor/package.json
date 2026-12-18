@@ -1,6 +1,6 @@
 {
   "name": "@totemsdk/proof-anchor",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Durable proof anchoring: anchor intents, status journal and provider adapters for hosted and native Minima backends",
   "main": "dist/cjs/index.js",
   "types": "dist/cjs/index.d.ts",

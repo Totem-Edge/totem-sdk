@@ -1,6 +1,6 @@
 {
   "name": "@totemsdk/stream-transport",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Transport adapters for Totem SDK \u2014 IStreamTransport interface, NodeStream, WebSocket, WebRTC, Stdio, Hyperswarm, and in-memory transports",
   "main": "dist/cjs/index.js",
   "types": "dist/cjs/index.d.ts",

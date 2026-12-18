@@ -252,6 +252,16 @@
           "signature": "isReconcilableOperationStatus(status: OperationStatus): boolean",
           "doc": "`unknown` is an observation, not an irreversible terminal state: an\nunresolved operation must remain reconcilable (RFC-022 Amendment A §5)."
         },
+        "isLegalOperationTransition": {
+          "kind": "function",
+          "signature": "isLegalOperationTransition(from: OperationStatus, to: OperationStatus): boolean",
+          "doc": "Legal lifecycle transition (SIM-6): terminal states are absorbing; an\nin-flight operation cannot regress back to in-flight; unknown/reconciling\nstay reconcilable until a terminal outcome is established."
+        },
+        "validateOperationTransition": {
+          "kind": "function",
+          "signature": "validateOperationTransition(current: DeviceOperationRecord, next: DeviceOperationRecord): string | undefined",
+          "doc": "Validate an update against the existing durable record (SIM-6). Ownership,\noperation identity, proposal binding and the first prepared-command binding\nare immutable; terminal records cannot be rewritten; timestamps and attempt\ncounts cannot move backwards."
+        },
         "DeviceOperationStore": {
           "kind": "interface",
           "signature": "export interface DeviceOperationStore"
@@ -942,7 +952,7 @@
         "MemoryGrantUsageStore": {
           "kind": "class",
           "signature": "export class MemoryGrantUsageStore implements GrantUsageStore",
-          "doc": "In-memory `GrantUsageStore`. Atomic within a single process (single-threaded\nJS event loop), so concurrent steps observe a consistent budget. Swap for a\ndurable store (SQLite/Postgres) at the wallet boundary."
+          "doc": "In-memory `GrantUsageStore` persisted through `@totemsdk/storage`'s\n`MemoryStore` using atomic `conditionalUpdate` mutations. Every reservation,\ncommit, abort, recovery and settlement transition is a single critical\nsection in the storage adapter; there is no ad-hoc mutable map state."
         },
         "GrantUsageStore": {
           "kind": "interface",
@@ -994,7 +1004,8 @@
         },
         "MemoryRunStateStore": {
           "kind": "class",
-          "signature": "export class MemoryRunStateStore implements RunStateStore"
+          "signature": "export class MemoryRunStateStore implements RunStateStore",
+          "doc": "In-memory run-state authority persisted through `@totemsdk/storage`'s\n`MemoryStore`. Every mutation is an atomic `conditionalUpdate` over the\ncanonical `RunStateDocument`, and all transition rules come from the shared\nplanner module used by `SqliteRunStateStore` (SIM-7)."
         },
         "RunStateStore": {
           "kind": "interface",
@@ -1038,6 +1049,15 @@
         "RunMandateUsage": {
           "kind": "interface",
           "signature": "export interface RunMandateUsage"
+        },
+        "RunMandateUsageEntry": {
+          "kind": "interface",
+          "signature": "export interface RunMandateUsageEntry"
+        },
+        "RunMandateUsageLimit": {
+          "kind": "interface",
+          "signature": "export interface RunMandateUsageLimit",
+          "doc": "Mandate ceiling enforced atomically with a run-state reservation (SIM-5)."
         },
         "computeSettlementId": {
           "kind": "function",
@@ -5292,6 +5312,11 @@
         "EdgeActionRegistry": {
           "kind": "interface",
           "signature": "export interface EdgeActionRegistry"
+        },
+        "EdgeExecutionContext": {
+          "kind": "interface",
+          "signature": "export interface EdgeExecutionContext",
+          "doc": "RFC-022 Amendment A §3.2 — runtime-provided, trusted execution context.\n\nSupplied by `AgentEdgeRuntime` after authorization and reservation; never\ntaken from agent-supplied input. Definitions use `reservationId` to bind\ndurable operation identity (RFC-010 §6.6) to the reservation that owns it."
         },
         "createBuiltinActionDefinitions": {
           "kind": "function",
@@ -15071,8 +15096,8 @@
         },
         "approveWithdrawal": {
           "kind": "function",
-          "signature": "approveWithdrawal(intent: WithdrawalIntent, position: LiquidityPosition, registry: LiquidityBondRegistryState): { intent: WithdrawalIntent; registry: LiquidityBondRegistryState; }",
-          "doc": "Approve a withdrawal intent. Returns the approved intent and updated position."
+          "signature": "approveWithdrawal(intent: WithdrawalIntent, position: LiquidityPosition, registry: LiquidityBondRegistryState, approverAddress?: string): { intent: WithdrawalIntent; registry: LiquidityBondRegistryState; }",
+          "doc": "Approve a withdrawal intent. Returns the approved intent and updated position.\n\nWhen `approverAddress` is supplied it is recorded on the intent, so the\napproval is attributable rather than an anonymous state flip."
         },
         "executePoolPayout": {
           "kind": "function",
@@ -15631,6 +15656,16 @@
           "signature": "parseRateToScaled(rate: string): bigint",
           "doc": "Parse a decimal rate string to a scaled bigint (SCALE = 10^8).\n\"0.95\" → 95_000_000n, \"1.5\" → 150_000_000n, \"2\" → 200_000_000n."
         },
+        "MAX_HOP_FEE_RATE": {
+          "kind": "const",
+          "signature": "MAX_HOP_FEE_RATE = SCALE / 100n",
+          "doc": "Protocol ceiling for a single hop's fee, in SCALE units: 1%.\n\nA route's `feeRate` is supplied by the route provider (graph edge or a route\nresponse), so it cannot be trusted as-is. Without a ceiling a provider can\ncharge the payer an arbitrary multiple of the requested amount while the\nroute still validates. `addChannel` refuses an edge above this rate and the\nexecutor refuses a route hop above it, including a route that never came\nthrough graph admission."
+        },
+        "hopFee": {
+          "kind": "function",
+          "signature": "hopFee(amount: bigint, feeRate: bigint): bigint",
+          "doc": "Fee for a hop at `feeRate` (per SCALE) on `amount`, rounded down."
+        },
         "MAX_PROTOCOL_HOPS": {
           "kind": "const",
           "signature": "MAX_PROTOCOL_HOPS = 16",
@@ -15643,13 +15678,22 @@
         },
         "buildPaymentRequest": {
           "kind": "function",
-          "signature": "buildPaymentRequest(amount: bigint, tokenId: string, expiryBlock: bigint, description?: string): PaymentRequest",
-          "doc": "Generate a random 32-byte preimage, compute SHA3-256(preimage) as the\nhashlock, and return a PaymentRequest that is ready to share.\n\nThe returned PaymentRequest includes the `preimage` field so the payer\ncan call executeMultiHopPayment.  Strip `preimage` before forwarding the\nrequest to intermediaries.\n\nCompatible with Bare/Pear environments: uses globalThis.crypto.getRandomValues\n(Web Crypto API, available in Node ≥18, browsers, and Pear/Bare runtimes)."
+          "signature": "buildPaymentRequest(amount: bigint, tokenId: string, expiryBlock: bigint, description?: string, limits?: bigint | PaymentRequestLimits, legacyMaxInputAmount?: bigint): PaymentRequest"
         },
         "buildCrossTokenRequest": {
           "kind": "function",
-          "signature": "buildCrossTokenRequest(amountOut: bigint, tokenOut: string, expiryBlock: bigint, description?: string): PaymentRequest",
-          "doc": "Recipient-side variant: generates a payment request for the token they want\nto receive.  The API is identical to buildPaymentRequest — the distinction\nis conceptual (recipient generates hashlock; sender sources liquidity)."
+          "signature": "buildCrossTokenRequest(amountOut: bigint, tokenOut: string, expiryBlock: bigint, description?: string, limits?: bigint | PaymentRequestLimits, legacyMaxInputAmount?: bigint): PaymentRequest",
+          "doc": "Recipient-side variant: generates a payment request for the token they want\nto receive.  The API is identical to buildPaymentRequest — the distinction\nis conceptual (recipient generates hashlock; sender sources liquidity).\nOptional limits are accepted for callers that construct both sides; a payer\nreceiving an invoice should attach their own limits with `attachPaymentLimits`."
+        },
+        "attachPaymentLimits": {
+          "kind": "function",
+          "signature": "attachPaymentLimits(request: PaymentRequest, limits: PaymentRequestLimits): PaymentRequest",
+          "doc": "Attach payer-authorised financial limits to an existing (for example\nrecipient-created) request without changing its payment terms."
+        },
+        "PaymentRequestLimits": {
+          "kind": "interface",
+          "signature": "export interface PaymentRequestLimits",
+          "doc": "Generate a random 32-byte preimage, compute SHA3-256(preimage) as the\nhashlock, and return a PaymentRequest that is ready to share.\n\nThe returned PaymentRequest includes the `preimage` field so the payer\ncan call executeMultiHopPayment.  Strip `preimage` before forwarding the\nrequest to intermediaries.\n\nCompatible with Bare/Pear environments: uses globalThis.crypto.getRandomValues\n(Web Crypto API, available in Node ≥18, browsers, and Pear/Bare runtimes)."
         },
         "executeMultiHopPayment": {
           "kind": "function",
@@ -15693,6 +15737,15 @@
           "kind": "class",
           "signature": "export class PendingRefundError extends Error",
           "doc": "Raised when rollback could not release every HTLC (CAN-015)."
+        },
+        "planHopAmounts": {
+          "kind": "function",
+          "signature": "planHopAmounts(hops: RoutingHop[], amount: bigint, maxFee?: bigint): HopFeePlan"
+        },
+        "HopFeePlan": {
+          "kind": "type",
+          "signature": "export type HopFeePlan = | { ok: true",
+          "doc": "Per-hop lock amounts for a single-token route (OMN-FEE-BOUND).\n\nEach hop locks the payment plus the fees of the downstream intermediaries;\nthe fee for the final edge belongs to the recipient and is not charged. The\narithmetic used to take every `feeRate` verbatim from the supplied route, so\na route provider could set `feeRate = 5 * SCALE` and make the payer lock six\ntimes the requested amount while validation still passed (it only inspected\nthe last hop, whose downstream fee slice is always empty).\n\nEvery hop is now bounded by {@link MAX_HOP_FEE_RATE}, and the chargeable total\nis checked against the payer's optional `maxFee`. The caller's pre-set\n`hop.amount` values are never trusted; they are recomputed from the bounded\nrates."
         },
         "planRouteExpiry": {
           "kind": "function",
@@ -22895,11 +22948,19 @@
         "buildFundedPayment": {
           "kind": "function",
           "signature": "buildFundedPayment(params: FundedPaymentParams): Promise<FundedPayment>",
-          "doc": "Select coins for a payment, add a fee coin (for token payments), and build\noutputs including change."
+          "doc": "Select coins for a payment (single or multiple recipient outputs across one\nor more tokens), add a fee coin (for token payments), and build outputs\nincluding per-token change. Each token target is the exact sum of its\nrequested outputs."
+        },
+        "FundedPaymentOutput": {
+          "kind": "interface",
+          "signature": "export interface FundedPaymentOutput"
         },
         "FundedPaymentParams": {
           "kind": "interface",
           "signature": "export interface FundedPaymentParams"
+        },
+        "FundedPaymentChange": {
+          "kind": "interface",
+          "signature": "export interface FundedPaymentChange"
         },
         "FundedPayment": {
           "kind": "interface",
@@ -24595,8 +24656,7 @@
         },
         "PersonalLeaseNodeProvider": {
           "kind": "class",
-          "signature": "export class PersonalLeaseNodeProvider implements WotsLeaseProvider",
-          "doc": "Layer 3 — personal lookup-node lease coordinator.\n\nCalls the HTTP REST API exposed by a running"
+          "signature": "export class PersonalLeaseNodeProvider implements WotsLeaseProvider"
         },
         "P2PQuorumLeaseProvider": {
           "kind": "class",
