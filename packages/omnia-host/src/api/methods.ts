@@ -3867,32 +3867,6 @@ function sameBalanceMap(a: Record<string, bigint>, b: Record<string, bigint>): b
 }
 
 /**
- * Pool-management RPC methods. They move or authorise LP capital, so the
- * control plane must never expose them without a configured bearer token, even
- * on loopback (wired through `createControlServer({ requiresAuth })`).
- */
-export const POOL_MANAGEMENT_METHODS: readonly string[] = [
-  'omnia/createLiquidityPool',
-  'totem_omniaCreateLiquidityPool',
-  'omnia/depositToPool',
-  'totem_omniaDepositToPool',
-  'omnia/allocatePoolCapital',
-  'totem_omniaAllocatePoolCapital',
-  'omnia/releasePoolAllocation',
-  'totem_omniaReleasePoolAllocation',
-  'omnia/withdrawPool',
-  'totem_omniaWithdrawPool',
-  'omnia/approvePoolWithdrawal',
-  'totem_omniaApprovePoolWithdrawal',
-  'omnia/executePoolPayout',
-  'totem_omniaExecutePoolPayout',
-];
-
-export function requiresPoolManagementAuth(method: string): boolean {
-  return POOL_MANAGEMENT_METHODS.includes(method);
-}
-
-/**
  * The only omnia RPCs that may run on an unauthenticated control plane.
  * Everything else under `omnia/` or `totem_omnia*` — including any method added
  * in the future — requires `OMNIA_CONTROL_TOKEN` (fail closed on loopback).

@@ -1557,7 +1557,7 @@ export function createOmniaHost(
           isReady: () => started,
           allowedOrigins: config.allowedOrigins,
           authToken: config.controlToken,
-          requiresAuth: requiresHostAuth,
+          requiresAuth: (method) => requiresHostAuth(method),
           observe: observationStore ? {
             store: observationStore,
             bus: observationBus,
