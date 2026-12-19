@@ -765,6 +765,86 @@
       "test": "tests/unit/wots-lease/src/__tests__/axia-capability.test.ts",
       "config": "tests/jest/wots-lease.cjs",
       "pattern": "Axia providers do not advertise unsupported explicit-index reservation"
+    },
+    "AUTH-22": {
+      "file": "packages/omnia-lsp-provider/src/host.ts",
+      "find": "  if (!authorization) {",
+      "replace": "  if (false) {",
+      "test": "tests/unit/omnia-lsp-provider/src/__tests__/host.test.ts",
+      "config": "tests/jest/omnia-lsp-provider.cjs",
+      "pattern": "refuses provider funding of an unauthorised consumer balance"
+    },
+    "AUTH-23": {
+      "file": "packages/omnia-lsp-provider/src/policy.ts",
+      "find": "      const providerExposure = remote.units\n        + (policy.providerFundsConsumerBalance === true && local.ok ? local.units : 0n);",
+      "replace": "      const providerExposure = remote.units;",
+      "test": "tests/unit/omnia-lsp-provider/src/__tests__/r5-funding-safety.test.ts",
+      "config": "tests/jest/omnia-lsp-provider.cjs",
+      "pattern": "charges provider-funded consumer balance against availableProviderFunds"
+    },
+    "AUTH-24": {
+      "file": "packages/omnia-lsp-provider/src/provider.ts",
+      "find": "    } else if (outcome === 'rejected') {",
+      "replace": "    } else if (true) {",
+      "test": "tests/unit/omnia-lsp-provider/src/__tests__/r5-funding-safety.test.ts",
+      "config": "tests/jest/omnia-lsp-provider.cjs",
+      "pattern": "does not reserve redeemable capacity after FUNDING_PUBLISHED"
+    },
+    "AUTH-25": {
+      "file": "packages/omnia-host/src/api/methods.ts",
+      "find": "  register('totem_omniaStartUnilateralClose', startClose, 'omnia/startUnilateralClose');",
+      "replace": "  void startClose;",
+      "test": "tests/unit/omnia-host/src/__tests__/r5-pending-opening.test.ts",
+      "config": "tests/jest/omnia-host.cjs",
+      "pattern": "exposes an authenticated RPC to independently start a unilateral close"
+    },
+    "CONC-21": {
+      "file": "packages/omnia-host/src/watch.ts",
+      "find": "                coinId: successor.coinId,",
+      "replace": "                coinId,",
+      "test": "tests/unit/omnia-host/src/__tests__/watch.test.ts",
+      "config": "tests/jest/omnia-host.cjs",
+      "pattern": "contests a successor whose sequence is below the latest signed local state"
+    },
+    "CONC-22": {
+      "file": "packages/omnia/src/settlement.ts",
+      "find": "  const directSettlement = onChainSequence !== undefined\n    ? latest.sequence === onChainSequence\n    : latest.sequence === 0;",
+      "replace": "  const directSettlement = false;",
+      "test": "tests/unit/omnia/src/__tests__/omnia.test.ts",
+      "config": "tests/jest/omnia.cjs",
+      "pattern": "sequence 0 exits directly via the signed settlement, never an impossible update"
+    },
+    "CONC-23": {
+      "file": "packages/omnia-host/src/watch.ts",
+      "find": "        if (!coin) {",
+      "replace": "        if (false) {",
+      "test": "tests/unit/omnia-host/src/__tests__/watch.test.ts",
+      "config": "tests/jest/omnia-host.cjs",
+      "pattern": "reports an active channel whose live funding coin is unavailable"
+    },
+    "CONC-24": {
+      "file": "packages/omnia-host/src/api/methods.ts",
+      "find": "  const store = context.pendingOpenings;\n  if (!store) return [];\n  const pending = store.list();",
+      "replace": "  const store = context.pendingOpenings;\n  if (!store) return [];\n  const pending: PendingOpeningRecord[] = [];",
+      "test": "tests/unit/omnia-host/src/__tests__/r5-pending-opening.test.ts",
+      "config": "tests/jest/omnia-host.cjs",
+      "pattern": "restores the complete channel and close package before clearing the journal"
+    },
+    "CONC-25": {
+      "file": "packages/omnia/src/channel-usability.ts",
+      "find": "  if (!coin) {",
+      "replace": "  if (false) {",
+      "test": "tests/unit/omnia/src/__tests__/r5-channel-usability.test.ts",
+      "config": "tests/jest/omnia.cjs",
+      "pattern": "rejects a missing, spent, or mismatched funding coin"
+    },
+    "CONC-26": {
+      "file": "packages/omnia/src/integration.ts",
+      "find": "  const usability = await evaluateChannelUsability(channel, config.chainProvider as never);\n  if (!usability.usable) {",
+      "replace": "  const usability = await evaluateChannelUsability(channel, config.chainProvider as never);\n  if (false) {",
+      "test": "tests/unit/omnia/src/__tests__/omnia-messaging.test.ts",
+      "config": "tests/jest/omnia.cjs",
+      "pattern": "rejects an inactive or unbacked channel before verification/signing"
     }
   }
 }

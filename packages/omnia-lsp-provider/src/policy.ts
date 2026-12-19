@@ -55,6 +55,13 @@ export interface OmniaLspProviderPolicy {
    * provider-wide ceiling, not a per-request one.
    */
   availableProviderFunds?: string;
+  /**
+   * OMN-R5-03: explicit authorisation that provider capital funds the
+   * consumer-side initial balance as credit/subsidy. Default false: the
+   * consumer contribution must be funded separately and the reference host
+   * adapter refuses a provider coin covering it without explicit authorisation.
+   */
+  providerFundsConsumerBalance?: boolean;
 }
 
 export interface OmniaLspProviderFundsCheck {
@@ -174,16 +181,20 @@ export function evaluateOpenRequest(
     if (local.ok && !withinCapacity(asset, consumerCapacitySide(request.direction), local.units)) {
       errors.push('insufficient capacity for the consumer contribution in the requested direction');
     }
-    if (remote.ok && !withinCapacity(asset, providerCapacitySide(request.direction), remote.units)) {
-      errors.push('insufficient capacity for the provider contribution in the requested direction');
-    }
-
     if (remote.ok) {
+      // OMN-R5-03: when the provider explicitly credits/subsidises the consumer
+      // balance, provider exposure is the whole channel allocation, not just
+      // the provider-side label. Reserve/verify against that real exposure.
+      const providerExposure = remote.units
+        + (policy.providerFundsConsumerBalance === true && local.ok ? local.units : 0n);
+      if (!withinCapacity(asset, providerCapacitySide(request.direction), providerExposure)) {
+        errors.push('insufficient capacity for the provider contribution in the requested direction');
+      }
       // R2-LSP-10: admission can only apply the per-request half of the ceiling
       // because it has no ledger. `quote()` re-checks the aggregate (outstanding
       // reservations plus this one) before it reserves, which is the real
       // provider-wide guarantee.
-      const funds = checkAvailableProviderFunds(policy, 0n, remote.units);
+      const funds = checkAvailableProviderFunds(policy, 0n, providerExposure);
       if (!funds.ok) errors.push(funds.error!);
     }
 

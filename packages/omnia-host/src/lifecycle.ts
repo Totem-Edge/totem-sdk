@@ -30,6 +30,7 @@ import { channelGraphEdges, InProcessRoutingProvider, type RoutingProvider } fro
 import { createRouterLedgerAdapter } from './stores/router-ledger-adapter.js';
 import { createHostDurableStores } from './stores/host-durable-stores.js';
 import { createPendingSpliceStore } from './stores/pending-splice-store.js';
+import { createPendingOpeningStore } from './stores/pending-opening-store.js';
 import { createDurableRouterLedger } from '@totemsdk/omnia-router';
 import type { ChannelGraphEdge } from '@totemsdk/omnia-router';
 import type { JsonRpcHandler } from './api/jsonrpc.js';
@@ -39,7 +40,7 @@ import {
   type HubNetwork,
   type WebSocketHubServer,
 } from '@totemsdk/p2p-hub';
-import { createHostMethods, reconcilePendingCloses, recoverPendingSplices, settlementInclusion, requiresHostAuth, type HostApiContext, type OperationStoreLike, type PendingSettlementClose, type PendingFactoryClose } from './api/methods.js';
+import { createHostMethods, reconcilePendingCloses, recoverPendingOpenings, recoverPendingSplices, settlementInclusion, requiresHostAuth, type HostApiContext, type OperationStoreLike, type PendingSettlementClose, type PendingFactoryClose } from './api/methods.js';
 import { ReplyCache } from './reply-cache.js';
 import { assertFinalizedChannelId, factoryLockKey } from './channel-lock.js';
 import {
@@ -694,6 +695,8 @@ export function createOmniaHost(
       const spliceStore = durableStores?.spliceStore;
       const pendingSplices = durableStores?.pendingSplices
         ?? createPendingSpliceStore(new Map<string, PendingSpliceRecord>());
+      const pendingOpenings = durableStores?.pendingOpenings
+        ?? createPendingOpeningStore(new Map());
       /** VC proposals this host co-signed, awaiting VC_FINALIZED (CAN-007). */
       const vcAcceptances = new Map<string, PendingVcAcceptance>();
       /** CAN-019: totals/split this host signed for an outstanding splice. */
@@ -1594,6 +1597,7 @@ export function createOmniaHost(
             spliceAcceptances,
             spliceStore,
             pendingSplices,
+            pendingOpenings,
             spliceLeaseProvider,
             custodyMode: config.custodyMode ?? 'self',
             allowLocalOnlyPay: dependencies.allowLocalOnlyPay,
@@ -1795,6 +1799,18 @@ export function createOmniaHost(
               },
             });
           },
+          onFundingUnavailable: async (channel, finding) => {
+            // OMN-R5-06: an active channel whose backing coin vanished must be
+            // observable, not silently skipped by the watcher.
+            void observation?.emit({
+              domain: 'channel',
+              kind: 'channel.funding_unavailable',
+              phase: 'observed',
+              entity: { type: 'channel', id: channel.channelId },
+              ...(finding.coinId ? { chain: { fundingCoinId: finding.coinId } } : {}),
+              data: { detail: finding.detail },
+            });
+          },
           onHtlcExpiring: async (channel, htlc, finding) => {
             // OMN-015: timeout the HTLC before its deadline and propagate the
             // signed timeout state to the counterparty.
@@ -1881,6 +1897,14 @@ export function createOmniaHost(
           void recoverPendingSplices(apiContext).catch((error: unknown) => {
             console.error(
               '[omnia-host] pending-splice resume failed:',
+              error instanceof Error ? error.message : String(error),
+            );
+          });
+          // OMN-R5-04: restore a channel whose funding broadcast landed before
+          // the local channel/close-package write.
+          void recoverPendingOpenings(apiContext).catch((error: unknown) => {
+            console.error(
+              '[omnia-host] pending-opening resume failed:',
               error instanceof Error ? error.message : String(error),
             );
           });

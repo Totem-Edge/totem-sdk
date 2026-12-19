@@ -841,7 +841,7 @@ describe('bindPeerIntegration', () => {
       balances: { alice: 600n, bob: 400n },
       currentSequence: 1,
       pendingHTLCs: [],
-      status: 'open' as const,
+      status: 'active' as const,
       createdAt: Date.now(),
       updatedAt: Date.now(),
       latestState: null,
@@ -948,10 +948,21 @@ describe('bindPeerIntegration', () => {
       balances: { alice: 600n, bob: 400n },
       pendingHTLCs: [],
     });
-    mockAttachCounterpartySignature.mockReturnValue({ channel: { channelId: 'ch-048' } });
+    mockAttachCounterpartySignature.mockReturnValue({
+      channel: {
+        channelId: 'ch-048',
+        status: 'active',
+        fundingCoinId: 'coin-048',
+        currentSequence: 2,
+        latestState: null,
+        balances: { alice: 600n, bob: 400n },
+        pendingHTLCs: [],
+      },
+    });
 
     const channel = {
       channelId: 'ch-048',
+      fundingCoinId: 'coin-048',
       totalValue: 1000n,
       parties: [
         { partyId: 'alice', publicKeyDigest: '0x' + '11'.repeat(32), addressIndex: 0 },
@@ -961,6 +972,7 @@ describe('bindPeerIntegration', () => {
       pendingHTLCs: [],
       currentSequence: 1,
       latestState: null,
+      status: 'active' as const,
     };
     const store: ChannelStore = new Map([['ch-048', channel as any]]);
     const acks: OmniaMessage[] = [];
@@ -990,6 +1002,37 @@ describe('bindPeerIntegration', () => {
     peerB.disconnect();
   });
 
+  it('STATE_UPDATE: rejects an inactive or unbacked channel before verification/signing', async () => {
+    const [sideA, sideB] = createInMemoryPair();
+    const peerA = new OmniaPeerImpl(sideA, { pubkey: '0xSRV' });
+    const peerB = new OmniaPeerImpl(sideB, { pubkey: '0xCLI' });
+    mockVerifyState.mockClear();
+    const store: ChannelStore = new Map([['ch-unbacked', {
+      channelId: 'ch-unbacked',
+      status: 'active',
+      fundingCoinId: 'coin-unbacked',
+      latestState: null,
+    } as any]]);
+    const errors: OmniaMessage[] = [];
+    bindPeerIntegration(peerA, store, { chainProvider: { getCoin: async () => null } });
+    peerB.onMessage(msg => { if (msg.type === 'ERROR') errors.push(msg); });
+
+    await peerB.sendMessage({
+      type: 'STATE_UPDATE',
+      channelId: 'ch-unbacked',
+      nonce: 9,
+      payload: { sequence: 1, balances: { alice: 1n }, pendingHTLCs: [] },
+    });
+    await waitNextTick(6);
+
+    expect(errors).toHaveLength(1);
+    expect((errors[0]!.payload as { error: string }).error).toMatch(/not usable/);
+    expect(mockVerifyState).not.toHaveBeenCalled();
+    expect(store.get('ch-unbacked')?.latestState).toBeNull();
+    peerA.disconnect();
+    peerB.disconnect();
+  });
+
   it('STATE_UPDATE: invalid state sends ERROR', async () => {
     const [sideA, sideB] = createInMemoryPair();
     const peerA = new OmniaPeerImpl(sideA, { pubkey: '0xSRV' });
@@ -997,7 +1040,7 @@ describe('bindPeerIntegration', () => {
 
     mockVerifyState.mockResolvedValue({ valid: false, errors: ['bad signature'] });
 
-    const store: ChannelStore = new Map([['ch-003', { channelId: 'ch-003' } as any]]);
+    const store: ChannelStore = new Map([['ch-003', { channelId: 'ch-003', status: 'active', fundingCoinId: 'coin-003' } as any]]);
     bindPeerIntegration(peerA, store, {});
 
     const errors: OmniaMessage[] = [];
@@ -1067,7 +1110,7 @@ describe('bindPeerIntegration', () => {
     });
 
     const fakeLeaseProvider = { reserveKeyUse: jest.fn(), commitKeyUse: jest.fn() };
-    const store: ChannelStore = new Map([['ch-sign', { channelId: 'ch-sign', currentSequence: 1, totalValue: 1000n, balances: { alice: 600n }, pendingHTLCs: [] } as any]]);
+    const store: ChannelStore = new Map([['ch-sign', { channelId: 'ch-sign', status: 'active', fundingCoinId: 'coin-sign', currentSequence: 1, totalValue: 1000n, balances: { alice: 600n }, pendingHTLCs: [] } as any]]);
 
     const acks: OmniaMessage[] = [];
     bindPeerIntegration(peerA, store, { leaseProvider: fakeLeaseProvider });

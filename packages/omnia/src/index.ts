@@ -271,6 +271,15 @@ export {
 } from './addresses.js';
 
 export { coinCreatedBlock, confirmationsAt, channelContestDelay } from './chain-truth.js';
+export {
+  channelStatusUsability,
+  evaluateChannelUsability,
+} from './channel-usability.js';
+export type {
+  ChannelUsabilityCode,
+  ChannelUsabilityOptions,
+  ChannelUsabilityResult,
+} from './channel-usability.js';
 
 export { coinAmountAtoms } from './units.js';
 
@@ -378,6 +387,7 @@ export {
   markChannelClosed,
   recordUnilateralUpdateCoin,
   advanceUnilateralClose,
+  resolveLiveChannelCoin,
   settlementOutputsMismatch,
 } from './settlement.js';
 export type {

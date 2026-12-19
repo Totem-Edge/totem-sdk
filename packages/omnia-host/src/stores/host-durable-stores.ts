@@ -27,11 +27,14 @@ import {
 import { createHostStorageAdapter } from './router-ledger-adapter.js';
 import { HOST_NAMESPACES, PersistentMap } from './persistent-map.js';
 import { createPendingSpliceStore } from './pending-splice-store.js';
+import { createPendingOpeningStore, type PendingOpeningStore } from './pending-opening-store.js';
 
 export interface HostDurableStores {
   factoryStore: DurableFactoryStore;
   spliceStore: DurableSpliceStore;
   pendingSplices: PendingSpliceStore;
+  /** OMN-R5-04: durable write-ahead channel-opening recovery records. */
+  pendingOpenings: PendingOpeningStore;
   /** R2-CON-11: durable OMN-049 consumed-leaf registry (`leaf → digest hex`). */
   consumedSigningLeaves: Map<string, string>;
 }
@@ -46,6 +49,9 @@ export function createHostDurableStores(kv: SyncSqliteStore): HostDurableStores 
     ),
     pendingSplices: createPendingSpliceStore(
       new PersistentMap<PendingSpliceRecord>(kv, HOST_NAMESPACES.pendingSplices),
+    ),
+    pendingOpenings: createPendingOpeningStore(
+      new PersistentMap(kv, HOST_NAMESPACES.pendingOpenings),
     ),
     consumedSigningLeaves: new PersistentMap<string>(kv, HOST_NAMESPACES.consumedSigningLeaves),
   };

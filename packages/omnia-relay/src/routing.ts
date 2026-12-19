@@ -21,7 +21,7 @@ import {
   type CrossTokenRoute,
   type SwapAnnouncement,
 } from '@totemsdk/omnia-router';
-import type { OmniaChannel } from '@totemsdk/omnia';
+import { channelStatusUsability, type OmniaChannel } from '@totemsdk/omnia';
 
 export type { ChannelGraph } from '@totemsdk/omnia-router';
 
@@ -62,7 +62,7 @@ export function channelGraphEdges(channels: Iterable<OmniaChannel>): ChannelGrap
     // requires peer acknowledgement plus funding depth, so status is the
     // funding evidence; opening/funding-pending/closing/disputing channels must
     // never appear as edges. A closing channel is withdrawn on the next rebuild.
-    if (channel.status !== 'active') continue;
+    if (!channelStatusUsability(channel).usable) continue;
     if (!channel.fundingCoinId) continue;
     const [first, second] = channel.parties;
     if (!first || !second) continue;

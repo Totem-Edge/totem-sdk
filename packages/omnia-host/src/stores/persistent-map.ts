@@ -36,6 +36,9 @@ export const HOST_NAMESPACES = {
   // splice. It must outlive the process or an interrupted broadcast cannot be
   // finished after a restart.
   pendingSplices: 'omnia:splice:pending:',
+  // OMN-R5-04: write-ahead record for a channel opening broadcast before the
+  // local channel store write; recovery restores the complete close package.
+  pendingOpenings: 'omnia:opening:pending:',
   vtxoPools: 'omnia:vtxo-pool:',
   vtxos: 'omnia:vtxo:',
   vtxoReceipts: 'omnia:vtxo-receipt:',

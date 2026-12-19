@@ -1,6 +1,8 @@
 import type { OmniaLspOpenQuote } from '@totemsdk/omnia-lsp';
 import { createOmniaHostProviderHost } from '../index';
 
+const fundingAuthorization = { mode: 'provider-credit' as const };
+
 const quote: OmniaLspOpenQuote = {
   version: 'omnia-lsp/open-quote/v1',
   quoteId: 'quote-1',
@@ -26,12 +28,13 @@ describe('createOmniaHostProviderHost', () => {
   test('maps the consumer quote into the provider omnia-host open call', async () => {
     const open = jest.fn(async () => ({ success: true, channelId: 'c1', fundingTxId: 'f1' }));
     const host = createOmniaHostProviderHost({
+      fundingAuthorization,
       methods: new Map([['totem_omniaOpenChannel', open]]),
     });
 
     const result = await host.openChannel({ quote, fundingCoinId: '0xprovidercoin' });
 
-    expect(result).toEqual({ success: true, channelId: 'c1', fundingTxId: 'f1' });
+    expect(result).toEqual({ success: true, outcome: 'confirmed', channelId: 'c1', fundingTxId: 'f1' });
     expect(open).toHaveBeenCalledWith(expect.objectContaining({
       remotePartyId: 'consumer-party',
       remotePublicKeyDigest: quote.consumerPublicKeyDigest,
@@ -48,6 +51,7 @@ describe('createOmniaHostProviderHost', () => {
   test('omits funding fields when the provider lets the host select a coin', async () => {
     const open = jest.fn(async () => ({ success: true, channelId: 'c1' }));
     const host = createOmniaHostProviderHost({
+      fundingAuthorization,
       methods: new Map([['totem_omniaOpenChannel', open]]),
     });
 
@@ -65,6 +69,7 @@ describe('createOmniaHostProviderHost', () => {
   test('passes provider-selected funding material through', async () => {
     const open = jest.fn(async () => ({ success: true, channelId: 'c1' }));
     const host = createOmniaHostProviderHost({
+      fundingAuthorization,
       methods: new Map([['totem_omniaOpenChannel', open]]),
     });
 
@@ -115,6 +120,7 @@ describe('createOmniaHostProviderHost', () => {
 describe('host operation results are not assumed to be successes', () => {
   test('an undefined open response is a failure', async () => {
     const host = createOmniaHostProviderHost({
+      fundingAuthorization,
       methods: new Map([['totem_omniaOpenChannel', async () => undefined]]),
     });
     const result = await host.openChannel({ quote });
@@ -124,6 +130,7 @@ describe('host operation results are not assumed to be successes', () => {
 
   test('an empty object is not a successful open', async () => {
     const host = createOmniaHostProviderHost({
+      fundingAuthorization,
       methods: new Map([['totem_omniaOpenChannel', async () => ({})]]),
     });
     const result = await host.openChannel({ quote });
@@ -133,6 +140,7 @@ describe('host operation results are not assumed to be successes', () => {
 
   test('success without a channelId is a protocol error', async () => {
     const host = createOmniaHostProviderHost({
+      fundingAuthorization,
       methods: new Map([['totem_omniaOpenChannel', async () => ({ success: true })]]),
     });
     const result = await host.openChannel({ quote });
@@ -143,12 +151,66 @@ describe('host operation results are not assumed to be successes', () => {
 
   test('an error-only response keeps its message and is a failure', async () => {
     const host = createOmniaHostProviderHost({
+      fundingAuthorization,
       methods: new Map([['totem_omniaOpenChannel', async () => ({ error: 'funding coin is spent' })]]),
     });
     const result = await host.openChannel({ quote });
     expect(result.success).toBe(false);
     expect(result.error).toBe('funding coin is spent');
     expect(result.errorCode).toBe('HOST_OPEN_FAILED');
+  });
+
+  test('refuses provider funding of an unauthorised consumer balance', async () => {
+    const open = jest.fn(async () => ({ success: true, channelId: 'c1' }));
+    const host = createOmniaHostProviderHost({
+      methods: new Map([['totem_omniaOpenChannel', open]]),
+    });
+    const result = await host.openChannel({ quote, fundingCoinId: '0xprovidercoin' });
+    expect(result.success).toBe(false);
+    expect(result.outcome).toBe('rejected');
+    expect(result.errorCode).toBe('FUNDING_CONTRIBUTION_UNVERIFIED');
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  test('enforces an explicit provider-credit ceiling', async () => {
+    const open = jest.fn(async () => ({ success: true, channelId: 'c1' }));
+    const host = createOmniaHostProviderHost({
+      methods: new Map([['totem_omniaOpenChannel', open]]),
+      fundingAuthorization: { mode: 'provider-credit', maxConsumerBalance: '99' },
+    });
+    const result = await host.openChannel({ quote, fundingCoinId: '0xprovidercoin' });
+    expect(result.success).toBe(false);
+    expect(result.errorCode).toBe('FUNDING_CONTRIBUTION_UNVERIFIED');
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  test('preserves FUNDING_PUBLISHED as a published outcome', async () => {
+    const host = createOmniaHostProviderHost({
+      fundingAuthorization,
+      methods: new Map([['totem_omniaOpenChannel', async () => ({
+        success: false,
+        published: true,
+        retryable: false,
+        error: 'broadcast landed but peer did not ACK',
+        errorCode: 'FUNDING_PUBLISHED',
+      })]]),
+    });
+    const result = await host.openChannel({ quote });
+    expect(result.success).toBe(false);
+    expect(result.outcome).toBe('published');
+    expect(result.published).toBe(true);
+    expect(result.errorCode).toBe('FUNDING_PUBLISHED');
+  });
+
+  test('a thrown host error is unknown, not a proven rejection', async () => {
+    const host = createOmniaHostProviderHost({
+      fundingAuthorization,
+      methods: new Map([['totem_omniaOpenChannel', async () => { throw new Error('connection reset'); }]]),
+    });
+    const result = await host.openChannel({ quote });
+    expect(result.success).toBe(false);
+    expect(result.outcome).toBe('unknown');
+    expect(result.error).toBe('connection reset');
   });
 
   test('a malformed close response is a failure', async () => {

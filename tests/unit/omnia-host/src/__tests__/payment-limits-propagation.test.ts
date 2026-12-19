@@ -12,8 +12,8 @@ function hostHarness() {
   const records = new Map<string, any>();
   const context = {
     channels: new Map([
-      ['c1', { channelId: 'c1' }],
-      ['c2', { channelId: 'c2' }],
+      ['c1', { channelId: 'c1', status: 'active', fundingCoinId: '0x' + '11'.repeat(32) }],
+      ['c2', { channelId: 'c2', status: 'active', fundingCoinId: '0x' + '22'.repeat(32) }],
     ]),
     routing: { getRoute: jest.fn() },
     operations: {

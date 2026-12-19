@@ -17,7 +17,7 @@
  * locked is fulfilled.
  */
 
-import { addHTLC, fulfillHTLC, channelContestDelay } from '@totemsdk/omnia';
+import { addHTLC, fulfillHTLC, channelContestDelay, evaluateChannelUsability } from '@totemsdk/omnia';
 import { bytesToHex, sha3_256 } from '@totemsdk/core';
 import type { OmniaChannel, ChannelSigner, OmniaMessage, OmniaSwarm } from '@totemsdk/omnia';
 import type { ChainStateProvider } from '@totemsdk/chain-provider';
@@ -371,7 +371,10 @@ export function createMultiHopForwarder(options: MultiHopForwarderOptions): Mult
   const forwardIncoming = async (params: ForwardIncomingParams): Promise<ForwardIncomingResult> => {
     const inChannel = options.channels.get(params.inChannelId);
     if (!inChannel) throw new Error(`incoming channel ${params.inChannelId} not found`);
-    if (inChannel.status !== 'active') throw new Error(`incoming channel ${params.inChannelId} is ${inChannel.status}`);
+    const inUsability = await evaluateChannelUsability(inChannel, options.chainProvider);
+    if (!inUsability.usable) {
+      throw new Error(`incoming channel ${params.inChannelId} is not usable: ${inUsability.reason}`);
+    }
     const inHtlc = inChannel.pendingHTLCs.find(h => h.htlcId === params.inHtlcId);
     if (!inHtlc) throw new Error(`incoming HTLC ${params.inHtlcId} not found`);
     if (inHtlc.status !== 'pending') throw new Error(`incoming HTLC ${params.inHtlcId} is ${inHtlc.status}`);

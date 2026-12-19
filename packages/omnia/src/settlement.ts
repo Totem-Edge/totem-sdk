@@ -493,10 +493,63 @@ export function buildDisputePayload(
   };
 }
 
+function coinIdOf(coin: { coinid?: string; coinId?: string } | null | undefined): string | undefined {
+  return coin?.coinid ?? coin?.coinId;
+}
+
+/**
+ * Resolve the live channel coin from chain truth. A spent funding coin may
+ * have been replaced by an update/splice successor; accept a unique unspent
+ * output at the channel script with the exact token/amount rather than
+ * broadcasting against a spent predecessor.
+ */
+export async function resolveLiveChannelCoin(
+  channel: OmniaChannel,
+  chainProvider: ChainStateProvider,
+  options: { allowSpentFallback?: boolean } = {},
+): Promise<import('@totemsdk/chain-provider').Coin> {
+  const currentId = channel.latestCoinId ?? channel.fundingCoinId;
+  const current = currentId ? await chainProvider.getCoin(currentId) : null;
+  if (current && current.spent !== true) return current;
+
+  if (typeof chainProvider.getCoins === 'function') {
+    const expectedAmount = toRawMinima(channel.totalValue, channel.tokenScale ?? 0);
+    const coins = await chainProvider.getCoins({
+      address: channel.fundingAddress,
+      tokenId: channel.tokenId,
+    });
+    const candidates = coins.filter((coin) => {
+      if (coin.spent === true) return false;
+      if (coin.tokenid !== undefined && normalizeHex(coin.tokenid) !== normalizeHex(channel.tokenId)) return false;
+      try {
+        return coinAmountAtoms(coin) === expectedAmount;
+      } catch {
+        return false;
+      }
+    });
+    if (candidates.length === 1) return candidates[0];
+    if (candidates.length > 1) {
+      throw new Error(
+        `Cannot resolve live channel coin for ${channel.channelId}: found ${candidates.length} unspent candidate(s)`,
+      );
+    }
+  }
+  // Compatibility for providers that cannot enumerate coins: an update-state
+  // path still knows its predecessor. Direct sequence-0 settlement requires a
+  // verified live coin and never takes this fallback.
+  if (options.allowSpentFallback && current) return current;
+  throw new Error(
+    current?.spent === true
+      ? `Cannot resolve live channel coin for ${channel.channelId}: ${currentId} is spent and no unique unspent successor was found`
+      : `Cannot resolve live channel coin for ${channel.channelId}: ${currentId ?? 'no coin'} is not visible`,
+  );
+}
+
 export async function startUnilateralClose(
   channel: OmniaChannel,
   chainProvider: ChainStateProvider,
   broadcastProofs?: OmniaWitnessProofs,
+  resolvedLiveCoin?: import('@totemsdk/chain-provider').Coin | null,
 ): Promise<UnilateralCloseStartResult> {
   if (!['active', 'closing_unilateral', 'disputing'].includes(channel.status)) {
     throw new ChannelStatusError(['active', 'closing_unilateral', 'disputing'], channel.status);
@@ -509,11 +562,87 @@ export async function startUnilateralClose(
     throw new Error(`Cannot start unilateral close: ${closePackageCheck.errors.join('; ')}`);
   }
   const closePackage = latest.closePackage!;
-  assertBroadcastProofs(broadcastProofs);
 
   const delay = channelContestDelay(channel);
-
   const tip = await chainProvider.getTip();
+  let liveCoin: Awaited<ReturnType<typeof resolveLiveChannelCoin>> | null = resolvedLiveCoin ?? null;
+  try {
+    if (!liveCoin) {
+      liveCoin = await resolveLiveChannelCoin(channel, chainProvider, {
+        allowSpentFallback: latest.sequence > 0,
+      });
+    }
+  } catch (error) {
+    // Update-state exits can still be prepared from the pre-signed package
+    // when the node does not expose the predecessor; lineage is proven when
+    // the update output is recorded. A sequence-0 direct settlement cannot
+    // proceed without the live coin.
+    if (latest.sequence <= 0) throw error;
+  }
+  const liveCoinId = coinIdOf(liveCoin);
+  const onChainSequenceRaw = liveCoin ? coinStateValue(liveCoin, STATE_SEQUENCE_PORT) : null;
+  const onChainSequence = onChainSequenceRaw === null ? undefined : Number(onChainSequenceRaw);
+
+  const disputePayload = buildDisputePayload(channel, JSON.stringify({
+    stateCommitmentV2: closePackage.stateCommitmentV2,
+    updateTxDigest: closePackage.update.txDigest,
+    settlementTxDigest: closePackage.settlement.txDigest,
+  }));
+
+  if (onChainSequence !== undefined && latest.sequence < onChainSequence) {
+    throw new Error(
+      `Cannot start unilateral close from stale local state ${latest.sequence}; on-chain sequence is ${onChainSequence}`,
+    );
+  }
+
+  // OMN-R5-02: an update transaction must satisfy SEQUENCE > PREVSEQUENCE.
+  // On an untouched (or already advanced) coin whose on-chain sequence equals
+  // the latest signed state there is no newer state to publish: the signed
+  // settlement is the direct exit after the contest window.
+  const directSettlement = onChainSequence !== undefined
+    ? latest.sequence === onChainSequence
+    : latest.sequence === 0;
+
+  if (directSettlement) {
+    const includedAt = coinCreatedBlock(liveCoin);
+    const contestStartBlock = includedAt ?? tip.block;
+    const contestDeadlineBlock = contestStartBlock + delay;
+    const pending: OmniaChannel = {
+      ...channel,
+      status: 'closing_unilateral',
+      unilateralClose: {
+        channelId: channel.channelId,
+        sequence: latest.sequence,
+        updateTxHex: closePackage.update.txHex,
+        settlementTxHex: closePackage.settlement.txHex,
+        contestStartBlock,
+        contestDeadlineBlock,
+        status: 'settlement_pending',
+        // The live coin is the settlement input for this direct path.
+        updateCoinId: liveCoinId,
+      },
+      updatedAt: Date.now(),
+    };
+    if (tip.block >= contestDeadlineBlock && broadcastProofs) {
+      assertBroadcastProofs(broadcastProofs);
+      const finalized = await finalizeUnilateralClose(pending, chainProvider, broadcastProofs);
+      return {
+        channel: finalized.channel,
+        disputePayload,
+        contestStartBlock,
+        contestDeadlineBlock,
+        ...(finalized.settlementPayload.txpowId ? { settlementTxpowId: finalized.settlementPayload.txpowId } : {}),
+      };
+    }
+    return {
+      channel: pending,
+      disputePayload,
+      contestStartBlock,
+      contestDeadlineBlock,
+    };
+  }
+
+  assertBroadcastProofs(broadcastProofs);
   const updateTxpowId = await mineAndBroadcastDraft(
     closePackage.update.txHex,
     chainProvider,
@@ -524,12 +653,6 @@ export async function startUnilateralClose(
     }),
   );
   const contestDeadlineBlock = tip.block + delay;
-  const disputePayload = buildDisputePayload(channel, JSON.stringify({
-    stateCommitmentV2: closePackage.stateCommitmentV2,
-    updateTxDigest: closePackage.update.txDigest,
-    settlementTxDigest: closePackage.settlement.txDigest,
-  }));
-
   const updatedChannel: OmniaChannel = {
     ...channel,
     status: 'closing_unilateral',

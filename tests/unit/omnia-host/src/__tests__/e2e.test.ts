@@ -20,6 +20,7 @@ jest.mock('@totemsdk/txpow', () => ({
 import http from 'node:http';
 import { createOmniaHost } from '../lifecycle.js';
 import { acceptChannel, signInitialChannelState } from '@totemsdk/omnia';
+import { atomsToAmount } from '@totemsdk/core';
 import { createHostSigning } from '../signing.js';
 import { loadConfigFromEnv } from '../config.js';
 
@@ -83,17 +84,32 @@ describe('omnia-host end-to-end (real control server)', () => {
       burnReservation: jest.fn(async () => undefined),
     } as any;
 
+    const fundingInputCoinId = '0x' + 'aa'.repeat(32);
+    let activeChannelCoin: {
+      coinid: string;
+      address: string;
+      amount: string;
+      tokenid: string;
+      spent: boolean;
+      created: string;
+    } | undefined;
     const chainProvider = {
       broadcastTxPoW: jest.fn(async () => ({ txpowid: '0xtxpow-e2e' })),
-      getCoin: jest.fn(async (id: string) => ({
-        coinId: id,
-        // OMN-176: the funding coin is owned by the configured funding address.
-        address: '0x' + '44'.repeat(32),
-        amount: '1000000',
-        tokenid: '0x00',
-        spent: false,
-        mmrentry: 1,
-      })),
+      getCoin: jest.fn(async (id: string) => {
+        if (activeChannelCoin && id.toLowerCase() === activeChannelCoin.coinid.toLowerCase()) {
+          return activeChannelCoin;
+        }
+        return {
+          coinid: id,
+          coinId: id,
+          // OMN-176: the funding input coin is owned by the configured funding address.
+          address: '0x' + '44'.repeat(32),
+          amount: '1000000',
+          tokenid: '0x00',
+          spent: false,
+          mmrentry: 1,
+        };
+      }),
       // OMN-172: a settle is only closed once the transaction is included.
       getTip: jest.fn(async () => ({ block: 10, hash: '0x' + '99'.repeat(32) })),
       getTransaction: jest.fn(async (txpowid: string) => ({
@@ -182,15 +198,24 @@ describe('omnia-host end-to-end (real control server)', () => {
         remoteSettlementAddress: '0x' + '55'.repeat(32),
         localAmount: '600',
         remoteAmount: '400',
-        fundingCoinId: '0x' + 'aa'.repeat(32),
+        fundingCoinId: fundingInputCoinId,
         fundingWitnessHex: '0x0909',
       });
       expect(opened).toMatchObject({ success: true });
       const channelId = opened.channelId as string;
       expect(channelId).toBeTruthy();
 
-      // Simulate on-chain funding confirmation: activate the channel.
+      // Simulate on-chain funding confirmation: activate the channel and expose
+      // the live channel output coin with matching script address and amount.
       const stored = host.channels!.get(channelId)!;
+      activeChannelCoin = {
+        coinid: stored.fundingCoinId,
+        address: stored.fundingAddress,
+        amount: atomsToAmount(stored.totalValue),
+        tokenid: stored.tokenId,
+        spent: false,
+        created: '9',
+      };
       host.channels!.set(channelId, { ...stored, status: 'active' });
 
       const paid = await rpcCall(port, 'totem_omniaPay', {

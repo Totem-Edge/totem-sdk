@@ -155,7 +155,17 @@ async function main() {
       return (params) => host(HOST_A, name, params);
     },
   };
-  const hostPort = createOmniaHostProviderHost({ methods, operationIdPrefix: 'omnia-lsp-e2e' });
+  // The reference e2e uses one provider-wallet coin for the whole channel.
+  // OMN-R5-03 requires that consumer-side balance to be an explicit,
+  // operator-authorised provider credit rather than an implicit subsidy.
+  const hostPort = createOmniaHostProviderHost({
+    methods,
+    operationIdPrefix: 'omnia-lsp-e2e',
+    fundingAuthorization: {
+      mode: 'provider-credit',
+      maxConsumerBalance: CONSUMER_AMOUNT,
+    },
+  });
   // Real quote authenticity (OMN-066/071): the harness signs the canonical
   // payload with an Ed25519 key and the provider verifies it before funding.
   // A deployment would use the provider's identity signer here.
@@ -163,6 +173,7 @@ async function main() {
   const provider = createOmniaLspProvider({
     manifest,
     host: hostPort,
+    policy: { providerFundsConsumerBalance: true },
     signQuote: (unsigned) => {
       const { payload } = openQuoteSigningPayload(unsigned);
       return `0x${signPayload(null, Buffer.from(payload), quoteKeys.privateKey).toString('hex')}`;

@@ -7,6 +7,7 @@ export type {
   OmniaLspConsumerIdentity,
   OmniaLspHostCloseResult,
   OmniaLspHostOpenInput,
+  OmniaLspHostOpenOutcome,
   OmniaLspHostOpenResult,
   OmniaLspOpenQuoteOptions,
   OmniaLspProvider,
@@ -49,4 +50,6 @@ export type {
   CreateOmniaHostProviderHostOptions,
   OmniaHostHandler,
   OmniaHostMethodMap,
+  OmniaLspHostFundingAuthorization,
+  OmniaLspHostFundingMode,
 } from './host.js';

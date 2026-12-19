@@ -153,11 +153,30 @@ describe('createChannelWatchService', () => {
     expect(closed).toEqual(['chan-1']);
   });
 
+  it('reports an active channel whose live funding coin is unavailable', async () => {
+    const unavailable: string[] = [];
+    const service = createChannelWatchService({
+      channels: new Map([['chan-1', channel()]]),
+      chain: { getTip: async () => ({ block: 100 }), getCoin: async () => null },
+      onFundingUnavailable: (ch, finding) => {
+        unavailable.push(`${ch.channelId}:${finding.coinId}`);
+      },
+    });
+    const findings = await service.scan();
+    expect(findings).toContainEqual(expect.objectContaining({
+      kind: 'funding-unavailable',
+      channelId: 'chan-1',
+      coinId: 'coin-1',
+    }));
+    await service.runOnce();
+    expect(unavailable).toEqual(['chan-1:coin-1']);
+  });
+
   it('reports HTLCs inside the lead window and runs the resolver', async () => {
     const seen: Array<{ id: string; remaining?: number }> = [];
     const service = createChannelWatchService({
       channels: new Map([['chan-1', channel({ pendingHTLCs: [htlc()] })]]),
-      chain: { getTip: async () => ({ block: 105 }), getCoin: async () => null },
+      chain: { getTip: async () => ({ block: 105 }), getCoin: async () => ({ spent: false }) },
       htlcLeadBlocks: 10,
       onHtlcExpiring: (_ch, h, finding) => { seen.push({ id: h.htlcId, remaining: finding.blocksRemaining }); },
     });
@@ -171,7 +190,7 @@ describe('createChannelWatchService', () => {
   it('ignores HTLCs outside the lead window', async () => {
     const service = createChannelWatchService({
       channels: new Map([['chan-1', channel({ pendingHTLCs: [htlc({ timeoutBlock: 200n })] })]]),
-      chain: { getTip: async () => ({ block: 105 }), getCoin: async () => null },
+      chain: { getTip: async () => ({ block: 105 }), getCoin: async () => ({ spent: false }) },
       htlcLeadBlocks: 10,
     });
     expect(await service.scan()).toEqual([]);
@@ -222,7 +241,7 @@ describe('stale-state successor detection', () => {
 
     expect(findings).toHaveLength(1);
     expect(findings[0]!.kind).toBe('unilateral-close');
-    expect(findings[0]!.coinId).toBe('coin-1');
+    expect(findings[0]!.coinId).toBe('ancestor');
     expect(findings[0]!.detail).toMatch(/stale successor/);
     expect(contested).toHaveLength(1);
   });

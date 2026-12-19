@@ -1,4 +1,5 @@
 import { withChannelLock } from '../channel-lock.js';
+import type { PendingOpeningRecord, PendingOpeningStore } from '../stores/pending-opening-store.js';
 import { assertTwoPartyFactory } from '../peer-guards.js';
 import {
   activateChannel,
@@ -25,6 +26,9 @@ import {
   signChannelProposal,
   verifyClosePackage,
   advanceUnilateralClose,
+  startUnilateralClose,
+  resolveLiveChannelCoin,
+  evaluateChannelUsability,
   makeSelfCustody,
   buildStateUpdate,
   finalizeStateUpdateWithIndices,
@@ -546,6 +550,8 @@ export interface HostApiContext {
    * written before broadcast and consumed by recovery before it is cleared.
    */
   pendingSplices?: PendingSpliceStore;
+  /** OMN-R5-04: durable write-ahead record for an in-flight channel opening. */
+  pendingOpenings?: PendingOpeningStore;
   /** R2-CON-9: durable splice proposal/acceptance records (OMN-116). */
   spliceStore?: DurableSpliceStore;
   spliceLeaseProvider?: SpliceLeaseProvider;
@@ -2023,12 +2029,49 @@ function registerPreparedPayMethods(
         ? await coSignInitialChannelState(context, entry.plan, remote)
         : undefined;
 
-      const { channel, proposal, fundingTxId } = await finalizeOpeningOrPublished(() => finalizeChannelOpening(
-        entry.plan,
-        { ...finalizeOpts, ...(initialState ? { initialState } : {}), allowMissingInitialState: context.allowLocalOnlyOpen === true },
-        context.chainProvider!,
-      ));
+      // OMN-R5-04: write the complete planned channel (including its close
+      // package) before the irreversible funding broadcast.
+      const openingOperationId = operationId(params);
+      const plannedChannel: OmniaChannel = {
+        ...entry.plan.channel,
+        ...(initialState
+          ? {
+              latestState: initialState,
+              currentSequence: initialState.sequence,
+              balances: initialState.balances,
+            }
+          : {}),
+      };
+      const pendingRecord: PendingOpeningRecord = {
+        operationId: openingOperationId,
+        channelId: plannedChannel.channelId,
+        channel: plannedChannel,
+        proposal: entry.plan.proposal,
+        fundingCoinId: entry.plan.outputCoinId,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      context.pendingOpenings?.save(pendingRecord);
+      let finalizedOpen: Awaited<ReturnType<typeof finalizeChannelOpening>>;
+      try {
+        finalizedOpen = await finalizeOpeningOrPublished(() => finalizeChannelOpening(
+          entry.plan,
+          { ...finalizeOpts, ...(initialState ? { initialState } : {}), allowMissingInitialState: context.allowLocalOnlyOpen === true },
+          context.chainProvider!,
+        ));
+      } catch (error) {
+        if (!fundingPublishedCause(error)) context.pendingOpenings?.clear(openingOperationId);
+        throw error;
+      }
+      const { channel, proposal, fundingTxId } = finalizedOpen;
+      context.pendingOpenings?.save({
+        ...pendingRecord,
+        channel,
+        fundingTxId,
+        updatedAt: Date.now(),
+      });
       context.channels.set(channel.channelId, { ...channel, localSigner: context.signer });
+      context.pendingOpenings?.clear(openingOperationId);
       let acknowledged = true;
       let ackError: string | undefined;
       if (context.swarm) {
@@ -4360,19 +4403,57 @@ export function createHostMethods(context: HostApiContext): Map<string, JsonRpcH
       } else {
         throw new Error('openChannel requires serialized fundingWitnessBytes for broadcast');
       }
-      const created = await finalizeOpeningOrPublished(() => finalizeChannelOpening(
-        plan,
-        {
-          ...finalizeOpts,
-          ...(initialState ? { initialState } : {}),
-          allowMissingInitialState: context.allowLocalOnlyOpen === true,
-        },
-        context.chainProvider,
-      ));
+      // OMN-R5-04: persist the complete recovery record *before* releasing the
+      // funding transaction. If the process dies between broadcast and the
+      // channel-store write, startup recovery restores the channel and its
+      // co-signed close package from this record.
+      const openingOperationId = operationId(params);
+      const plannedChannel: OmniaChannel = {
+        ...plan.channel,
+        ...(initialState
+          ? {
+              latestState: initialState,
+              currentSequence: initialState.sequence,
+              balances: initialState.balances,
+            }
+          : {}),
+      };
+      const pendingRecord: PendingOpeningRecord = {
+        operationId: openingOperationId,
+        channelId: plannedChannel.channelId,
+        channel: plannedChannel,
+        proposal: plan.proposal,
+        fundingCoinId: plan.outputCoinId,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      context.pendingOpenings?.save(pendingRecord);
+      let created: Awaited<ReturnType<typeof finalizeChannelOpening>>;
+      try {
+        created = await finalizeOpeningOrPublished(() => finalizeChannelOpening(
+          plan,
+          {
+            ...finalizeOpts,
+            ...(initialState ? { initialState } : {}),
+            allowMissingInitialState: context.allowLocalOnlyOpen === true,
+          },
+          context.chainProvider,
+        ));
+      } catch (error) {
+        if (!fundingPublishedCause(error)) context.pendingOpenings?.clear(openingOperationId);
+        throw error;
+      }
+      context.pendingOpenings?.save({
+        ...pendingRecord,
+        channel: created.channel,
+        fundingTxId: created.fundingTxId,
+        updatedAt: Date.now(),
+      });
       context.channels.set(created.channel.channelId, {
         ...created.channel,
         localSigner: context.signer,
       });
+      context.pendingOpenings?.clear(openingOperationId);
       let acknowledged = true;
       if (context.swarm && !context.allowLocalOnlyPay) {
         const peer = await context.swarm.connectToPeer(remote.publicKeyDigest, created.channel.channelId, remote.transportPubkey);
@@ -4443,6 +4524,12 @@ export function createHostMethods(context: HostApiContext): Map<string, JsonRpcH
     return withChannelLock(channelId, () => withOperation(context, params, async () => {
       const channel = context.channels.get(channelId);
       if (!channel) throw new Error(`Channel ${channelId} not found`);
+      // OMN-R5-06: off-chain signing/balance rules are not payment acceptance;
+      // the live channel coin must still exist and be unspent.
+      const usability = await evaluateChannelUsability(channel, context.chainProvider);
+      if (!usability.usable) {
+        throw new Error(`Channel ${channelId} is not usable: ${usability.reason}`);
+      }
       const localPartyId = context.localParticipant.partyId;
       const remotePartyId = channel.parties.find((party) => party.partyId !== localPartyId)?.partyId;
       if (!remotePartyId) throw new Error('Channel counterparty not found');
@@ -5037,6 +5124,69 @@ export function createHostMethods(context: HostApiContext): Map<string, JsonRpcH
     });
   };
   register('totem_omniaAdvanceClose', advanceClose, 'omnia/advanceClose');
+
+  /**
+   * OMN-R5-02: initiate a unilateral exit without counterparty liveness.
+   *
+   * The sequence-aware exit state machine decides whether the signed
+   * settlement can be broadcast directly from the live coin (on-chain sequence
+   * equals the latest signed sequence, including untouched sequence 0) or a
+   * newer signed update must be published first. The watcher then advances the
+   * close after its contest window.
+   */
+  const startClose: JsonRpcHandler = async (raw) => {
+    const params = paramsObject(raw);
+    requireMutationContext(context);
+    const channelId = requiredString(params, 'channelId');
+    return withChannelLock(channelId, () => withOperation(context, params, async () => {
+      const channel = context.channels.get(channelId);
+      if (!channel) throw new Error(`Channel ${channelId} not found`);
+      const adapter = context.chainProvider!;
+      const liveCoin = await resolveLiveChannelCoin(channel, adapter);
+      const liveCoinId = (liveCoin as { coinid?: string; coinId?: string }).coinid
+        ?? (liveCoin as { coinId?: string }).coinId;
+      if (!liveCoinId) throw new Error('Cannot start unilateral close: live channel coin id is unavailable');
+      if (!adapter.exportCoin) {
+        throw new Error('Cannot start unilateral close: chain adapter cannot export the live channel coin');
+      }
+      const exported = await adapter.exportCoin(liveCoinId);
+      if (!exported?.data) {
+        throw new Error(`Cannot start unilateral close: coin proof for live coin ${liveCoinId} is unavailable`);
+      }
+      const proofs = {
+        coinProofs: [Uint8Array.from(Buffer.from(exported.data.replace(/^0x/i, ''), 'hex'))],
+        scriptProofs: [await buildScriptProof(channel.fundingScript)],
+      };
+      const result = await startUnilateralClose(channel, adapter, proofs, liveCoin);
+      context.channels.set(channelId, result.channel);
+      await context.observe?.emit({
+        domain: 'channel',
+        kind: 'channel.unilateral_close',
+        phase: result.channel.unilateralClose?.status === 'settlement_broadcast' ? 'broadcast' : 'observed',
+        entity: { type: 'channel', id: channelId },
+        transitionHash: channelTransitionHash(result.channel),
+        data: {
+          contestStartBlock: result.contestStartBlock,
+          contestDeadlineBlock: result.contestDeadlineBlock,
+          ...(result.updateTxpowId ? { updateTxpowId: result.updateTxpowId } : {}),
+          ...(result.settlementTxpowId ? { settlementTxpowId: result.settlementTxpowId } : {}),
+          closeStatus: result.channel.unilateralClose?.status,
+        },
+        ...(typeof params.operationId === 'string' ? { operationId: params.operationId } : {}),
+      });
+      return {
+        success: true,
+        channelId,
+        status: result.channel.status,
+        closeStatus: result.channel.unilateralClose?.status ?? null,
+        contestStartBlock: result.contestStartBlock,
+        contestDeadlineBlock: result.contestDeadlineBlock,
+        ...(result.updateTxpowId ? { updateTxpowId: result.updateTxpowId } : {}),
+        ...(result.settlementTxpowId ? { settlementTxpowId: result.settlementTxpowId } : {}),
+      };
+    }));
+  };
+  register('totem_omniaStartUnilateralClose', startClose, 'omnia/startUnilateralClose');
 
   const createFactoryMethod: JsonRpcHandler = async (raw) => {
     const params = paramsObject(raw);
@@ -5823,6 +5973,10 @@ export function createHostMethods(context: HostApiContext): Map<string, JsonRpcH
       if (!context.signer) throw new Error('Multi-hop payment requires a channel signer');
       const firstChannel = context.channels.get(firstHop.channelId) as OmniaChannel | undefined;
       if (!firstChannel) throw new Error(`Channel ${firstHop.channelId} not found`);
+      const firstUsability = await evaluateChannelUsability(firstChannel, context.chainProvider);
+      if (!firstUsability.usable) {
+        throw new Error(`Channel ${firstHop.channelId} is not usable: ${firstUsability.reason}`);
+      }
       // R2-RTR-5: plan the expiry schedule before anything is locked, exactly
       // like the local executor and the relay client. A window that cannot fit
       // one contest gap per hop is rejected up front; each onward hop then
@@ -5896,6 +6050,26 @@ export function createHostMethods(context: HostApiContext): Map<string, JsonRpcH
     }
 
     return withOperation(context, params, async () => {
+      for (const hop of parsedRoute.hops) {
+        const candidate = hop as {
+          channelId?: string;
+          inboundChannelId?: string;
+          outboundChannelId?: string;
+          isSwap?: boolean;
+        };
+        const ids = candidate.isSwap === true
+          ? [candidate.inboundChannelId, candidate.outboundChannelId]
+          : [candidate.channelId];
+        for (const id of ids) {
+          if (!id) continue;
+          const routeChannel = context.channels.get(id);
+          if (!routeChannel) throw new Error(`Channel ${id} not found`);
+          const routeUsability = await evaluateChannelUsability(routeChannel, context.chainProvider);
+          if (!routeUsability.usable) {
+            throw new Error(`Channel ${id} is not usable: ${routeUsability.reason}`);
+          }
+        }
+      }
       const result = isCrossToken
         ? await executeCrossTokenPayment(
             ops,
@@ -5995,6 +6169,87 @@ export function createHostMethods(context: HostApiContext): Map<string, JsonRpcH
  * journal entry is cleared, so an interruption at any point leaves exactly one
  * recoverable record rather than an on-chain coin with no local channel.
  */
+export interface PendingOpeningRecoveryResult {
+  operationId: string;
+  channelId: string;
+  status: 'active' | 'opening' | 'pending';
+  error?: string;
+}
+
+/**
+ * OMN-R5-04: restore channels whose funding broadcast may have landed before
+ * the process persisted the channel. The complete channel record (including its
+ * co-signed close package) was written before broadcast; recovery observes the
+ * expected funding output on chain, writes the channel, then clears the journal.
+ */
+export async function recoverPendingOpenings(
+  context: HostApiContext,
+): Promise<PendingOpeningRecoveryResult[]> {
+  const store = context.pendingOpenings;
+  if (!store) return [];
+  const pending = store.list();
+  if (pending.length === 0) return [];
+  const chain = context.chainProvider;
+  if (!chain) {
+    throw new Error('pending channel openings exist but no chain provider is configured');
+  }
+  const results: PendingOpeningRecoveryResult[] = [];
+  for (const record of pending) {
+    if (context.channels.has(record.channelId)) {
+      store.clear(record.operationId);
+      results.push({ operationId: record.operationId, channelId: record.channelId, status: 'active' });
+      continue;
+    }
+    let coin;
+    try {
+      coin = await chain.getCoin(record.fundingCoinId);
+    } catch (error) {
+      results.push({
+        operationId: record.operationId,
+        channelId: record.channelId,
+        status: 'pending',
+        error: `funding coin lookup failed: ${error instanceof Error ? error.message : String(error)}`,
+      });
+      continue;
+    }
+    if (!coin) {
+      results.push({
+        operationId: record.operationId,
+        channelId: record.channelId,
+        status: 'pending',
+        error: `funding coin ${record.fundingCoinId} is not visible on chain`,
+      });
+      continue;
+    }
+    let confirmed = false;
+    if (coin.spent !== true && typeof chain.getTip === 'function') {
+      try {
+        const tip = await chain.getTip();
+        const depth = confirmationsAt(coin, tip.block);
+        confirmed = depth !== null && depth >= 1;
+      } catch {
+        confirmed = false;
+      }
+    }
+    const recovered: OmniaChannel = {
+      ...record.channel,
+      fundingCoinId: record.fundingCoinId,
+      fundingTxId: record.fundingTxId ?? record.channel.fundingTxId ?? '',
+      status: coin.spent === true ? 'opening' : confirmed ? 'active' : 'opening',
+      updatedAt: Date.now(),
+      ...(context.signer ? { localSigner: context.signer } : {}),
+    };
+    context.channels.set(recovered.channelId, recovered);
+    store.clear(record.operationId);
+    results.push({
+      operationId: record.operationId,
+      channelId: record.channelId,
+      status: recovered.status === 'active' ? 'active' : 'opening',
+    });
+  }
+  return results;
+}
+
 export async function recoverPendingSplices(
   context: HostApiContext,
 ): Promise<SpliceRecoveryResult[]> {

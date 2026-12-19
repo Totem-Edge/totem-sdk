@@ -34,7 +34,7 @@ export interface WatchChainView {
 }
 
 export interface WatchFinding {
-  kind: 'unilateral-close' | 'htlc-expiring' | 'close-progress';
+  kind: 'unilateral-close' | 'htlc-expiring' | 'close-progress' | 'funding-unavailable';
   channelId: string;
   /** The coin the finding is about (the live coin when it was observed spent). */
   coinId?: string;
@@ -64,6 +64,8 @@ export interface ChannelWatchOptions {
     htlc: HTLCRecord,
     finding: WatchFinding,
   ) => Promise<void> | void;
+  /** Invoked when an active channel's live funding coin is missing on chain. */
+  onFundingUnavailable?: (channel: OmniaChannel, finding: WatchFinding) => Promise<void> | void;
   /** Bounded retry attempts per finding. Default 3. */
   maxAttempts?: number;
   /** Base backoff between attempts. Default 250ms. */
@@ -150,7 +152,16 @@ export function createChannelWatchService(options: ChannelWatchOptions): Channel
       if (channel.status === 'active' && channel.fundingCoinId) {
         const coinId = trackedCoin.get(channel.channelId) ?? channel.fundingCoinId;
         const coin = await options.chain.getCoin(coinId);
-        if (coin?.spent && !closed.has(channel.channelId)) {
+        if (!coin) {
+          // OMN-R5-06: a missing live coin is not "nothing to see"; an active
+          // channel without its backing coin must surface as a finding.
+          findings.push({
+            kind: 'funding-unavailable',
+            channelId: channel.channelId,
+            coinId,
+            detail: `live funding coin ${coinId} is unavailable on chain while the channel is active`,
+          });
+        } else if (coin.spent && !closed.has(channel.channelId)) {
           const successor = options.chain.getSuccessor
             ? await options.chain.getSuccessor(channel, coinId)
             : null;
@@ -167,7 +178,9 @@ export function createChannelWatchService(options: ChannelWatchOptions): Channel
               findings.push({
                 kind: 'unilateral-close',
                 channelId: channel.channelId,
-                coinId,
+                // OMN-R5-01: the dispute must prove the live successor. The
+                // spent predecessor cannot be exported as the input proof.
+                coinId: successor.coinId,
                 detail:
                   `stale successor ${successor.coinId} carries sequence ${successor.sequence}, `
                   + `below the latest signed local sequence ${localSequence}`,
@@ -252,6 +265,11 @@ export function createChannelWatchService(options: ChannelWatchOptions): Channel
             if (!current) return;
             const htlc = current.pendingHTLCs.find((h) => h.htlcId === finding.htlcId);
             if (htlc) await options.onHtlcExpiring!(current, htlc, finding);
+          }));
+        } else if (finding.kind === 'funding-unavailable' && options.onFundingUnavailable) {
+          await withRetry(() => withLock(finding.channelId, async () => {
+            const current = options.channels.get(finding.channelId);
+            if (current) await options.onFundingUnavailable!(current, finding);
           }));
         }
       } catch {

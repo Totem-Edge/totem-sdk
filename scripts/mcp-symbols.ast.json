@@ -12833,6 +12833,28 @@
           "signature": "channelContestDelay(channel: Pick<OmniaChannel, \"contestDelayBlocks\">): number",
           "doc": "The contest window this channel was actually opened with. The script embeds\n`contestDelayBlocks`; settlement logic must use the same value rather than the\nmodule default."
         },
+        "channelStatusUsability": {
+          "kind": "function",
+          "signature": "channelStatusUsability(channel: Pick<OmniaChannel, \"status\">): ChannelUsabilityResult",
+          "doc": "Pure status component shared by sync routing views and async checks."
+        },
+        "evaluateChannelUsability": {
+          "kind": "function",
+          "signature": "evaluateChannelUsability(channel: OmniaChannel, chainProvider?: Pick<ChainStateProvider, \"getCoin\"> | null, options?: ChannelUsabilityOptions): Promise<ChannelUsabilityResult>",
+          "doc": "Evaluate channel usability against the channel record and (when available)\nthe authoritative chain view. Fails closed on a missing or spent coin and on\nasset/amount/sequence mismatch."
+        },
+        "ChannelUsabilityCode": {
+          "kind": "type",
+          "signature": "export type ChannelUsabilityCode = | 'NOT_ACTIVE' | 'NO_FUNDING_COIN' | 'FUNDING_COIN_UNAVAILABLE' | 'FUNDING_COIN_SPENT' | 'FUNDING_COIN_MISMATCH' | 'FUNDING_SEQUENCE_MISMATCH'"
+        },
+        "ChannelUsabilityOptions": {
+          "kind": "interface",
+          "signature": "export interface ChannelUsabilityOptions"
+        },
+        "ChannelUsabilityResult": {
+          "kind": "interface",
+          "signature": "export interface ChannelUsabilityResult"
+        },
         "coinAmountAtoms": {
           "kind": "function",
           "signature": "coinAmountAtoms(coin: { amount: string | number | bigint; }): bigint",
@@ -13143,7 +13165,7 @@
         },
         "startUnilateralClose": {
           "kind": "function",
-          "signature": "startUnilateralClose(channel: OmniaChannel, chainProvider: ChainStateProvider, broadcastProofs?: OmniaWitnessProofs): Promise<UnilateralCloseStartResult>"
+          "signature": "startUnilateralClose(channel: OmniaChannel, chainProvider: ChainStateProvider, broadcastProofs?: OmniaWitnessProofs, resolvedLiveCoin?: import(\"@totemsdk/chain-provider\").Coin | null): Promise<UnilateralCloseStartResult>"
         },
         "finalizeUnilateralClose": {
           "kind": "function",
@@ -13180,6 +13202,11 @@
           "kind": "function",
           "signature": "advanceUnilateralClose(channel: OmniaChannel, chainProvider: ChainStateProvider, options?: AdvanceUnilateralCloseOptions): Promise<AdvanceUnilateralCloseResult>",
           "doc": "OMN-166 (exit path 3/5): advance a unilateral close one step.\n\n`closing_unilateral` was terminal: `recordUnilateralUpdateCoin`,\n`finalizeUnilateralClose` and `confirmUnilateralSettlement` had no caller\noutside this module, so a close could broadcast and then stop, leaving funds\nlocked in the channel coin until an operator intervened.\n\nEach call performs at most one step and is idempotent — it reads the recorded\nstate, decides which single transition is now legal, and returns the new\nchannel. Callers loop until `step` is `'none'`, inside their per-channel lock."
+        },
+        "resolveLiveChannelCoin": {
+          "kind": "function",
+          "signature": "resolveLiveChannelCoin(channel: OmniaChannel, chainProvider: ChainStateProvider, options?: { allowSpentFallback?: boolean; }): Promise<import(\"@totemsdk/chain-provider\").Coin>",
+          "doc": "Resolve the live channel coin from chain truth. A spent funding coin may\nhave been replaced by an update/splice successor; accept a unique unspent\noutput at the channel script with the exact token/amount rather than\nbroadcasting against a spent predecessor."
         },
         "settlementOutputsMismatch": {
           "kind": "function",
@@ -14777,6 +14804,10 @@
           "kind": "interface",
           "signature": "export interface OmniaLspHostOpenInput extends OmniaLspHostFunding"
         },
+        "OmniaLspHostOpenOutcome": {
+          "kind": "type",
+          "signature": "export type OmniaLspHostOpenOutcome = 'confirmed' | 'published' | 'rejected' | 'unknown'"
+        },
         "OmniaLspHostOpenResult": {
           "kind": "interface",
           "signature": "export interface OmniaLspHostOpenResult"
@@ -14888,6 +14919,15 @@
         "OmniaHostMethodMap": {
           "kind": "interface",
           "signature": "export interface OmniaHostMethodMap"
+        },
+        "OmniaLspHostFundingAuthorization": {
+          "kind": "interface",
+          "signature": "export interface OmniaLspHostFundingAuthorization"
+        },
+        "OmniaLspHostFundingMode": {
+          "kind": "type",
+          "signature": "export type OmniaLspHostFundingMode = | 'provider-funded-liquidity' | 'consumer-funded' | 'dual-funded' | 'provider-credit' | 'provider-subsidy' | 'verified-external'",
+          "doc": "OMN-R5-03: explicit funding-source model for the reference LSP host.\n\nThe channel is funded by one provider-wallet coin, so the provider fronts\nthe whole channel total. `provider-credit` and `provider-subsidy` are the\nonly modes that may leave a positive consumer balance without independent\nconsumer funding; `verified-external` requires an external payment verifier."
         }
       }
     },

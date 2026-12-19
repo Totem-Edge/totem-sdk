@@ -149,7 +149,7 @@ export interface UnilateralCloseState {
   settlementTxHex: string;
   contestStartBlock: number;
   contestDeadlineBlock: number;
-  status: 'update_broadcast' | 'settlement_broadcast' | 'settlement_confirmed';
+  status: 'update_broadcast' | 'settlement_pending' | 'settlement_broadcast' | 'settlement_confirmed';
   updateTxpowId?: string;
   /** Coin id of the broadcast update output (the contest clock starts at its block). */
   updateCoinId?: string;
@@ -370,6 +370,7 @@ export interface UnilateralCloseStartResult {
   contestStartBlock: number;
   contestDeadlineBlock: number;
   updateTxpowId?: string;
+  settlementTxpowId?: string;
 }
 
 export interface UnilateralCloseFinalizeResult {

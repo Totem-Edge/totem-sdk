@@ -1,4 +1,5 @@
 import {
+  formatDecimalUnits,
   parseDecimalUnits,
   verifyOpenQuote,
   type OmniaLspManifest,
@@ -40,11 +41,15 @@ export interface OmniaLspHostFunding {
    * Test/dev hosts may pass a shorter value when OMNIA_ALLOW_SHORT_CONTEST_DELAY=1.
    */
   contestDelayBlocks?: number;
+  /** OMN-R5-03: external consumer-funding evidence for verified-external mode. */
+  externalPaymentEvidence?: string;
 }
 
 export interface OmniaLspHostOpenInput extends OmniaLspHostFunding {
   quote: OmniaLspOpenQuote;
 }
+
+export type OmniaLspHostOpenOutcome = 'confirmed' | 'published' | 'rejected' | 'unknown';
 
 export interface OmniaLspHostOpenResult {
   success: boolean;
@@ -52,6 +57,14 @@ export interface OmniaLspHostOpenResult {
   fundingTxId?: string;
   error?: string;
   errorCode?: string;
+  /**
+   * OMN-R5-05: typed boundary for whether the host proved the funding
+   * transaction was not broadcast. Only `rejected` frees reserved capacity
+   * again; `published`/`unknown` keep it consumed until reconciliation.
+   */
+  outcome?: OmniaLspHostOpenOutcome;
+  published?: boolean;
+  retryable?: boolean;
 }
 
 export interface OmniaLspHostCloseResult {
@@ -379,6 +392,11 @@ export function createOmniaLspProvider(config: OmniaLspProviderConfig): OmniaLsp
 
     const remote = parseDecimalUnits(signed.remoteAmount);
     if (!remote.ok) throw new Error(`cannot reserve provider capacity: ${remote.error}`);
+    const localUnits = parseDecimalUnits(signed.localAmount);
+    if (!localUnits.ok) throw new Error(`cannot reserve provider capacity: ${localUnits.error}`);
+    const exposureUnits = remote.units
+      + (config.policy?.providerFundsConsumerBalance === true ? localUnits.units : 0n);
+    const exposureAmount = formatDecimalUnits(exposureUnits);
 
     // R2-LSP-2: reading the outstanding total and reserving must be one step.
     // Two concurrent quotes otherwise both see the pre-reservation total, both
@@ -398,7 +416,7 @@ export function createOmniaLspProvider(config: OmniaLspProviderConfig): OmniaLsp
           config.manifest.providerId,
           issuedAt,
         );
-        if (!hasCapacity(decision.asset, request.direction, outstanding + remote.units)) {
+        if (!hasCapacity(decision.asset, request.direction, outstanding + exposureUnits)) {
           throw new Error(
             'Open request rejected: provider capacity is exhausted by outstanding quotes',
           );
@@ -409,7 +427,7 @@ export function createOmniaLspProvider(config: OmniaLspProviderConfig): OmniaLsp
         const funds = checkAvailableProviderFunds(
           config.policy ?? {},
           outstanding,
-          remote.units,
+          exposureUnits,
         );
         if (!funds.ok) {
           throw new Error(
@@ -422,8 +440,8 @@ export function createOmniaLspProvider(config: OmniaLspProviderConfig): OmniaLsp
         quoteId: signed.quoteId,
         providerId: config.manifest.providerId,
         tokenId: signed.tokenId,
-        amount: signed.remoteAmount,
-        amountUnits: remote.units,
+        amount: exposureAmount,
+        amountUnits: exposureUnits,
         expiresAt: signed.expiresAt,
         state: 'reserved',
         updatedAt: issuedAt,
@@ -460,15 +478,25 @@ export function createOmniaLspProvider(config: OmniaLspProviderConfig): OmniaLsp
       quote,
       ...fundingInput(funding),
     });
+    const outcome: OmniaLspHostOpenOutcome = result?.outcome
+      ?? (result?.success === true && typeof result.channelId === 'string'
+        ? 'confirmed'
+        : result?.published === true || result?.errorCode === 'FUNDING_PUBLISHED'
+          ? 'published'
+          : result?.success === false
+            ? 'rejected'
+            : 'unknown');
     if (result?.success === true && typeof result.channelId === 'string') {
       // OMN-148: the commitment becomes real here; keep it counting until the
       // channel closes.
       await ledger.commit(quote.quoteId, result.channelId, now());
-    } else if (result?.success !== true) {
-      // Nothing was funded, so the capacity goes back rather than being burned.
+    } else if (outcome === 'rejected') {
+      // OMN-R5-05: only a proven pre-broadcast rejection releases capacity.
       await ledger.release(quote.quoteId, now());
     }
-    return result;
+    // `published` / `unknown` keep the quote consumed. The channel may exist;
+    // reconciliation / releaseChannel(evidence) is the only release path.
+    return { ...result, outcome };
   }
 
   /**

@@ -39,6 +39,7 @@ import type {
   Unsubscribe,
 } from './messaging-types.js';
 import { canonicalizeProgramTransition } from './transition.js';
+import { evaluateChannelUsability } from './channel-usability.js';
 import { bytesToHex, hexToBytes, sha3_256 } from '@totemsdk/core';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -735,6 +736,19 @@ async function _handleStateUpdateSerialized(
   // cache, verification or any signature.
   if (config.isChannelPeer && !config.isChannelPeer(channel, peer.pubkey)) {
     _sendError(peer, msg.channelId, msg.nonce, 'STATE_UPDATE is not from a channel party');
+    return;
+  }
+
+  // OMN-R5-06: never co-sign/store a committed payment update for a channel
+  // that is no longer active or whose live funding coin is gone/spent.
+  const usability = await evaluateChannelUsability(channel, config.chainProvider as never);
+  if (!usability.usable) {
+    _sendError(
+      peer,
+      msg.channelId,
+      msg.nonce,
+      `STATE_UPDATE rejected: channel is not usable: ${usability.reason}`,
+    );
     return;
   }
 

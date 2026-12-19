@@ -3178,18 +3178,23 @@ describe('@totemsdk/omnia — unilateral close lifecycle', () => {
           tokenId: '0x00',
         }],
       }));
-      chainProvider.getCoins.mockResolvedValueOnce([{
-        coinid: UPDATE_COIN,
-        address: channel.fundingAddress,
-        amount: atomsToAmount(1000n),
-        tokenid: '0x00',
-        spent: false,
-        created: '100',
-        state: [
-          { port: 101, value: String(signedState.sequence) },
-          { port: 102, value: String(commitment.value) },
-        ],
-      }] as any);
+      // Start does one coin-resolution probe; leave it without a successor so
+      // the update path is exercised, then return the mined update coin for
+      // advanceUnilateralClose's fallback lookup.
+      chainProvider.getCoins
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{
+          coinid: UPDATE_COIN,
+          address: channel.fundingAddress,
+          amount: atomsToAmount(1000n),
+          tokenid: '0x00',
+          spent: false,
+          created: '100',
+          state: [
+            { port: 101, value: String(signedState.sequence) },
+            { port: 102, value: String(commitment.value) },
+          ],
+        }] as any);
       const started = await startUnilateralClose(
         { ...channel, latestState: signedState },
         chainProvider as any,
@@ -3264,6 +3269,93 @@ describe('@totemsdk/omnia — unilateral close lifecycle', () => {
       expect(result.step).toBe('none');
       expect(result.channel).toBe(channel);
     });
+  });
+
+  it('sequence 0 exits directly via the signed settlement, never an impossible update', async () => {
+    const channel = makeTestChannel({ currentSequence: 0 });
+    const alicePartial = await signInitialChannelState(
+      channel,
+      makeMockLeaseProvider() as any,
+      makeMockSigner('alice', ALICE_PKD),
+    );
+    const bobPartial = await signInitialChannelState(
+      channel,
+      makeMockLeaseProvider() as any,
+      makeMockSigner('bob', BOB_PKD),
+    );
+    const { channel: signedChannel, signedState } = attachCounterpartySignature(
+      channel,
+      alicePartial,
+      'bob',
+      bobPartial.signatures!.bob,
+      bobPartial.signingIndices!.bob,
+      bobPartial.closePackage,
+    );
+    expect(signedState.sequence).toBe(0);
+    const fundingCoinId = signedChannel.fundingCoinId;
+    const settlementDraft = deserializeTxDraft(signedState.closePackage!.settlement.txHex);
+    const outputs = settlementDraft.outputs.map((o) => ({
+      address: o.address,
+      amount: atomsToAmount(o.amount),
+      tokenId: o.tokenId,
+    }));
+    let tipBlock = 20;
+    let txBlock = 276;
+    const chainProvider = {
+      ...makeMockChainProvider(),
+      broadcastTxPoW: jest.fn(async () => ({ success: true, txpowid: '0xsettlementtx' })),
+      getTip: jest.fn(async () => ({ block: tipBlock, hash: '0x20' })),
+      getCoin: jest.fn(async (id: string) => ({
+        coinid: id,
+        coinId: id,
+        address: signedChannel.fundingAddress,
+        amount: atomsToAmount(1000n),
+        tokenid: '0x00',
+        spent: false,
+        created: '20',
+        state: [{ port: 101, value: '0' }],
+      })),
+      getCoins: jest.fn(async () => []),
+      getTransaction: jest.fn(async (txpowid: string) => ({
+        txpowid,
+        block: txBlock,
+        inputs: [{ coinId: fundingCoinId }],
+        outputs,
+      })),
+    };
+    const started = await startUnilateralClose(
+      { ...signedChannel, latestState: signedState },
+      chainProvider as any,
+      MOCK_BROADCAST_PROOFS,
+    );
+    expect(started.channel.status).toBe('closing_unilateral');
+    expect(started.channel.unilateralClose?.status).toBe('settlement_pending');
+    expect(started.channel.unilateralClose?.updateCoinId).toBe(fundingCoinId);
+    expect(started.updateTxpowId).toBeUndefined();
+    expect(chainProvider.broadcastTxPoW).not.toHaveBeenCalled();
+
+    // Before maturity nothing is broadcast; at maturity the signed settlement
+    // is broadcast directly from the sequence-0 coin (no fresh co-signature).
+    tipBlock = started.contestDeadlineBlock - 1;
+    const early = await advanceUnilateralClose(started.channel, chainProvider as any, {
+      broadcastProofs: MOCK_BROADCAST_PROOFS,
+    });
+    expect(early.step).toBe('none');
+    expect(chainProvider.broadcastTxPoW).not.toHaveBeenCalled();
+
+    tipBlock = started.contestDeadlineBlock;
+    const finalized = await advanceUnilateralClose(started.channel, chainProvider as any, {
+      broadcastProofs: MOCK_BROADCAST_PROOFS,
+    });
+    expect(finalized.step).toBe('finalize');
+    expect(finalized.channel.unilateralClose?.status).toBe('settlement_broadcast');
+    expect(chainProvider.broadcastTxPoW).toHaveBeenCalledTimes(1);
+    expect(finalized.channel.unilateralClose?.settlementTxpowId).toBe('0xsettlementtx');
+
+    tipBlock = started.contestDeadlineBlock + 1;
+    const confirmed = await advanceUnilateralClose(finalized.channel, chainProvider as any);
+    expect(confirmed.step).toBe('confirm');
+    expect(confirmed.channel.status).toBe('closed');
   });
 
   it('replaces stale unilateral state with a newer signed state during dispute', async () => {
