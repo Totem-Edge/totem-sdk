@@ -101,7 +101,7 @@ jobs:
       - name: Publish ${{ matrix.npm_name }}@${{ matrix.version }}
         working-directory: ${{ matrix.dir }}
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          # npm trusted publishing (OIDC); no NPM_TOKEN fallback required.
           NPM_CONFIG_PROVENANCE: 'true'
         run: |
           if npm view "${{ matrix.npm_name }}@${{ matrix.version }}" version >/dev/null 2>&1; then
