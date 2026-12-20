@@ -1,7 +1,7 @@
 {
   "name": "@totemsdk/omnia-factory",
-  "version": "0.11.2",
-  "description": "Channel factory layer for Omnia — N-of-N MULTISIG funding, virtual channel management, and factory settlement",
+  "version": "0.11.3",
+  "description": "Channel factory layer for Omnia \u2014 N-of-N MULTISIG funding, virtual channel management, and factory settlement",
   "main": "dist/cjs/index.js",
   "types": "dist/cjs/index.d.ts",
   "exports": {
@@ -33,7 +33,7 @@
   ],
   "dependencies": {
     "@totemsdk/core": "workspace:^",
-    "@totemsdk/omnia": "workspace:^",
+    "@totemsdk/omnia": "workspace:>=3.0.0-rc.4 <3.0.0",
     "@totemsdk/wots-lease": "workspace:^",
     "@totemsdk/tx-builder": "workspace:^",
     "@totemsdk/txpow": "workspace:^",

@@ -1,6 +1,6 @@
 {
   "name": "@totemsdk/omnia-router",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "description": "Multi-hop payment routing over Omnia channels \u2014 single-token and cross-token paths",
   "main": "dist/cjs/index.js",
   "types": "dist/cjs/index.d.ts",
@@ -35,7 +35,7 @@
     "@totemsdk/storage": "workspace:^"
   },
   "peerDependencies": {
-    "@totemsdk/omnia": "workspace:^"
+    "@totemsdk/omnia": "workspace:>=3.0.0-rc.4 <3.0.0"
   },
   "peerDependenciesMeta": {
     "@totemsdk/omnia": {

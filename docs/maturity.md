@@ -58,11 +58,11 @@ Total: **79** publishable packages + **6** excluded entries = **85** workspace e
 | `@totemsdk/liquidity-bond` | 0.5.2 | rc | 2 | `packages/liquidity-bond` |
 | `@totemsdk/manifest` | 2.2.0 | rc | 2 | `packages/manifest` |
 | `@totemsdk/minima-rpc` | 0.5.2 | rc | 2 | `packages/minima-rpc` |
-| `@totemsdk/omnia-factory` | 0.11.2 | rc | 2 | `packages/omnia-factory` |
-| `@totemsdk/omnia-pool` | 0.9.0 | rc | 2 | `packages/omnia-pool` |
-| `@totemsdk/omnia-relay` | 0.13.1 | rc | 2 | `packages/omnia-relay` |
-| `@totemsdk/omnia-router` | 0.9.0 | rc | 2 | `packages/omnia-router` |
-| `@totemsdk/omnia-splice` | 0.5.2 | rc | 2 | `packages/omnia-splice` |
+| `@totemsdk/omnia-factory` | 0.11.3 | rc | 2 | `packages/omnia-factory` |
+| `@totemsdk/omnia-pool` | 0.9.1 | rc | 2 | `packages/omnia-pool` |
+| `@totemsdk/omnia-relay` | 0.13.2 | rc | 2 | `packages/omnia-relay` |
+| `@totemsdk/omnia-router` | 0.9.1 | rc | 2 | `packages/omnia-router` |
+| `@totemsdk/omnia-splice` | 0.5.3 | rc | 2 | `packages/omnia-splice` |
 | `@totemsdk/pubsub-transport` | 0.2.2 | rc | 2 | `packages/pubsub-transport` |
 | `@totemsdk/root-identity` | 1.0.12 | rc | 2 | `packages/root-identity` |
 | `@totemsdk/stream-transport` | 0.2.3 | rc | 2 | `packages/stream-transport` |
@@ -82,7 +82,7 @@ Total: **79** publishable packages + **6** excluded entries = **85** workspace e
 | `@totemsdk/raster-proof` | 1.0.2 | v1 | outside | `packages/raster-proof` |
 | `@totemsdk/spatial-proof` | 1.0.2 | v1 | outside | `packages/spatial-proof` |
 | `@totemsdk/act-training` | 0.1.2 | rc | outside | `packages/act-training` |
-| `@totemsdk/connect` | 3.3.5 | rc | outside | `packages/connect` |
+| `@totemsdk/connect` | 3.3.6 | rc | outside | `packages/connect` |
 | `@totemsdk/edge-adapters` | 0.5.1 | rc | outside | `packages/edge-adapters` |
 | `@totemsdk/edge-bacnet` | 0.2.2 | rc | outside | `packages/edge-bacnet` |
 | `@totemsdk/edge-ble` | 0.4.0 | rc | outside | `packages/edge-ble` |

@@ -12,11 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Omnia R4 security remediation:** `omnia-host@0.18.0` enforces
   control-plane authentication for mutating RPCs (including `getChannelState`)
   and propagates payer financial limits through `payMultiHop`;
-  `omnia-router@0.9.0` keeps `RouteBinding` additive, preserves legacy
+  `omnia-router@0.9.1` keeps `RouteBinding` additive, preserves legacy
   payment-request caps, adds payer limit attachment and Go payment-request
   parity; `wots-lease@1.1.2` verifies personal-lease certificate binding and
   removes unsupported Axia explicit-index capability; `lookup-node@0.4.3`
-  binds issued certificates to reservation fields; `omnia-pool@0.9.0` binds
+  binds issued certificates to reservation fields; `omnia-pool@0.9.1` binds
   withdrawal payouts and approvals to the position owner and pool operator.
 - **Invariant hardening:** `agent-policy@0.7.1` enforces mandate usage limits
   atomically across memory and SQLite stores; `act-core@0.7.0` enforces durable
@@ -28,12 +28,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `stream-transport@0.2.3` carry documentation and package metadata updates.
 - **Dependency-range carriers:** `act-core`'s 0.x minor bump requires
   `edge-ros2@0.3.2`, `act-training@0.1.2`, `edge-ocpp@0.2.2` and
-  `edge-mavlink@0.2.2`; `omnia-router`'s bump requires `connect@3.3.5` and
-  `omnia-relay@0.13.1`; `tx-builder`'s bump requires `omnia@3.0.0-rc.4`,
-  `omnia-factory@0.11.2`, `omnia-splice@0.5.2`, `recursive-mast@0.4.2`,
+  `edge-mavlink@0.2.2`; `omnia-router`'s bump requires `connect@3.3.6` and
+  `omnia-relay@0.13.2`; `tx-builder`'s bump requires `omnia@3.0.0-rc.4`,
+  `omnia-factory@0.11.3`, `omnia-splice@0.5.3`, `recursive-mast@0.4.2`,
   `statechain@0.3.5`, `vtxo@0.12.3` and `proof-anchor@0.1.1`.
+- **Omnia RC dependency range:** `connect@3.3.6`, `omnia-factory@0.11.3`,
+  `omnia-host@0.18.0`, `omnia-pool@0.9.1`, `omnia-relay@0.13.2`,
+  `omnia-router@0.9.1` and `omnia-splice@0.5.3` constrain `@totemsdk/omnia` to
+  `>=3.0.0-rc.4 <3.0.0` so installs resolve the RC line instead of the older
+  published `3.0.0`, which lacks the R4/R5 exports and fixes.
 - **R5 capital-safety fixes:** `omnia@3.0.0-rc.4`, `omnia-host@0.18.0`,
-  `omnia-relay@0.13.1` and `omnia-lsp-provider@0.2.2` include the R5 fixes:
+  `omnia-relay@0.13.2` and `omnia-lsp-provider@0.2.2` include the R5 fixes:
   live-funding channel usability, explicit LSP funding authorization,
   typed LSP publish outcomes, pending-opening crash recovery, unilateral
   close for sequence-0/already-advanced channels, and live successor coin

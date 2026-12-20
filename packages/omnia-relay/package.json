@@ -1,6 +1,6 @@
 {
   "name": "@totemsdk/omnia-relay",
-  "version": "0.13.1",
+  "version": "0.13.2",
   "description": "Wallet-side Omnia client \u2014 browser-safe relay transport + routing/HTLC/factory/splice composition over @totemsdk/omnia",
   "main": "dist/cjs/index.js",
   "types": "dist/cjs/index.d.ts",
@@ -43,7 +43,7 @@
     "@totemsdk/chain-provider": "workspace:^",
     "@totemsdk/core": "workspace:^",
     "@totemsdk/identity": "workspace:^",
-    "@totemsdk/omnia": "workspace:^",
+    "@totemsdk/omnia": "workspace:>=3.0.0-rc.4 <3.0.0",
     "@totemsdk/omnia-factory": "workspace:^",
     "@totemsdk/omnia-router": "workspace:^",
     "@totemsdk/omnia-splice": "workspace:^",

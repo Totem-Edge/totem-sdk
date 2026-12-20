@@ -1,6 +1,6 @@
 {
   "name": "@totemsdk/connect",
-  "version": "3.3.5",
+  "version": "3.3.6",
   "description": "Client-side SDK for connecting to the Totem wallet browser extension \u2014 includes Totem Edge capability layer",
   "main": "dist/cjs/index.js",
   "types": "dist/cjs/index.d.ts",
@@ -50,7 +50,7 @@
   },
   "peerDependencies": {
     "@totemsdk/agent-policy": "workspace:^",
-    "@totemsdk/omnia": "workspace:^",
+    "@totemsdk/omnia": "workspace:>=3.0.0-rc.4 <3.0.0",
     "@totemsdk/omnia-router": "workspace:^",
     "@totemsdk/omnia-factory": "workspace:^",
     "@totemsdk/omnia-splice": "workspace:^",

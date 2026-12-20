@@ -34,7 +34,7 @@
     "@totemsdk/liquidity-bond": "workspace:^",
     "@totemsdk/manifest": "workspace:^",
     "@totemsdk/minima-rpc": "workspace:^",
-    "@totemsdk/omnia": "workspace:^",
+    "@totemsdk/omnia": "workspace:>=3.0.0-rc.4 <3.0.0",
     "@totemsdk/omnia-factory": "workspace:^",
     "@totemsdk/omnia-pool": "workspace:^",
     "@totemsdk/omnia-router": "workspace:^",

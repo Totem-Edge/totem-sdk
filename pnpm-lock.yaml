@@ -601,7 +601,7 @@ importers:
         specifier: workspace:^
         version: link:../lookup-client
       '@totemsdk/omnia':
-        specifier: workspace:^
+        specifier: workspace:>=3.0.0-rc.4 <3.0.0
         version: link:../omnia
       '@totemsdk/omnia-factory':
         specifier: workspace:^
@@ -1470,7 +1470,7 @@ importers:
         specifier: workspace:^
         version: link:../core
       '@totemsdk/omnia':
-        specifier: workspace:^
+        specifier: workspace:>=3.0.0-rc.4 <3.0.0
         version: link:../omnia
       '@totemsdk/storage':
         specifier: workspace:^
@@ -1513,7 +1513,7 @@ importers:
         specifier: workspace:^
         version: link:../minima-rpc
       '@totemsdk/omnia':
-        specifier: workspace:^
+        specifier: workspace:>=3.0.0-rc.4 <3.0.0
         version: link:../omnia
       '@totemsdk/omnia-factory':
         specifier: workspace:^
@@ -1609,7 +1609,7 @@ importers:
         specifier: workspace:^
         version: link:../liquidity-bond
       '@totemsdk/omnia':
-        specifier: workspace:^
+        specifier: workspace:>=3.0.0-rc.4 <3.0.0
         version: link:../omnia
       '@totemsdk/omnia-factory':
         specifier: workspace:^
@@ -1661,7 +1661,7 @@ importers:
         specifier: workspace:^
         version: link:../identity
       '@totemsdk/omnia':
-        specifier: workspace:^
+        specifier: workspace:>=3.0.0-rc.4 <3.0.0
         version: link:../omnia
       '@totemsdk/omnia-factory':
         specifier: workspace:^
@@ -1698,7 +1698,7 @@ importers:
         specifier: workspace:^
         version: link:../core
       '@totemsdk/omnia':
-        specifier: workspace:^
+        specifier: workspace:>=3.0.0-rc.4 <3.0.0
         version: link:../omnia
       '@totemsdk/storage':
         specifier: workspace:^
@@ -1717,7 +1717,7 @@ importers:
         specifier: workspace:^
         version: link:../core
       '@totemsdk/omnia':
-        specifier: workspace:^
+        specifier: workspace:>=3.0.0-rc.4 <3.0.0
         version: link:../omnia
       '@totemsdk/storage':
         specifier: workspace:^

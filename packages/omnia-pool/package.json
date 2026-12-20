@@ -1,6 +1,6 @@
 {
   "name": "@totemsdk/omnia-pool",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "description": "Generic Omnia liquidity pool orchestration primitive for Totem SDK",
   "main": "dist/cjs/index.js",
   "types": "dist/cjs/index.d.ts",
@@ -36,7 +36,7 @@
     "@totemsdk/tx-builder": "workspace:^",
     "@totemsdk/wots-lease": "workspace:^",
     "@totemsdk/core": "workspace:^",
-    "@totemsdk/omnia": "workspace:^",
+    "@totemsdk/omnia": "workspace:>=3.0.0-rc.4 <3.0.0",
     "@totemsdk/omnia-factory": "workspace:^",
     "@totemsdk/omnia-router": "workspace:^",
     "@totemsdk/omnia-splice": "workspace:^",

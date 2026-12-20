@@ -298,7 +298,8 @@ describe('autonomous rebalance slice', () => {
 
     const graph = await policy.getRunReceiptGraph('run-1');
     expect(graph?.totals.committedSteps).toBe(2);
-    expect(graph?.stepReceipts[1].executionProof).toMatchObject({ txDigest: result.txDigest });
+    const payReceipt = graph?.stepReceipts.find((receipt) => receipt.stepId === 'pay-1');
+    expect(payReceipt?.executionProof).toMatchObject({ txDigest: result.txDigest });
   });
 
   it('aborts the reservation when execution fails', async () => {
