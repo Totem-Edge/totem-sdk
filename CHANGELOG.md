@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed — Omnia R4 and hardening release train (unreleased)
+### Changed — Omnia R4 and hardening release train (2026-12-20)
 
 - **Omnia R4 security remediation:** `omnia-host@0.18.0` enforces
   control-plane authentication for mutating RPCs (including `getChannelState`)
