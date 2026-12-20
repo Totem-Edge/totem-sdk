@@ -71,7 +71,7 @@ Total: **79** publishable packages + **6** excluded entries = **85** workspace e
 | `@totemsdk/vtxo` | 0.12.3 | rc | 2 | `packages/vtxo` |
 | `@totemsdk/claim` | 0.1.1 | alpha | 2 | `packages/claim` |
 | `@totemsdk/omnia-lsp` | 0.2.1 | alpha | 2 | `packages/omnia-lsp` |
-| `@totemsdk/omnia-lsp-provider` | 0.2.1 | alpha | 2 | `packages/omnia-lsp-provider` |
+| `@totemsdk/omnia-lsp-provider` | 0.2.2 | alpha | 2 | `packages/omnia-lsp-provider` |
 | `@totemsdk/p2p-hub` | 0.1.2 | alpha | 2 | `packages/p2p-hub` |
 | `@totemsdk/edge-can` | 0.3.1 | v1 | outside | `packages/edge-can` |
 | `@totemsdk/edge-coap` | 0.3.0 | v1 | outside | `packages/edge-coap` |

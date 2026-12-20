@@ -32,6 +32,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `omnia-relay@0.13.1`; `tx-builder`'s bump requires `omnia@3.0.0-rc.4`,
   `omnia-factory@0.11.2`, `omnia-splice@0.5.2`, `recursive-mast@0.4.2`,
   `statechain@0.3.5`, `vtxo@0.12.3` and `proof-anchor@0.1.1`.
+- **R5 capital-safety fixes:** `omnia@3.0.0-rc.4`, `omnia-host@0.18.0`,
+  `omnia-relay@0.13.1` and `omnia-lsp-provider@0.2.2` include the R5 fixes:
+  live-funding channel usability, explicit LSP funding authorization,
+  typed LSP publish outcomes, pending-opening crash recovery, unilateral
+  close for sequence-0/already-advanced channels, and live successor coin
+  reporting in the watchtower.
 - Also includes the pending Beta releases `entity@0.2.1` and
   `experience@0.4.1`.
 

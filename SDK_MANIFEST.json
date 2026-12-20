@@ -1920,7 +1920,7 @@
     },
     {
       "name": "@totemsdk/omnia-lsp-provider",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "description": "Reference Omnia Liquidity Service Provider \u2014 policy, signed quotes and host adapter",
       "domain": "payment-network",
       "keywords": [
