@@ -99,4 +99,18 @@ describe('IdbStore durability & CAS', () => {
     await enqueueItem(store, 'queue', 2);
     expect(await store.get('queue')).toEqual([1, 2]);
   });
+
+  it('does not lose concurrent enqueues', async () => {
+    const store = new IdbStore({ factory: freshFactory(), databaseName: 'totem-enqueue-race' });
+    const count = 8;
+    const receipts = await Promise.all(
+      Array.from({ length: count }, (_, n) => enqueueItem(store, 'queue', n)),
+    );
+    const queue = await store.get<number[]>('queue');
+    expect(queue).toHaveLength(count);
+    expect(new Set(receipts.map((r) => r.index)).size).toBe(count);
+    for (let n = 0; n < count; n += 1) {
+      expect(queue?.[receipts[n].index]).toBe(n);
+    }
+  });
 });

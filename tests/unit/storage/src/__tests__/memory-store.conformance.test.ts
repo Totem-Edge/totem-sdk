@@ -29,4 +29,18 @@ describe('enqueueItem (transitionAndEnqueue generalization)', () => {
     expect(receipt.index).toBe(0);
     expect(await store.get('fresh')).toEqual(['x']);
   });
+
+  it('does not lose concurrent enqueues', async () => {
+    const store = new MemoryStore();
+    const count = 8;
+    const receipts = await Promise.all(
+      Array.from({ length: count }, (_, n) => enqueueItem(store, 'queue', n)),
+    );
+    const queue = await store.get<number[]>('queue');
+    expect(queue).toHaveLength(count);
+    expect(new Set(receipts.map((r) => r.index)).size).toBe(count);
+    for (let n = 0; n < count; n += 1) {
+      expect(queue?.[receipts[n].index]).toBe(n);
+    }
+  });
 });
