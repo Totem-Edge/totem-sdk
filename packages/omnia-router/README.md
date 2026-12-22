@@ -91,7 +91,9 @@ await announceSwap({
 
 The cleartext `RoutingEnvelopeCodec` is the default and provides no path
 privacy. The classical onion profile encrypts one layer per hop with X25519 +
-HKDF-SHA256 + ChaCha20-Poly1305:
+HKDF-SHA256 + ChaCha20-Poly1305. It uses Node's `node:crypto`, so it is exposed
+only from the `@totemsdk/omnia-router/onion` subpath; browser bundles resolve
+that subpath to a fail-closed facade and should use the cleartext codec:
 
 ```typescript
 import {
@@ -99,7 +101,7 @@ import {
   generateOnionKeyPair,
   createBlindedPath,
   parseBlindedPath,
-} from '@totemsdk/omnia-router';
+} from '@totemsdk/omnia-router/onion';
 
 const codec = createOnionRoutingCodec();
 const { envelope, failureKeys } = codec.buildWithKeys(onwardHops, {

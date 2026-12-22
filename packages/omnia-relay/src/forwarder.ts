@@ -21,11 +21,8 @@ import { addHTLC, fulfillHTLC, channelContestDelay, evaluateChannelUsability } f
 import { bytesToHex, sha3_256 } from '@totemsdk/core';
 import type { OmniaChannel, ChannelSigner, OmniaMessage, OmniaSwarm } from '@totemsdk/omnia';
 import type { ChainStateProvider } from '@totemsdk/chain-provider';
-import {
-  createCleartextRoutingCodec,
-  verifyBlindedId,
-  type RoutingEnvelopeCodec,
-} from '@totemsdk/omnia-router';
+import { createCleartextRoutingCodec, type RoutingEnvelopeCodec } from '@totemsdk/omnia-router';
+import { verifyBlindedId } from '@totemsdk/omnia-router/onion';
 import type { WotsLeaseProvider } from '@totemsdk/wots-lease';
 
 /**

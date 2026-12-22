@@ -14,6 +14,21 @@
         "types": "./dist/cjs/index.d.ts",
         "default": "./dist/cjs/index.js"
       }
+    },
+    "./onion": {
+      "browser": {
+        "types": "./dist/onion-browser.d.ts",
+        "import": "./dist/onion-browser.js",
+        "require": "./dist/cjs/onion-browser.js"
+      },
+      "import": {
+        "types": "./dist/onion.d.ts",
+        "default": "./dist/onion.js"
+      },
+      "require": {
+        "types": "./dist/cjs/onion.d.ts",
+        "default": "./dist/cjs/onion.js"
+      }
     }
   },
   "scripts": {

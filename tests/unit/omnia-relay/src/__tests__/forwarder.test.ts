@@ -7,10 +7,12 @@ import { DefaultEltooPaymentProgram, addHTLC } from '@totemsdk/omnia';
 import type { ChannelSigner, OmniaChannel, OmniaPeer, OmniaMessage, OmniaSwarm } from '@totemsdk/omnia';
 import {
   createCleartextRoutingCodec,
-  createOnionRoutingCodec,
-  generateOnionKeyPair,
   type RoutingHop,
 } from '@totemsdk/omnia-router';
+import {
+  createOnionRoutingCodec,
+  generateOnionKeyPair,
+} from '@totemsdk/omnia-router/onion';
 import type { WotsLeaseProvider } from '@totemsdk/wots-lease';
 import type { ChainStateProvider } from '@totemsdk/chain-provider';
 import { createMultiHopForwarder } from '../forwarder.js';

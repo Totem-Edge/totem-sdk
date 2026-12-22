@@ -90,33 +90,10 @@ export type {
   EnvelopePeelContext,
   EnvelopePeelSelf,
 } from './forward.js';
-export {
-  createOnionRoutingCodec,
-  generateOnionKeyPair,
-  onionPublicKey,
-  createBlindedPath,
-  parseBlindedPath,
-  verifyBlindedId,
-  createOnionFailurePacket,
-  matchOnionFailure,
-  OnionEnvelopeError,
-  ONION_PROFILE,
-  BLINDED_PROFILE,
-  ONION_PREFIX,
-  BLINDED_PREFIX,
-  ONION_FAILURE_PREFIX,
-} from './onion.js';
-export type {
-  OnionRoutingCodec,
-  OnionBuiltEnvelope,
-  OnionKeyPair,
-  BlindedPath,
-  CreateBlindedPathParams,
-  OnionFailure,
-  MatchedOnionFailure,
-  OnionErrorCode,
-  OnionRoute,
-} from './onion.js';
+
+// RFC-068 onion codec and blinded paths are Node-only: they use `node:crypto`.
+// Browser bundles must not link them from the root barrel; import them from
+// `@totemsdk/omnia-router/onion` (which maps to a fail-closed browser facade).
 
 export {
   createDurableRouterLedger,
