@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-30T14:10:39.757Z",
+  "generatedAt": "2026-12-22T12:12:52.108Z",
   "findings": [
     {
       "id": "CAN-006",
@@ -12922,11 +12922,66 @@
       }
     },
     {
+      "id": "OMN-217",
+      "origin": {
+        "audit": "Totem SDK daily audit 2026-12-22",
+        "auditedCommit": "caab121fdfa7a6a34890bcc20d3f2937cbd1b203",
+        "verification": "code-confirmed",
+        "note": "Reproduced on MemoryStore with Node 24. IndexedDB concurrency remains unverified."
+      },
+      "kind": "sdk-defect",
+      "status": "open",
+      "severity": "medium",
+      "title": "Concurrent enqueueItem calls acknowledge two appends but retain only one item on MemoryStore",
+      "packages": [
+        "@totemsdk/storage"
+      ],
+      "versions": {
+        "@totemsdk/storage": "0.4.1"
+      },
+      "source": "https://github.com/Totem-Edge/totem-sdk/blob/caab121fdfa7a6a34890bcc20d3f2937cbd1b203/packages/storage/src/transaction.ts#L16-L25",
+      "summary": "enqueueItem reads an array and stages a replacement before commit. MemoryTransaction.get reads the live store without reserving a revision. Overlapping callers can read the same array and both acknowledge the same index.",
+      "impact": "Callers sharing a queue key can lose acknowledged work. Confirmed on the development adapter. No production consumer impact established.",
+      "repro": {
+        "command": "cd packages/storage && pnpm exec node --input-type=module -e 'import {MemoryStore} from \"@totemsdk/storage/memory\"; import {enqueueItem} from \"@totemsdk/storage/transaction\"; const s=new MemoryStore(); console.log(await Promise.all([\"a\",\"b\"].map(v=>enqueueItem(s,\"queue\",v))),await s.get(\"queue\"))'",
+        "expected": "Two successful appends retain both items with distinct receipt indices pointing to the corresponding values.",
+        "actual": "Both receipts were { index: 0 } and the final queue contained only b.",
+        "evidence": [
+          "packages/storage/src/transaction.ts:21-25 computes index from the pre-commit read.",
+          "packages/storage/src/adapters/memory-store.ts:90-92,104-116 reads directly and later sets the staged value unconditionally.",
+          "The existing sequential enqueue tests pass. The concurrent check used the pinned TypeScript sources transpiled locally. Run the command above after building storage."
+        ]
+      },
+      "fix": {
+        "where": [
+          "packages/storage/src/transaction.ts",
+          "tests/unit/storage/src/__tests__/memory-store.conformance.test.ts",
+          "tests/unit/storage/src/__tests__/idb-store.conformance.test.ts"
+        ],
+        "approach": "Use a single conditionalUpdate for CAS stores and derive the receipt from the committed array. For transaction-only stores require equivalent conflict detection or document and enforce single-writer use.",
+        "constraints": [
+          "Preserve sequential indices and the public receipt shape.",
+          "Do not silently acknowledge an overwritten append."
+        ],
+        "acceptance": [
+          "Concurrent appends to empty and seeded queues retain both values exactly once, each at its returned index.",
+          "Cover MemoryStore and IndexedDB, preserving sequential behavior."
+        ],
+        "tests": [
+          "tests/unit/storage/src/__tests__/memory-store.conformance.test.ts",
+          "tests/unit/storage/src/__tests__/idb-store.conformance.test.ts"
+        ],
+        "verification": [
+          "pnpm --filter @totemsdk/storage test --runInBand"
+        ]
+      }
+    },
+    {
       "id": "sdk-gap:integration-gates",
       "kind": "sdk-gap",
       "status": "open",
       "severity": "medium",
-      "title": "45 publishable packages declare no test:integration gate",
+      "title": "46 publishable packages declare no test:integration gate",
       "packages": [
         "@totemsdk/agent-policy",
         "@totemsdk/authority",
@@ -12972,7 +13027,8 @@
         "@totemsdk/replication",
         "@totemsdk/vtxo",
         "@totemsdk/claim",
-        "@totemsdk/experience"
+        "@totemsdk/experience",
+        "@totemsdk/proof-anchor"
       ],
       "source": "/Users/peter.cheek/Downloads/CRYSTAL_LABS/TOTEM/totem-sdk/scripts/workspace-gates.config.json",
       "summary": "The maturity gate requires test:integration for RC packages, but these declare none and carry no reasoned notApplicable exemption. They are invisible to `verify-workspace --integration`.",
@@ -12980,7 +13036,7 @@
       "repro": {
         "command": "node scripts/verify-workspace.mjs --integration",
         "expected": "Every RC package either declares test:integration or a reasoned exemption.",
-        "actual": "Missing: @totemsdk/agent-policy (rc), @totemsdk/authority (rc), @totemsdk/chain-provider (rc), @totemsdk/connect (rc), @totemsdk/decision (beta), @totemsdk/edge (rc), @totemsdk/governance (rc), @totemsdk/identity (rc), @totemsdk/intelligence (beta), @totemsdk/kissvm (rc), @totemsdk/liquidity-bond (rc), @totemsdk/lookup-client (rc), @totemsdk/lookup-node (rc), @totemsdk/lookup-protocol (rc), @totemsdk/manifest (rc), @totemsdk/mcp-server (rc), @totemsdk/omnia-factory (rc), @totemsdk/omnia-host (rc), @totemsdk/omnia-lsp (alpha), @totemsdk/omnia-lsp-provider (alpha), @totemsdk/omnia-pool (rc), @totemsdk/omnia-router (rc), @totemsdk/p2p-hub (alpha), @totemsdk/pear (rc), @totemsdk/provider-bond (rc), @totemsdk/minima-rpc (rc), @totemsdk/pubsub-transport (rc), @totemsdk/qvac (beta), @totemsdk/realtime (rc), @totemsdk/recursive-mast (rc), @totemsdk/root-identity (rc), @totemsdk/se-server (rc), @totemsdk/server (rc), @totemsdk/storage (rc), @totemsdk/stream-transport (rc), @totemsdk/tx-builder (rc), @totemsdk/txpow (rc), @totemsdk/wallet-adapter (rc), @totemsdk/wots-lease (rc), @totemsdk/entity (alpha), @totemsdk/eefi (rc), @totemsdk/replication (alpha), @totemsdk/vtxo (rc), @totemsdk/claim (alpha), @totemsdk/experience (alpha)"
+        "actual": "Missing: @totemsdk/agent-policy (rc), @totemsdk/authority (rc), @totemsdk/chain-provider (rc), @totemsdk/connect (rc), @totemsdk/decision (beta), @totemsdk/edge (rc), @totemsdk/governance (rc), @totemsdk/identity (rc), @totemsdk/intelligence (beta), @totemsdk/kissvm (rc), @totemsdk/liquidity-bond (rc), @totemsdk/lookup-client (rc), @totemsdk/lookup-node (rc), @totemsdk/lookup-protocol (rc), @totemsdk/manifest (rc), @totemsdk/mcp-server (rc), @totemsdk/omnia-factory (rc), @totemsdk/omnia-host (rc), @totemsdk/omnia-lsp (alpha), @totemsdk/omnia-lsp-provider (alpha), @totemsdk/omnia-pool (rc), @totemsdk/omnia-router (rc), @totemsdk/p2p-hub (alpha), @totemsdk/pear (rc), @totemsdk/provider-bond (rc), @totemsdk/minima-rpc (rc), @totemsdk/pubsub-transport (rc), @totemsdk/qvac (beta), @totemsdk/realtime (rc), @totemsdk/recursive-mast (rc), @totemsdk/root-identity (rc), @totemsdk/se-server (rc), @totemsdk/server (rc), @totemsdk/storage (rc), @totemsdk/stream-transport (rc), @totemsdk/tx-builder (rc), @totemsdk/txpow (rc), @totemsdk/wallet-adapter (rc), @totemsdk/wots-lease (rc), @totemsdk/entity (beta), @totemsdk/eefi (rc), @totemsdk/replication (alpha), @totemsdk/vtxo (rc), @totemsdk/claim (alpha), @totemsdk/experience (beta), @totemsdk/proof-anchor (alpha)"
       },
       "fix": {
         "where": [

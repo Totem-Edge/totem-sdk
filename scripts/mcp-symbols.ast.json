@@ -302,7 +302,7 @@
         },
         "verifyIndustrialReceipt": {
           "kind": "function",
-          "signature": "verifyIndustrialReceipt(receipt: unknown): EdgeOperationResult<{ receipt: EdgeReceipt; }>",
+          "signature": "verifyIndustrialReceipt(receipt: unknown): EdgeOperationResult<{ receipt: EdgeReceipt; authenticity: \"unsigned-local\"; }>",
           "doc": "Verify an industrial receipt: structural (`verifyEdgeReceipt`) + payload\nintegrity + authority-binding consistency. Never returns a bare boolean."
         },
         "IndustrialReceiptFields": {
@@ -939,7 +939,7 @@
         },
         "GrantBoundPolicyOptions": {
           "kind": "interface",
-          "signature": "export interface GrantBoundPolicyOptions"
+          "signature": "export interface GrantBoundPolicyOptions extends ExecutionProofGateOptions"
         },
         "LocalBounds": {
           "kind": "interface",
@@ -1000,7 +1000,7 @@
         },
         "GrantBoundAutonomyOptions": {
           "kind": "interface",
-          "signature": "export interface GrantBoundAutonomyOptions"
+          "signature": "export interface GrantBoundAutonomyOptions extends ExecutionProofGateOptions"
         },
         "MemoryRunStateStore": {
           "kind": "class",
@@ -22295,7 +22295,7 @@
         },
         "enqueueItem": {
           "kind": "function",
-          "signature": "enqueueItem<T>(store: TransactionalStore, key: string, item: T): Promise<EnqueueReceipt>"
+          "signature": "enqueueItem<T>(store: CasStore, key: string, item: T): Promise<EnqueueReceipt>"
         },
         "EnqueueReceipt": {
           "kind": "interface",

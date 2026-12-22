@@ -1,8 +1,8 @@
 # Canary findings
 
-Generated 2026-11-30T14:10:39.757Z. 241 findings, 14 open.
+Generated 2026-12-22T12:12:52.108Z. 242 findings, 15 open.
 
-sdk-defect: 207 · environment-blocked: 1 · sdk-gap: 31 · canary-coverage: 2
+sdk-defect: 208 · environment-blocked: 1 · sdk-gap: 31 · canary-coverage: 2
 
 | id | severity | kind | status | packages | title |
 |---|---|---|---|---|---|
@@ -231,7 +231,8 @@ sdk-defect: 207 · environment-blocked: 1 · sdk-gap: 31 · canary-coverage: 2
 | `OMN-201` | medium | sdk-defect | fixed | `@totemsdk/omnia-splice`, `@totemsdk/wots-lease` | A replayed SPLICE_PROPOSAL burns a fresh WOTS leaf and orphans the previous reservation |
 | `OMN-202` | medium | sdk-defect | fixed | `@totemsdk/omnia-splice`, `@totemsdk/omnia` | splice-tx ignores tokenScale, declaring coloured-channel amounts 10^scale too large |
 | `OMN-203` | medium | sdk-defect | fixed | `@totemsdk/omnia-splice` | The coordination finalize path can never broadcast a splice and silently advances without one |
-| `sdk-gap:integration-gates` | medium | sdk-gap | open | `@totemsdk/agent-policy`, `@totemsdk/authority`, `@totemsdk/chain-provider`, `@totemsdk/connect`, `@totemsdk/decision`, `@totemsdk/edge`, `@totemsdk/governance`, `@totemsdk/identity`, `@totemsdk/intelligence`, `@totemsdk/kissvm`, `@totemsdk/liquidity-bond`, `@totemsdk/lookup-client`, `@totemsdk/lookup-node`, `@totemsdk/lookup-protocol`, `@totemsdk/manifest`, `@totemsdk/mcp-server`, `@totemsdk/omnia-factory`, `@totemsdk/omnia-host`, `@totemsdk/omnia-lsp`, `@totemsdk/omnia-lsp-provider`, `@totemsdk/omnia-pool`, `@totemsdk/omnia-router`, `@totemsdk/p2p-hub`, `@totemsdk/pear`, `@totemsdk/provider-bond`, `@totemsdk/minima-rpc`, `@totemsdk/pubsub-transport`, `@totemsdk/qvac`, `@totemsdk/realtime`, `@totemsdk/recursive-mast`, `@totemsdk/root-identity`, `@totemsdk/se-server`, `@totemsdk/server`, `@totemsdk/storage`, `@totemsdk/stream-transport`, `@totemsdk/tx-builder`, `@totemsdk/txpow`, `@totemsdk/wallet-adapter`, `@totemsdk/wots-lease`, `@totemsdk/entity`, `@totemsdk/eefi`, `@totemsdk/replication`, `@totemsdk/vtxo`, `@totemsdk/claim`, `@totemsdk/experience` | 45 publishable packages declare no test:integration gate |
+| `OMN-217` | medium | sdk-defect | open | `@totemsdk/storage` | Concurrent enqueueItem calls acknowledge two appends but retain only one item on MemoryStore |
+| `sdk-gap:integration-gates` | medium | sdk-gap | open | `@totemsdk/agent-policy`, `@totemsdk/authority`, `@totemsdk/chain-provider`, `@totemsdk/connect`, `@totemsdk/decision`, `@totemsdk/edge`, `@totemsdk/governance`, `@totemsdk/identity`, `@totemsdk/intelligence`, `@totemsdk/kissvm`, `@totemsdk/liquidity-bond`, `@totemsdk/lookup-client`, `@totemsdk/lookup-node`, `@totemsdk/lookup-protocol`, `@totemsdk/manifest`, `@totemsdk/mcp-server`, `@totemsdk/omnia-factory`, `@totemsdk/omnia-host`, `@totemsdk/omnia-lsp`, `@totemsdk/omnia-lsp-provider`, `@totemsdk/omnia-pool`, `@totemsdk/omnia-router`, `@totemsdk/p2p-hub`, `@totemsdk/pear`, `@totemsdk/provider-bond`, `@totemsdk/minima-rpc`, `@totemsdk/pubsub-transport`, `@totemsdk/qvac`, `@totemsdk/realtime`, `@totemsdk/recursive-mast`, `@totemsdk/root-identity`, `@totemsdk/se-server`, `@totemsdk/server`, `@totemsdk/storage`, `@totemsdk/stream-transport`, `@totemsdk/tx-builder`, `@totemsdk/txpow`, `@totemsdk/wallet-adapter`, `@totemsdk/wots-lease`, `@totemsdk/entity`, `@totemsdk/eefi`, `@totemsdk/replication`, `@totemsdk/vtxo`, `@totemsdk/claim`, `@totemsdk/experience`, `@totemsdk/proof-anchor` | 46 publishable packages declare no test:integration gate |
 | `CAN-003` | low | sdk-defect | fixed | `@totemsdk/omnia-host`, `@totemsdk/lookup-node` | Two unit suites exceed Jest's 5s default timeout under load |
 | `OMN-018` | low | sdk-gap | open | `@totemsdk/omnia-host` | Auto-approval has no mandatory bound (hardening, not a defect) |
 | `OMN-204` | low | sdk-defect | fixed | `@totemsdk/omnia` | planMeterTreasuryComposition charges more than the payer holds |
