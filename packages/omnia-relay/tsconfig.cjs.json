@@ -4,7 +4,11 @@
     "module": "commonjs",
     "moduleResolution": "node",
     "outDir": "./dist/cjs",
-    "rootDir": "./src"
+    "rootDir": "./src",
+    "baseUrl": ".",
+    "paths": {
+      "@totemsdk/omnia-router/onion": ["../omnia-router/dist/cjs/onion.d.ts"]
+    }
   },
   "include": [
     "src/**/*"

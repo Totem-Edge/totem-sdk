@@ -230,6 +230,11 @@ select the onion codec explicitly.
   16-byte HMAC tag derived from the failing layer's key. `buildWithKeys` returns
   the per-layer failure keys the sender retains, and `matchOnionFailure` uses
   them to identify the hop without exposing the downstream route.
+- **Packaging:** the onion codec is exposed from the Node-only
+  `@totemsdk/omnia-router/onion` subpath. Browser bundles (including the
+  extension relay) resolve that subpath to a fail-closed facade so they never
+  link `node:crypto` or the onion implementation; the cleartext codec remains
+  in the root entry.
 - **Forwarder:** `createMultiHopForwarder` accepts `onionPrivateKey` and passes
   the payment hashlock and current block into `peel`, so expiry is enforced
   before an outgoing HTLC is locked. At a blinded final hop it verifies the

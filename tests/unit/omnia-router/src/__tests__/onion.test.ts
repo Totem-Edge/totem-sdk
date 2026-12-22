@@ -16,8 +16,23 @@ import {
   matchOnionFailure,
   OnionEnvelopeError,
   ONION_PREFIX,
-} from '../index.js';
+} from '../onion.js';
+import * as browserOnion from '../onion-browser.js';
 import type { RoutingHop } from '../types.js';
+
+describe('browser onion facade', () => {
+  test('fails closed without attempting Node crypto', () => {
+    expect(browserOnion.ONION_PROFILE).toBe('omnia.routing.onion.classical.v1');
+    expect(() => browserOnion.createOnionRoutingCodec()).toThrow(/browser bundles/);
+    expect(() => browserOnion.generateOnionKeyPair()).toThrow(/browser bundles/);
+    expect(browserOnion.verifyBlindedId({
+      blindedId: '0x' + '11'.repeat(32),
+      receiverId: '0x' + '22'.repeat(32),
+      paymentId: 'pay',
+      expiresAtBlock: 1n,
+    })).toBe(false);
+  });
+});
 
 const hop = (
   channelId: string,
