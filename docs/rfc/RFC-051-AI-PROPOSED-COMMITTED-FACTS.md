@@ -1,6 +1,6 @@
 # RFC-051 — AI-Proposed Committed Facts: Decision, Inference, Memory and Mandate Seams
 
-Status: Draft for architectural review — proposed, not merged for implementation
+Status: **Superseded** for the inference seam by `EAGI-RFC-001` (external enterprise gateway RFC, not this repository's RFC-001); retained as design rationale for the decision, memory and mandate seams. Not merged, and not to be implemented as written. Updated 2026-11-18 — see `docs/rfc/CONSOLIDATION-2026-11-18.md`.
 Created: 2026-10-18
 Authors: Totem SDK Contributors
 Depends on: RFC-012 (Decision Runtime), RFC-014 (Wallet/Connect), RFC-017 (Decision Receipt Graph), RFC-019 (Governed Commerce), RFC-021 (Industrial Catalogue Decision Binding), RFC-023 (Physical Effect ), RFC-047 (Experience), RFC-048 (Omnia Primitive Completeness), RFC-049 (Native Capital Authorization), RFC-050 (Eefi Product Architecture)

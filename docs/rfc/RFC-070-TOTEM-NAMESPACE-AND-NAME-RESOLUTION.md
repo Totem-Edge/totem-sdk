@@ -1,6 +1,6 @@
 # RFC-070 — Totem Namespace and Name Resolution
 
-**Status:** Proposed — design only; no implementation authorised
+**Status:** **Parked** — design only; no implementation authorised and no consumer. Downstream of RFC-056 (entity, alpha, P2 open) and of its Amendment A minimal-disclosure rule. Not a substitute for RFC-071: this RFC owns *identity naming*, 071 owns *availability announcements*. Trigger: a consumer needs human-readable identity resolution, or RFC-056 reaches beta. Updated 2026-11-18 — see `docs/rfc/CONSOLIDATION-2026-11-18.md`.
 **Priority:** P1 (identity and discovery)
 **Created:** 2026-10-23
 **Authors:** Totem SDK Contributors

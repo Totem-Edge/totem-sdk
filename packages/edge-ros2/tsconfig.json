@@ -6,6 +6,8 @@
       "ES2020"
     ],
     "declaration": true,
+    "sourceMap": true,
+    "declarationMap": true,
     "outDir": "./dist",
     "rootDir": "./src",
     "strict": true,

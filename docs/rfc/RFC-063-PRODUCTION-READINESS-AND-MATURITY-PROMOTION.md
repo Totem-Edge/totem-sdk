@@ -1,6 +1,6 @@
 # RFC-063 — Production Readiness and Maturity Promotion
 
-**Status:** Draft — Phase 0 closeout (tier reconciliation and E1–E4 remain); Phase 1 B1, B3, B4 and B6 complete, B5 automated with release-asset attachment outstanding, B8 partially landed (RFC-007 Phase 5), B2/B7/B9 open; Phases 2–4 proposed
+**Status:** **Active** — Phase 0 closeout (tier reconciliation and E1–E4 remain); Phase 1 B1, B3, B4 and B6 complete, B5 automated with release-asset attachment outstanding, B8 partially landed (RFC-007 Phase 5), B2/B7/B9 open; Phases 2–4 proposed. This is the maturity gate: E3 (no alpha on `latest`) and E4 (one package-consistency contract) must pass before any package claims beta/rc/v1 externally. **E3**: dist-tag mapping and publish wiring already exist (`scripts/report-dist-tags.mjs`, `publish-totemsdk.yml`, `dist-tags.yml`); remaining work is live registry verification. **E4**: contract validator landed (`scripts/validate-package-contract.mjs`, wired into `verify`); source maps enabled repo-wide; `sideEffects` declarations are the remaining per-package audit. Updated 2026-11-18 — see `docs/rfc/CONSOLIDATION-2026-11-18.md`.
 **Priority:** P0 (public truth) / P1 (security and durability) / P2 (real-world proof)
 **Created:** 2026-10-21
 **Authors:** Totem SDK Contributors

@@ -1,6 +1,6 @@
 # RFC-017: Decision Receipt Graph — Linking Semantic Decisions into Governed Runs
 
-**Status:** Draft — P0–P2 implemented (references + governed-run wiring + industrial binding); P3 (optional ProofGraph persistence) pending
+**Status:** Landed P0–P2 (references + governed-run wiring + industrial binding); **P3 Parked** pending a consumer that needs decision lineage inside a portable bundle — updated 2026-11-18. See `docs/rfc/CONSOLIDATION-2026-11-18.md`.
 **Created:** 2026-09-28
 **Revised:** 2026-10-01
 **Authors:** Totem SDK Contributors

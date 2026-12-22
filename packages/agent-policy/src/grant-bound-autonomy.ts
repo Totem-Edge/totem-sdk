@@ -24,6 +24,7 @@ import {
 } from './run.js';
 import { checkObligations, checkRunLimits, checkTransition, evaluateGrantRequirement, type BoundaryFailure } from './autonomy.js';
 import type { SettlementInstructionV1 } from './settlement.js';
+import { assertExecutionProof, type ExecutionProofGateOptions } from './execution-proof.js';
 import {
   MemoryRunStateStore,
   type OutOfBandReservation,
@@ -104,7 +105,7 @@ export interface RunReceiptGraph {
   totals: RunStateSnapshot['totals'];
 }
 
-export interface GrantBoundAutonomyOptions {
+export interface GrantBoundAutonomyOptions extends ExecutionProofGateOptions {
   autonomyProfiles: Record<string, AutonomyProfile>;
   mandateResolver: (mandateId: string) => Promise<SignedProof | undefined>;
   identityResolver: AuthorityIdentityResolver;
@@ -133,6 +134,7 @@ export class GrantBoundAutonomyPolicy {
   private readonly now: () => number;
   /** Serialises authorization snapshots within this policy instance. */
   private authorizationTail: Promise<void> = Promise.resolve();
+  private readonly executionProofGate: ExecutionProofGateOptions;
 
   constructor(options: GrantBoundAutonomyOptions) {
     this.profiles = options.autonomyProfiles;
@@ -151,6 +153,10 @@ export class GrantBoundAutonomyPolicy {
       );
     }
     this.now = options.now ?? (() => Date.now());
+    this.executionProofGate = {
+      requireExecutionProof: options.requireExecutionProof,
+      verifyExecutionProof: options.verifyExecutionProof,
+    };
   }
 
   async openRun(params: OpenRunParams): Promise<RunStateSnapshot> {
@@ -334,6 +340,9 @@ export class GrantBoundAutonomyPolicy {
   }
 
   async commit(params: CommitParams): Promise<RunStepReceipt> {
+    // A22: verify before any state mutation; a rejected proof leaves the
+    // reservation reserved (budget held) rather than settling it.
+    await assertExecutionProof(this.executionProofGate, params.executionProof);
     const reservation = await this.stateStore.getReservation(params.reservationId);
     if (!reservation) throw new Error(`reservation ${params.reservationId} not found`);
     const receipt: RunStepReceipt = {

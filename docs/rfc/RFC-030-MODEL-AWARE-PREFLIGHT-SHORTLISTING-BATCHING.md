@@ -1,6 +1,6 @@
 # RFC-030: Model-Aware Preflight, Shortlisting & Batching
 
-**Status:** Draft — design specification
+**Status:** **Parked** — design backlog; no consumer. Trigger: routing across ≥2 deployments for one alias, or per-request model selection with a receipt (would amend `EAGI-RFC-001` §7 and AD-07). Updated 2026-11-18 — see `docs/rfc/CONSOLIDATION-2026-11-18.md`.
 **Created:** 2026-10-01
 **Authors:** Totem SDK Contributors
 **Reviewers:** [Pending stakeholder assignment]

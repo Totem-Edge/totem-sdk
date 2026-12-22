@@ -27,6 +27,11 @@ module.exports = {
     '^@totemsdk/intelligence$': '<rootDir>/packages/intelligence/src/index.ts',
     '^@totemsdk/storage$': '<rootDir>/packages/storage/src/index.ts',
     '^@totemsdk/storage/sqlite$': '<rootDir>/packages/storage/src/adapters/sqlite-store.ts',
+    // Rust/WASM package: resolve to the built node binding, not source.
+    '^@totemsdk/core-wasm$': '<rootDir>/packages/core-wasm/pkg-node/totemsdk_core_wasm.js',
+    '^@totemsdk/core/wasm$': '<rootDir>/packages/core/src/wasm-sync.ts',
+    // Generic workspace fallback: resolve any remaining @totemsdk/<pkg> to source.
+    '^@totemsdk/(.*)$': '<rootDir>/packages/$1/src/index.ts',
     '^(\\.{1,2}/.*)\\.js$': '$1',
   },
 };

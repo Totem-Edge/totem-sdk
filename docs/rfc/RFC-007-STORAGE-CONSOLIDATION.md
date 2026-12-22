@@ -1,6 +1,6 @@
 # RFC-007: Storage Consolidation & Durable Guarantees
 
-**Status:** Landing in progress — re-triaged 2026-09-28 (see §1.1). Phases 0–3 landed; Phase 3a and Phase 4 partial; **Phase 5 landed 2026-10-26** (accounted purchase authority above the backend + recovery-independent recursive-MAST availability gate); Phase 6 is the RFC's own recorded deferral. `@totemsdk/storage` is now adopted by 22 packages.
+**Status:** **Landed except Phase 6 (recorded deferral by this RFC)** — updated 2026-11-18. Phases 0–3 and 5 landed; Phase 3a and Phase 4 partial; Phase 6 remains deferred by the RFC's own text. `@totemsdk/storage` is now adopted by 22 packages. See `docs/rfc/CONSOLIDATION-2026-11-18.md`.
 **Created:** 2026-09-15
 **Authors:** Totem SDK Contributors
 **Reviewers:** [Pending stakeholder assignment]

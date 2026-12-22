@@ -45,6 +45,12 @@ module.exports = {
     '^@totemsdk/vtxo$': '<rootDir>/packages/vtxo/src/index.ts',
     '^@totemsdk/wots-lease$': '<rootDir>/packages/wots-lease/src/index.ts',
     '^@totemsdk/chain-provider$': '<rootDir>/packages/chain-provider/src/index.ts',
+    // Rust/WASM package: resolve to the built node binding, not source.
+    '^@totemsdk/core-wasm$': '<rootDir>/packages/core-wasm/pkg-node/totemsdk_core_wasm.js',
+    '^@totemsdk/core/wasm$': '<rootDir>/packages/core/src/wasm-sync.ts',
+    '^@totemsdk/core/scripts$': '<rootDir>/packages/core/src/scripts/index.ts',
+    // Generic workspace fallback: resolve any remaining @totemsdk/<pkg> to source.
+    '^@totemsdk/(.*)$': '<rootDir>/packages/$1/src/index.ts',
     '^(\\.{1,2}/.*)\\.js$': '$1',
   },
 };

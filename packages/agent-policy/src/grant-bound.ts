@@ -24,8 +24,9 @@ import {
 import type { SignedProof } from '@totemsdk/proof';
 import type { AgentStep, AutonomousRun, StepAuthorization, StepReceipt } from './run.js';
 import { GrantUsageLimitExceededError, type GrantUsageStore } from './grant-usage.js';
+import { assertExecutionProof, type ExecutionProofGateOptions } from './execution-proof.js';
 
-export interface GrantBoundPolicyOptions {
+export interface GrantBoundPolicyOptions extends ExecutionProofGateOptions {
   /** Resolve a signed mandate proof by id. */
   mandateResolver: (mandateId: string) => Promise<SignedProof | undefined>;
   identityResolver: AuthorityIdentityResolver;
@@ -97,6 +98,7 @@ export class GrantBoundPolicy {
   private readonly usageStore: GrantUsageStore;
   private readonly localBounds: Required<LocalBounds>;
   private readonly now: () => number;
+  private readonly executionProofGate: ExecutionProofGateOptions;
 
   constructor(options: GrantBoundPolicyOptions) {
     this.mandateResolver = options.mandateResolver;
@@ -104,6 +106,10 @@ export class GrantBoundPolicy {
     this.mandateStatusResolver = options.mandateStatusResolver;
     this.usageStore = options.usageStore;
     this.now = options.now ?? (() => Date.now());
+    this.executionProofGate = {
+      requireExecutionProof: options.requireExecutionProof,
+      verifyExecutionProof: options.verifyExecutionProof,
+    };
     this.localBounds = {
       maxSteps: options.localBounds?.maxSteps ?? 20,
       maxParallelSteps: options.localBounds?.maxParallelSteps ?? 2,
@@ -217,6 +223,9 @@ export class GrantBoundPolicy {
   }
 
   async commitStep(reservationId: string, executionProof?: unknown): Promise<void> {
+    // A22: verify before any state mutation; a rejected proof leaves the
+    // reservation reserved (budget held) rather than settling it.
+    await assertExecutionProof(this.executionProofGate, executionProof);
     const reservation = await this.usageStore.getReservation?.(reservationId);
     if (!reservation) throw new Error(`reservation ${reservationId} not found`);
     const receipt: StepReceipt = {

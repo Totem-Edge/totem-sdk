@@ -1,6 +1,6 @@
 # RFC-061 — Custody Enforcement Boundaries: Hosted Signing, MCP, and Direct Node Execution
 
-**Status:** Draft — P0 follow-on to RFC-058
+**Status:** **Blocked-on RFC-058** — P0 follow-on; no implementation found. Resume when 058 lands: hosted signing must be enforced, not documented. Updated 2026-11-18 — see `docs/rfc/CONSOLIDATION-2026-11-18.md`.
 **Priority:** P0
 **Created:** 2026-10-20
 **Authors:** Totem SDK Contributors

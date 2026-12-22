@@ -18,7 +18,8 @@
   },
   "scripts": {
     "build": "tsc && tsc -p tsconfig.cjs.json && node -e \"require('fs').writeFileSync('dist/cjs/package.json', JSON.stringify({type:'commonjs'})+'\\n')\"",
-    "test": "jest --config ../../tests/jest/p2p-hub.cjs"
+    "test": "jest --config ../../tests/jest/p2p-hub.cjs",
+    "prepare": "tsc && tsc -p tsconfig.cjs.json && node -e \"require('fs').writeFileSync('dist/cjs/package.json', JSON.stringify({type:'commonjs'})+'\\n')\""
   },
   "files": [
     "dist",

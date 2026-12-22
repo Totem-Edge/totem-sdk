@@ -78,5 +78,8 @@
   "optionalDependencies": {
     "bare-encoding": "^1.0.3",
     "bare-fs": "^4.8.4"
+  },
+  "engines": {
+    "node": ">=18.0.0"
   }
 }
