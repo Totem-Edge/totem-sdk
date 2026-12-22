@@ -22295,7 +22295,7 @@
         },
         "enqueueItem": {
           "kind": "function",
-          "signature": "enqueueItem<T>(store: TransactionalStore, key: string, item: T): Promise<EnqueueReceipt>"
+          "signature": "enqueueItem<T>(store: CasStore, key: string, item: T): Promise<EnqueueReceipt>"
         },
         "EnqueueReceipt": {
           "kind": "interface",
