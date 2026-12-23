@@ -1,4 +1,4 @@
-import { sha3_256, canonicalJson, toHex } from '@totemsdk/proof';
+import { hashCanonical } from '@totemsdk/core';
 import type {
   ActionIntent,
   AuthorityUsage,
@@ -72,8 +72,7 @@ export function computeUsageRoot(receipts: AuthorityUsage[]): string {
       amount: r.countsToward?.amount,
     }))
     .sort((a, b) => a.usageId.localeCompare(b.usageId));
-  const input = DOMAIN_USAGE_ROOT + canonicalJson(inputs);
-  return toHex(sha3_256(new TextEncoder().encode(input)));
+  return hashCanonical(DOMAIN_USAGE_ROOT, inputs);
 }
 
 export function snapshotFromUsage(

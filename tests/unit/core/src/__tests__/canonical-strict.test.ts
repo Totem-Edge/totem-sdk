@@ -5,8 +5,31 @@
  * pin cross-language agreement, not just this implementation's self-consistency.
  */
 
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { canonicalJson, canonicalJsonStrict } from '../canonical.js';
 import { hashCanonical, hashCanonicalStrict } from '../canonical-hash.js';
+
+interface CanonicalVector {
+  name: string;
+  domain: string;
+  value: unknown;
+  canonicalJson: string;
+  sha3_256: string;
+}
+
+interface CanonicalVectorFixture {
+  schema: string;
+  version: number;
+  vectors: CanonicalVector[];
+}
+
+const fixture = JSON.parse(
+  readFileSync(
+    resolve(__dirname, '../../../../..', 'packages/core/test-vectors/canonical-json-strict-v1.json'),
+    'utf8',
+  ),
+) as CanonicalVectorFixture;
 
 describe('canonicalJsonStrict — encoding (RFC 8785 JCS subset)', () => {
   it('sorts object keys and serializes nested values canonically', () => {
@@ -99,5 +122,34 @@ describe('hashCanonicalStrict — golden digests', () => {
 
   it('rejects undefined through the strict path', () => {
     expect(() => hashCanonicalStrict('D', { a: undefined })).toThrow(/undefined/);
+  });
+});
+
+
+describe('canonical JSON strict-v2 conformance fixture', () => {
+  it('loads the published fixture', () => {
+    expect(fixture.schema).toBe('totem.conformance.canonical-json-strict');
+    expect(fixture.version).toBe(1);
+    expect(fixture.vectors.length).toBeGreaterThan(0);
+  });
+
+  it.each(fixture.vectors)('$name: canonicalJsonStrict + hashCanonicalStrict', (vector) => {
+    expect(canonicalJsonStrict(vector.value)).toBe(vector.canonicalJson);
+    expect(hashCanonicalStrict(vector.domain, vector.value)).toBe(vector.sha3_256);
+  });
+});
+
+describe('legacy canonicalJson — frozen behaviour (TVI-A2)', () => {
+  it('preserves historical preimages for well-formed values', () => {
+    expect(canonicalJson({ b: 2, a: 1 })).toBe('{"a":1,"b":2}');
+    expect(hashCanonical('TOTEM_LEGACY_TEST_V1', { b: 2, a: 1 }))
+      .toBe('140f1c52eb4401e5dad2e444e5c79331a9998193e840a8e4b7f29896eedd2fca');
+  });
+
+  it('keeps the legacy undefined/bigint quirks that strict v2 rejects', () => {
+    expect(canonicalJson({ a: 1, b: undefined })).toBe('{"a":1,"b":undefined}');
+    expect(canonicalJson([undefined])).toBe('[]');
+    expect((canonicalJson as (value: unknown) => unknown)(undefined)).toBeUndefined();
+    expect(() => canonicalJson({ a: 1n })).toThrow(TypeError);
   });
 });

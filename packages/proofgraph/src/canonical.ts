@@ -11,8 +11,7 @@
  *          — node.createdAt and graph.metadata excluded from graphId (time-variant / mutable)
  */
 
-import { sha3_256 } from '@totemsdk/core';
-import { canonicalJson, toHex } from '@totemsdk/proof';
+import { canonicalJson, hashCanonical, sha3_256, toHex } from '@totemsdk/core';
 import type { ProofGraphNode, ProofGraphEdge } from './types.js';
 
 export { canonicalJson, toHex };
@@ -28,7 +27,7 @@ export function computeEdgeId(
   proofId: string | undefined,
   data: Record<string, unknown> | undefined,
 ): string {
-  const canonicalDataHash = toHex(sha3_256(new TextEncoder().encode(canonicalJson(data ?? {}))));
+  const canonicalDataHash = hashCanonical('', data ?? {});
   const input = 'totem-proofgraph-edge' + type + from + to + (proofId ?? '') + canonicalDataHash;
   return toHex(sha3_256(new TextEncoder().encode(input)));
 }

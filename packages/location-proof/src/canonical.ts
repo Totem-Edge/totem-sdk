@@ -15,8 +15,7 @@
  *   trail:  trailId, maxComputedSpeedMps, impossibleJumpDetected, metadata
  */
 
-import { sha3_256 } from '@totemsdk/core';
-import { canonicalJson, toHex } from '@totemsdk/proof';
+import { canonicalJson, hashCanonical, toHex } from '@totemsdk/core';
 import type { LocationClaim, MovementTrail } from './types.js';
 
 export { canonicalJson, toHex };
@@ -47,13 +46,11 @@ function stableTrailInput(input: Omit<MovementTrail, 'trailId'>): Record<string,
 }
 
 function hashStableClaim(input: Omit<LocationClaim, 'claimId'>): string {
-  const digest = sha3_256(new TextEncoder().encode(CLAIM_PREFIX + canonicalJson(stableClaimInput(input))));
-  return toHex(digest);
+  return hashCanonical(CLAIM_PREFIX, stableClaimInput(input));
 }
 
 function hashStableTrail(input: Omit<MovementTrail, 'trailId'>): string {
-  const digest = sha3_256(new TextEncoder().encode(TRAIL_PREFIX + canonicalJson(stableTrailInput(input))));
-  return toHex(digest);
+  return hashCanonical(TRAIL_PREFIX, stableTrailInput(input));
 }
 
 /**

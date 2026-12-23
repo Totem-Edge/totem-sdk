@@ -18,6 +18,7 @@
 
 import {
   bytesToHex,
+  canonicalJson,
   scriptFromWotsPk,
   scriptToAddress,
   serializeTreeSignature,
@@ -25,20 +26,6 @@ import {
   type TreeKey,
 } from '@totemsdk/core';
 import type { Manifest, SignedManifest } from './types.js';
-
-/** Produce a deterministic canonical JSON string with sorted keys (recursive). */
-function canonicalJson(value: unknown): string {
-  if (value === null || typeof value !== 'object') {
-    return JSON.stringify(value);
-  }
-  if (Array.isArray(value)) {
-    return '[' + value.map(canonicalJson).join(',') + ']';
-  }
-  const obj = value as Record<string, unknown>;
-  const keys = Object.keys(obj).sort();
-  const pairs = keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(obj[k])}`);
-  return '{' + pairs.join(',') + '}';
-}
 
 export function manifestDigest(manifest: Manifest): Uint8Array {
   const canonical = canonicalJson(manifest);

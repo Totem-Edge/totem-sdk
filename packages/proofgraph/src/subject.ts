@@ -15,8 +15,7 @@
  * binding and rejects an edge that does not hash from its fields.
  */
 
-import { sha3_256 } from '@totemsdk/core';
-import { canonicalJson, toHex } from './canonical.js';
+import { hashCanonical } from '@totemsdk/core';
 import type { ProofGraph } from './types.js';
 
 /** The SDK is Minima-native; a caller may still name a test chain explicitly. */
@@ -72,7 +71,7 @@ export function computeAnchorSubjectId(input: AnchorSubjectInput): string {
     ...(input.owner ? { owner: input.owner.trim() } : {}),
     ...(input.state ? { state: input.state.trim() } : {}),
   };
-  return toHex(sha3_256(new TextEncoder().encode('totem-proofgraph-subject' + canonicalJson(tuple))));
+  return hashCanonical('totem-proofgraph-subject', tuple);
 }
 
 /**

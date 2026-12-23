@@ -1,0 +1,124 @@
+{
+  "schema": "totem.conformance.canonical-json-strict",
+  "version": 1,
+  "encoding": "canonicalJsonStrict (TVI-A1 strict v2, RFC 8785 JCS subset)",
+  "hash": "SHA3-256",
+  "hashConstruction": "hex(SHA3-256(UTF8(domain || canonicalJsonStrict(value)))) lowercase, unprefixed",
+  "notes": [
+    "Test vectors are normative conformance evidence for the strict v2 encoder and hashCanonicalStrict.",
+    "Legacy encoders are frozen and MUST NOT be re-encoded or retro-fitted with these vectors; see docs/audits/2026-12-canonicalization/README.md.",
+    "Negative cases (undefined, bigint, non-finite numbers, unsafe integers, cycles, sparse arrays, non-plain objects, lone surrogates) are exercised natively because JSON cannot transport those values."
+  ],
+  "vectors": [
+    {
+      "name": "nested-key-sorting",
+      "domain": "TOTEM_TEST_CANONICAL_V1",
+      "value": {
+        "b": 2,
+        "a": [
+          1,
+          "x"
+        ]
+      },
+      "canonicalJson": "{\"a\":[1,\"x\"],\"b\":2}",
+      "sha3_256": "0b01ea80b70943a653128f85fb40d9be902525c6f0828ea156db57c65cd17e1a",
+      "description": "Object keys sort by UTF-16 code unit; array order is preserved."
+    },
+    {
+      "name": "policy-payload",
+      "domain": "TOTEM_TEST_CANONICAL_V1",
+      "value": {
+        "beneficiary": "ben1",
+        "amount": "5000000",
+        "nested": {
+          "k": "v"
+        }
+      },
+      "canonicalJson": "{\"amount\":\"5000000\",\"beneficiary\":\"ben1\",\"nested\":{\"k\":\"v\"}}",
+      "sha3_256": "ce5686c1327886144c41b4bd0db3e1aa933f1e682eb4c0ea7b027e9063cadba6",
+      "description": "Typical projection with amounts as decimal strings."
+    },
+    {
+      "name": "null-root",
+      "domain": "TOTEM_TEST_CANONICAL_V1",
+      "value": null,
+      "canonicalJson": "null",
+      "sha3_256": "3655d73a1bdb7395b10ccf52a15cf5038695825f5cab29531c596998b88c7132",
+      "description": "JSON null is a legitimate canonical value."
+    },
+    {
+      "name": "string-escapes-and-unicode",
+      "domain": "totem.test.canonical.v1",
+      "value": {
+        "s": "quote\" backslash\\ slash/ ctrl:\b\f\n\r\t\u0000\u000b\u001f",
+        "u": "café 😀 中"
+      },
+      "canonicalJson": "{\"s\":\"quote\\\" backslash\\\\ slash/ ctrl:\\b\\f\\n\\r\\t\\u0000\\u000b\\u001f\",\"u\":\"café 😀 中\"}",
+      "sha3_256": "baf167072c09a27fe29c0777228234e23a9710b42ab96dc4bf8a96f6ab7cd5ed",
+      "description": "JSON string escaping matches ES2019 JSON.stringify; non-ASCII stays literal UTF-8."
+    },
+    {
+      "name": "utf16-key-order",
+      "domain": "totem.test.canonical.v1",
+      "value": {
+        "a": 1,
+        "z": 2,
+        "": 3,
+        "𐀀": 4
+      },
+      "canonicalJson": "{\"a\":1,\"z\":2,\"𐀀\":4,\"\":3}",
+      "sha3_256": "e82ae7b47684dac27572eedff8074e1299c248dbf4f3e161d24e85675c6b7b07",
+      "description": "U+10000 (surrogate D800 DC00) sorts before U+E000 under UTF-16 code-unit ordering."
+    },
+    {
+      "name": "numbers-and-containers",
+      "domain": "totem.test.canonical.v1",
+      "value": {
+        "zero": 0,
+        "positive": 42,
+        "negative": -17,
+        "decimal": 1.5,
+        "fraction": -0.125,
+        "maxSafe": 9007199254740991,
+        "emptyObject": {},
+        "emptyArray": []
+      },
+      "canonicalJson": "{\"decimal\":1.5,\"emptyArray\":[],\"emptyObject\":{},\"fraction\":-0.125,\"maxSafe\":9007199254740991,\"negative\":-17,\"positive\":42,\"zero\":0}",
+      "sha3_256": "16e66c289011dc0d72bda1b3b69f261f973a5eec249493660a12caa2bc437b9a",
+      "description": "Safe integers and simple decimal fractions; NaN/Infinity/unsafe integers are rejected before encoding."
+    },
+    {
+      "name": "mixed-array-preserves-order",
+      "domain": "totem.test.canonical.v1",
+      "value": [
+        null,
+        true,
+        false,
+        {
+          "b": 1,
+          "a": 2
+        },
+        "x",
+        [
+          3,
+          1,
+          2
+        ]
+      ],
+      "canonicalJson": "[null,true,false,{\"a\":2,\"b\":1},\"x\",[3,1,2]]",
+      "sha3_256": "f3e0d6d01b2a8a6a28dc1b455c2a642455f1e7d337a3a112cd5893434688f7aa",
+      "description": "Arrays are ordered; only object keys are sorted."
+    },
+    {
+      "name": "empty-domain",
+      "domain": "",
+      "value": {
+        "proofId": "totem:proof:abc",
+        "kind": "attestation"
+      },
+      "canonicalJson": "{\"kind\":\"attestation\",\"proofId\":\"totem:proof:abc\"}",
+      "sha3_256": "b01893797c3d283e4cb66fa0f503f09735730bd04889cc6f09b4ae0ee51e037a",
+      "description": "Empty domain is the frozen evidence-hash construction H(\"\" || C(value))."
+    }
+  ]
+}

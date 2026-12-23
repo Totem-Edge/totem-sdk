@@ -1,22 +1,7 @@
-import { sha3_256 } from '@noble/hashes/sha3.js';
+import { hashCanonical } from '@totemsdk/core';
 import type { AgentProposal } from './types.js';
 
 const DOMAIN_PROPOSAL = 'TOTEM_AGENT_POLICY_PROPOSAL_V1';
-
-function toHex(bytes: Uint8Array): string {
-  return Array.from(bytes)
-    .map((byte) => byte.toString(16).padStart(2, '0'))
-    .join('');
-}
-
-function canonicalJson(value: unknown): string {
-  if (value === null || typeof value !== 'object') return JSON.stringify(value);
-  if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']';
-  const object = value as Record<string, unknown>;
-  return '{' + Object.keys(object).sort()
-    .map((key) => `${JSON.stringify(key)}:${canonicalJson(object[key])}`)
-    .join(',') + '}';
-}
 
 /**
  * Canonical digest of every policy-relevant field of a proposal.
@@ -50,5 +35,5 @@ export function proposalPolicyDigest(proposal: AgentProposal): string {
     // createdAt is intentionally excluded: it is execution metadata and would
     // make a retry with the same stable operation ID look like new contents.
   };
-  return toHex(sha3_256(new TextEncoder().encode(DOMAIN_PROPOSAL + canonicalJson(canonical))));
+  return hashCanonical(DOMAIN_PROPOSAL, canonical);
 }

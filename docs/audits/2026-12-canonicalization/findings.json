@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "audit": "2026-12-canonicalization",
+  "commit": "06d63300",
+  "findings": [
+    {
+      "id": "CANON-1",
+      "severity": "high",
+      "package": "@totemsdk/recursive-mast",
+      "title": "Rust v1 canonical serialization drops null object fields while TypeScript preserves them under the same version",
+      "status": "open",
+      "probe": "probes/canon-1-recursive-mast-null.md",
+      "mechanism": "TypeScript canonical-encoding.ts uses canonicalJsonStrict (null preserved) with CANONICAL_ENCODING_VERSION = 1. Rust canonical.rs deep_sort_keys filters out object values where val.is_null() and also uses Rust string key ordering, so the same payload hashes differently across languages under version 1.",
+      "evidence": [
+        "packages/recursive-mast/src/canonical-encoding.ts",
+        "packages/recursive-mast/rust/src/canonical.rs:14-34"
+      ],
+      "decision_needed": "Keep v1 frozen for null-free payloads or introduce an explicit new encoding version; do not silently mutate historical v1 outputs."
+    },
+    {
+      "id": "CANON-2",
+      "severity": "medium",
+      "package": "@totemsdk/lookup-protocol",
+      "title": "Go CanonicalJSON is asserted byte-identical to TS lookup-protocol but key ordering and number formatting differ for edge inputs",
+      "status": "open",
+      "mechanism": "TS uses UTF-16 code-unit Object.keys().sort() and JS number JSON.stringify; Go uses sort.Strings (UTF-8/code point order) and strconv.FormatFloat / raw json.Number, and its encoder escapes differently in some cases. No shared vectors pin the two implementations.",
+      "evidence": [
+        "packages/lookup-protocol/src/auth.ts:20-31",
+        "packages/core/go/totemcrypto.go:36-38",
+        "packages/core/go/totemcrypto.go:56-105"
+      ],
+      "decision_needed": "Add lookup/Go shared vectors; document the frozen legacy subset or introduce a versioned canonical encoding for new cross-language auth."
+    },
+    {
+      "id": "CANON-3",
+      "severity": "medium",
+      "package": "@totemsdk/agent-policy",
+      "title": "Legacy compat canonical JSON remains duplicated across agent-policy (run/settlement) and intelligence, with bond and edge variants additionally forked",
+      "status": "open",
+      "mechanism": "Compat C ({null/undefined -> null, bigint wrapper}) exists in packages/agent-policy/src/run.ts, packages/agent-policy/src/settlement.ts, and packages/intelligence/src/training/canonical.ts. Bond D exists in liquidity-bond/provider-bond; edge and lookup/omnia have their own frozen variants. Legacy outputs must not be rewritten, but drift risk remains without a shared legacy profile module or vectors.",
+      "evidence": [
+        "packages/agent-policy/src/run.ts:199-208",
+        "packages/agent-policy/src/settlement.ts:110-121",
+        "packages/intelligence/src/training/canonical.ts:29-40",
+        "packages/liquidity-bond/src/serialization.ts:3-27",
+        "packages/provider-bond/src/serialization.ts:3-27",
+        "packages/edge/src/canonical.ts:18-35"
+      ],
+      "decision_needed": "Freeze legacy variants with per-class vectors before sharing code; never switch an existing digest path to canonicalJsonStrict in place."
+    },
+    {
+      "id": "CANON-4",
+      "severity": "medium",
+      "package": "@totemsdk/proof",
+      "title": "Canonical-JSON hashing remains split between Noble and WASM SHA3-256 paths for byte-output signing/composite cases",
+      "status": "open",
+      "mechanism": "This pass routed proof IDs, evidence hashes, authority IDs, decision IDs, and location/raster/spatial/proofgraph canonical hashes through core hashCanonical (Noble). Proof signing, anchor/manifest composite concatenations, identity claim signing, recursive-mast/omnia/vtxo direct strict hashes, and legacy agent-policy settlement/run still call WASM sha3_256 or Noble directly. Both implement standard SHA3-256 but only canonical-hash vectors pin the canonical path.",
+      "evidence": [
+        "packages/proof/src/proof.ts:75",
+        "packages/identity/src/claims.ts:19-21",
+        "packages/identity/src/signing.ts:20-21",
+        "packages/recursive-mast/src/canonical-encoding.ts:72",
+        "packages/omnia/src/transactions.ts:269",
+        "packages/vtxo/src/commitment.ts:27"
+      ],
+      "decision_needed": "Add a byte-output canonical hash helper (same Noble kernel) and cross-kernel agreement vectors before collapsing remaining calls; do not change output bytes while doing so."
+    },
+    {
+      "id": "CANON-5",
+      "severity": "low",
+      "package": "@totemsdk/mcp-server",
+      "title": "Scaffold generator still emits a legacy local canonicalJson/hashCanonical template",
+      "status": "open",
+      "mechanism": "packages/mcp-server/src/tools.ts emits a generated src/canonical.ts containing the legacy sorted-JSON copy and local SHA3 call instead of reusing @totemsdk/core canonicalJsonStrict/hashCanonicalStrict.",
+      "evidence": [
+        "packages/mcp-server/src/tools.ts:944-965"
+      ],
+      "decision_needed": "Update the scaffold template when the new-commitment guidance is wired into generated apps."
+    }
+  ]
+}

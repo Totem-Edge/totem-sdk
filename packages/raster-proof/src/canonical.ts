@@ -15,8 +15,7 @@
  *   raster window:   windowProofId, metadata
  */
 
-import { sha3_256 } from '@totemsdk/core';
-import { canonicalJson, toHex } from '@totemsdk/proof';
+import { canonicalJson, hashCanonical, toHex } from '@totemsdk/core';
 import type { RasterManifest, RasterWindowProof } from './types.js';
 
 export { canonicalJson, toHex };
@@ -35,13 +34,11 @@ function stableWindowInput(input: Omit<RasterWindowProof, 'windowProofId'>): Rec
 }
 
 function hashStableManifest(input: Omit<RasterManifest, 'rasterId'>): string {
-  const digest = sha3_256(new TextEncoder().encode(RASTER_PREFIX + canonicalJson(stableManifestInput(input))));
-  return toHex(digest);
+  return hashCanonical(RASTER_PREFIX, stableManifestInput(input));
 }
 
 function hashStableWindow(input: Omit<RasterWindowProof, 'windowProofId'>): string {
-  const digest = sha3_256(new TextEncoder().encode(RASTER_WINDOW_PREFIX + canonicalJson(stableWindowInput(input))));
-  return toHex(digest);
+  return hashCanonical(RASTER_WINDOW_PREFIX, stableWindowInput(input));
 }
 
 /**

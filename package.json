@@ -48,6 +48,7 @@
     "experiment:settlement": "node tests/experiment/cli.mjs settlement",
     "experiment:evidence": "node tests/experiment/cli.mjs evidence",
     "experiment:verify": "node tests/experiment/cli.mjs verify",
+    "test:canonical-vectors": "node tests/conformance/canonical/verify.mjs && python3 tests/conformance/canonical/verify.py",
     "verify:mcp-pack": "node scripts/verify-mcp-pack.mjs",
     "verify:go": "node scripts/verify-go.mjs",
     "verify": "node scripts/verify-workspace.mjs --all && node scripts/verify-wallets.mjs && node scripts/validate-package-contract.mjs",

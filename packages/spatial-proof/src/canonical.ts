@@ -19,8 +19,7 @@
  * COORDINATE ORDER is [lon, lat] (GeoJSON / EPSG:4326).
  */
 
-import { sha3_256 } from '@totemsdk/core';
-import { canonicalJson, toHex } from '@totemsdk/proof';
+import { canonicalJson, hashCanonical, toHex } from '@totemsdk/core';
 import type { GeoGeometry, SpatialObject, SpatialRelationClaim } from './types.js';
 
 export { canonicalJson, toHex };
@@ -40,18 +39,15 @@ function stableRelationInput(input: Omit<SpatialRelationClaim, 'relationId'>): R
 }
 
 function hashStableGeometry(geometry: GeoGeometry): string {
-  const digest = sha3_256(new TextEncoder().encode(GEOMETRY_PREFIX + canonicalJson(geometry)));
-  return toHex(digest);
+  return hashCanonical(GEOMETRY_PREFIX, geometry);
 }
 
 function hashStableSpatialObject(input: Omit<SpatialObject, 'spatialId'>): string {
-  const digest = sha3_256(new TextEncoder().encode(SPATIAL_OBJECT_PREFIX + canonicalJson(stableSpatialObjectInput(input))));
-  return toHex(digest);
+  return hashCanonical(SPATIAL_OBJECT_PREFIX, stableSpatialObjectInput(input));
 }
 
 function hashStableRelation(input: Omit<SpatialRelationClaim, 'relationId'>): string {
-  const digest = sha3_256(new TextEncoder().encode(SPATIAL_RELATION_PREFIX + canonicalJson(stableRelationInput(input))));
-  return toHex(digest);
+  return hashCanonical(SPATIAL_RELATION_PREFIX, stableRelationInput(input));
 }
 
 /**
