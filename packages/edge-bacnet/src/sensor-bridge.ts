@@ -31,12 +31,17 @@ export interface BacnetSensorBridge {
 }
 
 export function createBacnetSensorBridge(config: BacnetSensorBridgeConfig): BacnetSensorBridge {
-  const timers: ReturnType<typeof setInterval>[] = [];
+  const timers = new Set<ReturnType<typeof setInterval>>();
   let running = false;
+  let lifecycle = 0;
+  let startPromise: Promise<void> | null = null;
 
-  async function pollBinding(binding: BacnetSensorBinding): Promise<void> {
+  async function pollBinding(binding: BacnetSensorBinding, generation = lifecycle): Promise<void> {
+    if (generation !== lifecycle) return;
     try {
       const value = await config.transport.readProperty(binding.deviceId, binding.objectType, binding.objectInstance, binding.propertyId);
+      // A stop (or restart) while the read was in flight invalidates this poll.
+      if (generation !== lifecycle) return;
       if (config.runtime.ports.proof) {
         await config.runtime.ports.proof.createProof({
           subject: `sensor:${binding.sensorId}`,
@@ -56,13 +61,45 @@ export function createBacnetSensorBridge(config: BacnetSensorBridgeConfig): Bacn
     } catch { /* non-fatal */ }
   }
 
-  return {
-    async start(): Promise<void> {
-      if (running) return;
-      for (const b of config.bindings) { await pollBinding(b); timers.push(setInterval(() => pollBinding(b), b.intervalMs)); }
-      running = true;
-    },
-    async stop(): Promise<void> { for (const t of timers) clearInterval(t); timers.length = 0; running = false; },
-    async poll(): Promise<void> { for (const b of config.bindings) await pollBinding(b); },
-  };
+  function start(): Promise<void> {
+    if (running) return Promise.resolve();
+    if (startPromise) return startPromise;
+    const generation = lifecycle;
+    const pending = Promise.resolve().then(async () => {
+      try {
+        for (const b of config.bindings) {
+          if (generation !== lifecycle) return;
+          await pollBinding(b, generation);
+          if (generation !== lifecycle) return;
+          const timer = setInterval(() => {
+            if (generation === lifecycle) void pollBinding(b, generation);
+          }, b.intervalMs);
+          timers.add(timer);
+        }
+        if (generation === lifecycle) running = true;
+      } finally {
+        if (startPromise === pending) startPromise = null;
+      }
+    });
+    startPromise = pending;
+    return pending;
+  }
+
+  async function stop(): Promise<void> {
+    lifecycle += 1;
+    startPromise = null;
+    for (const timer of timers) clearInterval(timer);
+    timers.clear();
+    running = false;
+  }
+
+  async function poll(): Promise<void> {
+    const generation = lifecycle;
+    for (const b of config.bindings) {
+      if (generation !== lifecycle) return;
+      await pollBinding(b, generation);
+    }
+  }
+
+  return { start, stop, poll };
 }

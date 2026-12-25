@@ -81,6 +81,12 @@ function makeProof() {
   return { createProof };
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => { resolve = r; });
+  return { promise, resolve };
+}
+
 const DEVICE: BacnetDevice = { deviceId: 101, address: '192.168.1.10', deviceName: 'AHU-1', vendorId: 1 };
 
 describe('edge-bacnet gateway', () => {
@@ -280,6 +286,58 @@ describe('edge-bacnet sensor bridge', () => {
     });
     await bridge.start();
     await bridge.start();
+    await bridge.stop();
+  });
+
+  it('stop during startup invalidates the pending poll and schedules no timer or proof', async () => {
+    const transport = new MockBacnetTransport();
+    const gate = deferred<BacnetPropertyValue>();
+    const proof = makeProof();
+    let reads = 0;
+    transport.readProperty = () => { reads += 1; return gate.promise; };
+    const setIntervalSpy = jest.spyOn(global, 'setInterval');
+    const bridge = createBacnetSensorBridge({
+      runtime: makeRuntime(proof),
+      transport,
+      bindings: [{ sensorId: 't', deviceId: 101, objectType: 'analog-input', objectInstance: 1, propertyId: 85, intervalMs: 10_000 }],
+    });
+
+    const starting = bridge.start();
+    await Promise.resolve();
+    expect(reads).toBe(1);
+    await bridge.stop();
+    gate.resolve(transport.propertyValue);
+    await starting;
+
+    expect(setIntervalSpy).not.toHaveBeenCalled();
+    expect(proof.createProof).not.toHaveBeenCalled();
+    setIntervalSpy.mockRestore();
+  });
+
+  it('two concurrent starts share one initial poll and one timer', async () => {
+    const transport = new MockBacnetTransport();
+    const gate = deferred<BacnetPropertyValue>();
+    const proof = makeProof();
+    let reads = 0;
+    transport.readProperty = () => { reads += 1; return gate.promise; };
+    const setIntervalSpy = jest.spyOn(global, 'setInterval');
+    const bridge = createBacnetSensorBridge({
+      runtime: makeRuntime(proof),
+      transport,
+      bindings: [{ sensorId: 't', deviceId: 101, objectType: 'analog-input', objectInstance: 1, propertyId: 85, intervalMs: 10_000 }],
+    });
+
+    const first = bridge.start();
+    const second = bridge.start();
+    await Promise.resolve();
+    expect(reads).toBe(1);
+    gate.resolve(transport.propertyValue);
+    await Promise.all([first, second]);
+
+    expect(reads).toBe(1);
+    expect(setIntervalSpy).toHaveBeenCalledTimes(1);
+    expect(proof.createProof).toHaveBeenCalledTimes(1);
+    setIntervalSpy.mockRestore();
     await bridge.stop();
   });
 });

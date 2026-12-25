@@ -33,11 +33,11 @@
     "NOTICE"
   ],
   "dependencies": {
-    "@totemsdk/proof": "workspace:^",
-    "@totemsdk/identity": "workspace:^"
+    "@totemsdk/core": "workspace:^",
+    "@totemsdk/identity": "workspace:^",
+    "@totemsdk/proof": "workspace:^"
   },
   "devDependencies": {
-    "@totemsdk/core": "workspace:^",
     "@types/node": "^20.0.0",
     "typescript": "^7.0.2"
   },

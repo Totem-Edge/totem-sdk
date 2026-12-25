@@ -180,6 +180,7 @@
         "edge-computing"
       ],
       "dependencies": {
+        "@totemsdk/core": "^1.8.1",
         "@totemsdk/identity": "^1.1.1",
         "@totemsdk/proof": "^1.0.4"
       },
@@ -1130,7 +1131,22 @@
         "@totemsdk/storage": "^0.4.1"
       },
       "exports": {
-        ".": "dist/index.{js,d.ts}"
+        ".": "dist/index.{js,d.ts}",
+        "./onion": {
+          "browser": {
+            "types": "./dist/onion-browser.d.ts",
+            "import": "./dist/onion-browser.js",
+            "require": "./dist/cjs/onion-browser.js"
+          },
+          "import": {
+            "types": "./dist/onion.d.ts",
+            "default": "./dist/onion.js"
+          },
+          "require": {
+            "types": "./dist/cjs/onion.d.ts",
+            "default": "./dist/cjs/onion.js"
+          }
+        }
       },
       "exportsDescription": "Router, findPath, Route, Hop, sendPayment, receivePayment",
       "custody": {

@@ -531,6 +531,9 @@ importers:
 
   packages/authority:
     dependencies:
+      '@totemsdk/core':
+        specifier: workspace:^
+        version: link:../core
       '@totemsdk/identity':
         specifier: workspace:^
         version: link:../identity
@@ -538,9 +541,6 @@ importers:
         specifier: workspace:^
         version: link:../proof
     devDependencies:
-      '@totemsdk/core':
-        specifier: workspace:^
-        version: link:../core
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.43
