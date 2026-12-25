@@ -2,7 +2,7 @@
 
 **Baseline inspected:** `main@06d63300` (2026-12-23)
 **Companion docs:** TVI-A1 Canonical Commitment ABI v0.2, TVI-A2 Legacy Compatibility and Migration, `TVI-SDK-AUDIT.md` (first-pass source audit on an older index).
-**Status:** Re-baseline complete; strict v2 vectors and exact-copy consolidation landed. Legacy encoders are frozen and intentionally not rewritten here.
+**Status:** Re-baseline complete; strict v2 vectors and exact-copy consolidation landed. `CANON-1` fixed in `6b48d26b`. Legacy encoders are frozen and intentionally not rewritten here.
 
 ---
 
@@ -50,7 +50,7 @@ Classes describe **behaviour**, not just filenames. Two files in the same class 
 | **H — omnia transition** | `packages/omnia/src/transition.ts` — `canonicalJsonValue` | `bigint` wrapper; sorted keys; `null` falls through `JSON.stringify`; `undefined` through template interpolation. | Frozen. |
 | **I — edge-mqtt native** | `packages/edge-mqtt/rust/src/canonical.rs`, `packages/edge-mqtt/src/wasm-sync.ts` | Native Rust `serde_json` value sorting; `null` preserved; `undefined` → `null` at the serde FFI boundary; key order is Rust string order (code point/UTF-8, not UTF-16). JS Jest mock mirrors null-preserving behaviour. | Frozen; key-order/escaping parity needs vectors. |
 | **J — Rust legacy modules** | `packages/proof/rust/src/canonical.rs`, `packages/governance/rust/src/canonical.rs`, `packages/identity/rust/src/canonical.rs`, `packages/manifest/rust/src/canonical.rs`, `packages/proofgraph/rust/src/canonical.rs` | Five duplicate `canonical_json` implementations; `null` preserved; Rust string key order; custom float formatting (`fract()==0` → `format!("{:.1?}")`); serde_json string escaping. | Frozen; consolidate into one Rust helper only in a versioned change. |
-| **K — recursive-mast Rust v1** | `packages/recursive-mast/rust/src/canonical.rs` | `version(2B BE) || domain(4B ASCII) || sorted_json`; **drops `null` object fields** during `deep_sort_keys`; Rust key order; `serde_json` number/string formatting. TS `canonical-encoding.ts` uses `canonicalJsonStrict` and **preserves null** under the same `CANONICAL_ENCODING_VERSION = 1`. | Live cross-language divergence for null-bearing payloads/non-BMP keys. **Do not silently change v1** — freeze or introduce an explicit versioned scheme. |
+| **K — recursive-mast Rust v1** | `packages/recursive-mast/rust/src/canonical.rs` | `version(2B BE) || domain(4B ASCII) || sorted_json`; now preserves `null`, sorts keys by UTF-16 code units, and formats numbers/strings to match `canonicalJsonStrict`. | **Fixed in `6b48d26b`** with Rust unit tests pinning TS golden vectors. |
 | **Generator template** | `packages/mcp-server/src/tools.ts` (scaffold template emits a local `canonicalJson`) | Generated apps get an L0-style copy with local `hashCanonical`. | Update template before new scaffolds rely on canonical commitments. |
 
 Adjacent items that are not full `canonicalJson` copies but should be reviewed before adding new commitments:
@@ -143,13 +143,14 @@ The fixture cannot represent JS-native values (`undefined`, `bigint`, `NaN`, spa
 - `python3 tests/conformance/canonical/verify.py` — 8 vectors OK (Python).
 - Jest suites passed after consolidation: core 325, proof 43, identity 44, manifest 90, authority 98, location-proof 42, raster-proof 65, spatial-proof 35, proofgraph 81, agent-policy 212, decision 94; downstream checks act-core 159, governance 65, proof-anchor 51, experience 15, recursive-mast 88.
 - `tsc --noEmit` clean for every modified package; `node scripts/audit-ledger.mjs` valid (5 audits); package-contract validator 0 errors (pre-existing warnings only).
+- CANON-1 follow-up: `cargo test --offline --lib` 4/4 passed (null preservation, UTF-16 ordering, JS escaping/number formatting, TS golden hash).
 
 ---
 
 ## 7. Frozen next decisions (not changed in this pass)
 
 1. **Do not migrate** any legacy encoder in place; a changed strict encoding is a new registered scheme/version (TVI-A2).
-2. **Decide `recursive-mast` Rust v1**: either restrict v1 payloads to null-free/ASCII-key inputs or introduce a new canonical encoding version; TS and Rust currently disagree on null object fields.
+2. ~~Decide `recursive-mast` Rust v1~~ — fixed in `6b48d26b`; TS and Rust now preserve null and use UTF-16 key ordering with JS-compatible number/string encoding.
 3. **Consolidate shared legacy profiles** only after schema owners confirm exact compatibility: Compat C (3 copies), Bond D (2 copies), Rust legacy J (5 copies), Go lookup mirror.
 4. **Byte-output canonical hashing** (proof signing, identity signing, recursive-mast/omnia/vtxo direct `sha3_256`) should move to one core helper that returns bytes, so canonical hashing does not straddle WASM/Noble kernels.
 5. **Go/Rust/edge-mqtt cross-language vectors** for their actual legacy byte outputs should be added before any claim of byte parity.

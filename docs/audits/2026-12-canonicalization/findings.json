@@ -8,14 +8,16 @@
       "severity": "high",
       "package": "@totemsdk/recursive-mast",
       "title": "Rust v1 canonical serialization drops null object fields while TypeScript preserves them under the same version",
-      "status": "open",
+      "status": "fixed",
       "probe": "probes/canon-1-recursive-mast-null.md",
       "mechanism": "TypeScript canonical-encoding.ts uses canonicalJsonStrict (null preserved) with CANONICAL_ENCODING_VERSION = 1. Rust canonical.rs deep_sort_keys filters out object values where val.is_null() and also uses Rust string key ordering, so the same payload hashes differently across languages under version 1.",
       "evidence": [
         "packages/recursive-mast/src/canonical-encoding.ts",
         "packages/recursive-mast/rust/src/canonical.rs:14-34"
       ],
-      "decision_needed": "Keep v1 frozen for null-free payloads or introduce an explicit new encoding version; do not silently mutate historical v1 outputs."
+      "decision_needed": "Keep v1 frozen for null-free payloads or introduce an explicit new encoding version; do not silently mutate historical v1 outputs.",
+      "commit": "6b48d26b",
+      "fix": "Rust canonical.rs now preserves null object fields, sorts keys by UTF-16 code units, and formats strings/numbers to match canonicalJsonStrict; unit tests pin the TS golden hash."
     },
     {
       "id": "CANON-2",
