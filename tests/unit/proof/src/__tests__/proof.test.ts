@@ -10,12 +10,17 @@ import {
   toHex,
   createProof,
   signProof,
+  signWithLease,
   verifyProofSignature,
   verifyProofPayload,
   verifyProof,
   createAnchorCommitment,
+  createAnchoredProof,
   attachAnchor,
+  matchesAnchorCommitment,
   verifyAnchorRef,
+  verifyAnchorWithVerifier,
+  verifyProofWithAnchoring,
   createManifestProof,
   manifestContentId,
   verifyManifestProof,
@@ -348,6 +353,272 @@ describe('attachAnchor', () => {
   }, 30000);
 });
 
+// ─── 11b. Anchor metadata trust boundary ─────────────────────────────────────
+
+function makeSignedProof(seed: Uint8Array, keyIndex: number, subjectId: string): SignedProof {
+  const proof = createProof({
+    kind: 'attestation',
+    subject: { id: subjectId, kind: 'device' },
+    issuer: deriveAddress(seed, keyIndex),
+    issuedAt: 1000,
+  });
+  return signProof(proof, seed, keyIndex);
+}
+
+describe('anchor metadata is outside the signed region', () => {
+  it('verifyProof ignores forged or changed anchor metadata', () => {
+    const signed = makeSignedProof(SEED_A, 0, 'subj-anc-ignore');
+    const forged = attachAnchor(signed, {
+      provider: 'attacker',
+      hash: 'not-a-real-commitment',
+      txId: 'fake-tx',
+      confirmedAt: 123456,
+    });
+    expect(verifyProof(forged).valid).toBe(true);
+    expect(verifyProof({ ...signed, anchor: undefined }).valid).toBe(true);
+  });
+
+  it('matchesAnchorCommitment checks only the commitment hash', () => {
+    const signed = makeSignedProof(SEED_A, 0, 'subj-anc-match');
+    const commitment = createAnchorCommitment(signed);
+    expect(matchesAnchorCommitment(signed, { provider: 'p', hash: commitment })).toBe(true);
+    expect(verifyAnchorRef(signed, { provider: 'p', hash: commitment })).toBe(true);
+    expect(matchesAnchorCommitment(signed, { provider: 'p', hash: '0'.repeat(64) })).toBe(false);
+  });
+
+  it('createAnchoredProof keeps the anchor outside the proof object', () => {
+    const signed = makeSignedProof(SEED_A, 0, 'subj-anc-wrapper');
+    const commitment = createAnchorCommitment(signed);
+    const anchored = createAnchoredProof(signed, { provider: 'p', hash: commitment, txId: 'tx-1' });
+    expect('anchor' in anchored.proof).toBe(false);
+    expect(anchored.proof.proofId).toBe(signed.proofId);
+    expect(anchored.anchor.txId).toBe('tx-1');
+  });
+
+  it('verifyAnchorWithVerifier requires txId by default', async () => {
+    const signed = makeSignedProof(SEED_A, 0, 'subj-anc-no-tx');
+    const commitment = createAnchorCommitment(signed);
+    const verify = jest.fn(async () => ({ valid: true, status: 'confirmed', confirmations: 6 }));
+    const result = await verifyAnchorWithVerifier(
+      signed,
+      { provider: 'integritas', hash: commitment },
+      { verify },
+    );
+    expect(result.commitmentMatches).toBe(true);
+    expect(result.txIdPresent).toBe(false);
+    expect(result.verified).toBe(false);
+    expect(result.reason).toMatch(/txId is required/);
+    expect(verify).not.toHaveBeenCalled();
+  });
+
+  it('verifyAnchorWithVerifier passes proof binding to the verifier and reports confirmations', async () => {
+    const signed = makeSignedProof(SEED_A, 0, 'subj-anc-verify');
+    const commitment = createAnchorCommitment(signed);
+    const verify = jest.fn(async () => ({
+      valid: true,
+      status: 'confirmed',
+      confirmations: 6,
+      confirmedAt: 987654,
+    }));
+    const anchor = { provider: 'integritas', hash: commitment, txId: 'tx-ok' };
+
+    const result = await verifyAnchorWithVerifier(signed, anchor, { verify });
+    expect(result).toMatchObject({
+      commitmentMatches: true,
+      txIdPresent: true,
+      verified: true,
+      status: 'confirmed',
+      confirmations: 6,
+      confirmedAt: 987654,
+    });
+    expect(verify).toHaveBeenCalledWith(expect.objectContaining({
+      hash: commitment,
+      provider: 'integritas',
+      txId: 'tx-ok',
+      proofId: signed.proofId,
+      commitment,
+    }));
+  });
+
+  it('verifyAnchorWithVerifier enforces commitment, confirmations, status and verifier failures', async () => {
+    const signed = makeSignedProof(SEED_A, 0, 'subj-anc-fail');
+    const commitment = createAnchorCommitment(signed);
+    const verify = jest.fn(async () => ({
+      valid: true,
+      status: 'pending',
+      confirmations: 1,
+    }));
+    const anchor = { provider: 'p', hash: commitment, txId: 'tx-1' };
+
+    const wrongHash = await verifyAnchorWithVerifier(
+      signed,
+      { ...anchor, hash: 'f'.repeat(64) },
+      { verify },
+    );
+    expect(wrongHash.commitmentMatches).toBe(false);
+    expect(wrongHash.verified).toBe(false);
+    expect(verify).not.toHaveBeenCalled();
+
+    const lowConfirmations = await verifyAnchorWithVerifier(
+      signed,
+      anchor,
+      { verify },
+      { minConfirmations: 3 },
+    );
+    expect(lowConfirmations.verified).toBe(false);
+    expect(lowConfirmations.reason).toMatch(/confirmations 1 below required 3/);
+
+    const wrongStatus = await verifyAnchorWithVerifier(
+      signed,
+      anchor,
+      { verify },
+      { requireConfirmedStatus: true },
+    );
+    expect(wrongStatus.verified).toBe(false);
+    expect(wrongStatus.reason).toMatch(/status is pending/);
+
+    const throwing = await verifyAnchorWithVerifier(
+      signed,
+      anchor,
+      { verify: async () => { throw new Error('rpc down'); } },
+    );
+    expect(throwing.verified).toBe(false);
+    expect(throwing.reason).toMatch(/verifier failed: rpc down/);
+  });
+
+  it('verifyProofWithAnchoring reports signature and anchor obligations separately', async () => {
+    const signed = makeSignedProof(SEED_A, 0, 'subj-anc-composite');
+    const commitment = createAnchorCommitment(signed);
+    const anchor = {
+      provider: 'integritas',
+      hash: commitment,
+      txId: 'tx-anc-1',
+    };
+    const verifier = {
+      verify: jest.fn(async () => ({
+        valid: true,
+        status: 'confirmed',
+        confirmations: 6,
+        confirmedAt: 5555,
+      })),
+    };
+
+    const good = await verifyProofWithAnchoring(signed, anchor, verifier);
+    expect(good).toMatchObject({
+      proofValid: true,
+      signatureValid: true,
+      proofIdValid: true,
+      payloadValid: true,
+      expired: false,
+      anchorPresent: true,
+      anchorCommitmentValid: true,
+      anchorVerified: true,
+      anchorStatus: 'confirmed',
+      anchorConfirmations: 6,
+      anchorConfirmedAt: 5555,
+    });
+
+    const rejected = await verifyProofWithAnchoring(
+      signed,
+      anchor,
+      { verify: async () => ({ valid: false, status: 'failed', reason: 'not on chain' }) },
+    );
+    expect(rejected.proofValid).toBe(true);
+    expect(rejected.signatureValid).toBe(true);
+    expect(rejected.anchorVerified).toBe(false);
+    expect(rejected.anchorReason).toBe('not on chain');
+
+    const missing = await verifyProofWithAnchoring(signed, undefined, verifier);
+    expect(missing.proofValid).toBe(true);
+    expect(missing.anchorPresent).toBe(false);
+    expect(missing.anchorVerified).toBe(false);
+
+    const expiredProof = createProof({
+      kind: 'attestation',
+      subject: { id: 'subj-anc-exp', kind: 'device' },
+      issuer: deriveAddress(SEED_A, 0),
+      issuedAt: 1000,
+      expiresAt: 1001,
+    });
+    const expiredSigned = signProof(expiredProof, SEED_A, 0);
+    const expired = await verifyProofWithAnchoring(expiredSigned, undefined, verifier);
+    expect(expired.signatureValid).toBe(true);
+    expect(expired.payloadValid).toBe(false);
+    expect(expired.expired).toBe(true);
+    expect(expired.proofValid).toBe(false);
+  });
+});
+
+// ─── 11c. signWithLease fail-closed path ─────────────────────────────────────
+
+describe('signWithLease', () => {
+  const LEASE_SEED = testSeed(9);
+
+  function leaseProof(subjectId: string): UnsignedProof {
+    return createProof({
+      kind: 'attestation',
+      subject: { id: subjectId, kind: 'device' },
+      issuer: deriveAddress(LEASE_SEED, 1),
+      issuedAt: 1000,
+    });
+  }
+
+  it('reserves, signs at the leased index, and commits the reservation', async () => {
+    const proof = leaseProof('subj-lease-ok');
+    const leaseProvider = {
+      reserveKeyUse: jest.fn(async () => ({
+        reservationId: 'res-1',
+        indices: { addressIndex: 0, l1: 0, l2: 1 },
+      })),
+      commitKeyUse: jest.fn(async () => {}),
+      burnReservation: jest.fn(async () => {}),
+    };
+
+    const signed = await signWithLease(proof, LEASE_SEED, leaseProvider, {
+      treeId: 'tree-a',
+      ttlMs: 12_000,
+    });
+
+    expect(leaseProvider.reserveKeyUse).toHaveBeenCalledWith(expect.objectContaining({
+      treeId: 'tree-a',
+      ttlMs: 12_000,
+      payloadHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+    }));
+    expect(leaseProvider.commitKeyUse).toHaveBeenCalledWith('res-1', signed.proofId);
+    expect(leaseProvider.burnReservation).not.toHaveBeenCalled();
+    expect(signed.signature.address).toBe(deriveAddress(LEASE_SEED, 1));
+    expect(verifyProof(signed).valid).toBe(true);
+  });
+
+  it('burns the reservation and rethrows when commit fails', async () => {
+    const proof = leaseProof('subj-lease-commit-fail');
+    const leaseProvider = {
+      reserveKeyUse: jest.fn(async () => ({
+        reservationId: 'res-2',
+        indices: { addressIndex: 0, l1: 0, l2: 2 },
+      })),
+      commitKeyUse: jest.fn(async () => { throw new Error('ledger unavailable'); }),
+      burnReservation: jest.fn(async () => {}),
+    };
+
+    await expect(signWithLease(proof, LEASE_SEED, leaseProvider)).rejects.toThrow('ledger unavailable');
+    expect(leaseProvider.burnReservation).toHaveBeenCalledWith('res-2', 'ledger unavailable');
+  });
+
+  it('does not sign or burn when reservation fails', async () => {
+    const proof = leaseProof('subj-lease-reserve-fail');
+    const leaseProvider = {
+      reserveKeyUse: jest.fn(async () => { throw new Error('exhausted'); }),
+      commitKeyUse: jest.fn(async () => {}),
+      burnReservation: jest.fn(async () => {}),
+    };
+
+    await expect(signWithLease(proof, LEASE_SEED, leaseProvider)).rejects.toThrow('exhausted');
+    expect(leaseProvider.commitKeyUse).not.toHaveBeenCalled();
+    expect(leaseProvider.burnReservation).not.toHaveBeenCalled();
+  });
+});
+
 // ─── 12. verifyManifestProof delegates to verifyManifest ──────────────────────
 // Note: these tests use deriveWasmAddress because @totemsdk/manifest's
 // signManifest derives addresses via WASM wotsAddressFromKeypair.
@@ -598,8 +869,13 @@ describe('root index exports', () => {
       'verifyProofPayload',
       'verifyProof',
       'createAnchorCommitment',
+      'createAnchoredProof',
       'attachAnchor',
+      'matchesAnchorCommitment',
       'verifyAnchorRef',
+      'verifyAnchorWithVerifier',
+      'verifyProofWithAnchoring',
+      'signWithLease',
       'createManifestProof',
       'verifyManifestProof',
       'createIdentityProof',

@@ -15,6 +15,14 @@ export type {
   ProofSubject,
   EvidenceRef,
   AnchorRef,
+  AnchoredProof,
+  ProofAnchorVerificationInput,
+  ProofAnchorVerifierResult,
+  ProofAnchorVerifier,
+  VerifyAnchorOptions,
+  ProofAnchorVerificationResult,
+  VerifyProofWithAnchoringOptions,
+  ProofAnchoringVerifyResult,
   ProofLink,
   UnsignedProof,
   SignedProof,
@@ -44,12 +52,16 @@ export {
   verifyProofPayload,
   verifyProof,
   verifyProofIdIntegrity,
+  verifyProofWithAnchoring,
 } from './proof.js';
 
 export {
   createAnchorCommitment,
+  createAnchoredProof,
   attachAnchor,
+  matchesAnchorCommitment,
   verifyAnchorRef,
+  verifyAnchorWithVerifier,
 } from './anchor.js';
 
 export type { CreateManifestProofParams } from './manifest-proof.js';

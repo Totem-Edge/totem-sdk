@@ -276,7 +276,7 @@ Tests live outside the published package in `tests/unit/proofgraph/`. Package `t
 
 ## Anchor status
 
-`addAnchor` records `status` (`unconfirmed`, `pending`, `confirmed`, `failed`, `reorged`, `ambiguous`), `provider`, `txId`, `chainId`, `block`, `confirmations`, `confirmedAt` and `error` on the anchor node. `proofgraph` still performs **no chain calls**: `verifyProofGraph` verifies proof signatures only; `verifyProofGraphAnchors` accepts an injected `AnchorVerifier`, skips anchors without a `txId` by default, and never reports a skipped anchor as confirmed.
+`addAnchor` records `status` (`unconfirmed`, `pending`, `confirmed`, `failed`, `reorged`, `ambiguous`), `provider`, `txId`, `chainId`, `block`, `confirmations`, `confirmedAt` and `error` on the anchor node. `proofgraph` still performs **no chain calls**: `verifyProofGraph` verifies proof signatures only; `verifyProofGraphAnchors` accepts an injected `AnchorVerifier`, skips anchors without a `txId` by default, and never reports a skipped anchor as confirmed. In particular, `verifyProof` on a `SignedProof` ignores its optional `anchor` field entirely; use `verifyProofGraphAnchors` (or `proof.verifyProofWithAnchoring` with an injected verifier) for anchored claims.
 
 ## Cross-service subjects
 

@@ -42,9 +42,14 @@ proof.createAnchorCommitment
   → proofgraph.addAnchor (status snapshot)
 ```
 
-`@totemsdk/proof` and `@totemsdk/proofgraph` remain chain-neutral. Omnia and
-VTXO anchors link to their own transaction/state proof; they do not use the
-proof-anchor coin or its state port.
+`@totemsdk/proof` and `@totemsdk/proofgraph` remain chain-neutral. `proof` only
+supplies the commitment and mechanical equality checks; a `SignedProof.anchor`
+field is unverified post-hoc metadata. Durable lifecycle, finality and reorg
+status belong here; callers needing a per-proof report should use
+`proof.verifyAnchorWithVerifier` / `proof.verifyProofWithAnchoring` with a
+provider or chain verifier. Omnia and VTXO anchors link to their own
+transaction/state proof; they do not use the proof-anchor coin or its state
+port.
 
 ## Durable journal
 

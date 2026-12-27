@@ -17,7 +17,9 @@ import {
   bytesToHex,
 } from '@totemsdk/core';
 import { canonicalJson, computeProofId, toHex } from './canonical.js';
+import { verifyAnchorWithVerifier } from './anchor.js';
 import type {
+  AnchorRef,
   UnsignedProof,
   SignedProof,
   ProofKind,
@@ -25,6 +27,9 @@ import type {
   EvidenceRef,
   ProofLink,
   ProofVerifyResult,
+  ProofAnchorVerifier,
+  ProofAnchoringVerifyResult,
+  VerifyProofWithAnchoringOptions,
   SigningIndices,
 } from './types.js';
 
@@ -60,12 +65,16 @@ export function createProof(params: CreateProofParams): UnsignedProof {
 }
 
 /**
- * Sign an UnsignedProof with a WOTS key.
+ * Sign an UnsignedProof with a WOTS key using a caller-managed key index.
+ *
+ * LOW-LEVEL / PRODUCTION-UNSAFE unless the caller has already durably reserved
+ * `keyIndex` and can guarantee it is never used again: reusing a WOTS index
+ * for another digest compromises the one-time key. Prefer `signWithLease` for
+ * production signing.
+ *
  * The digest is SHA3-256 of the canonical JSON of the full UnsignedProof
  * (including proofId). signature.message is NOT set — it is optional debug-only.
- *
- * The caller is responsible for reserving the WOTS key index before calling
- * this function. This package does NOT depend on @totemsdk/wots-lease.
+ * This package does NOT depend on @totemsdk/wots-lease.
  */
 export function signProof(
   unsignedProof: UnsignedProof,
@@ -287,5 +296,81 @@ export function verifyProof(
   return {
     valid: true,
     signerAddress: signedProof.signature.address,
+  };
+}
+
+/**
+ * Verify a SignedProof and an explicit anchor record separately.
+ *
+ * `proofValid`/`signatureValid` describe signer consent over the unsigned
+ * proof fields. `anchorVerified` describes a caller-supplied verifier's
+ * chain/provider check over the post-hoc anchor record. These obligations are
+ * intentionally reported separately and must not be collapsed into one flag.
+ */
+export async function verifyProofWithAnchoring(
+  signedProof: SignedProof,
+  anchorRef: AnchorRef | undefined,
+  anchorVerifier: ProofAnchorVerifier,
+  options: VerifyProofWithAnchoringOptions = {},
+): Promise<ProofAnchoringVerifyResult> {
+  if (!signedProof || typeof signedProof !== 'object') {
+    return {
+      proofValid: false,
+      signatureValid: false,
+      proofIdValid: false,
+      payloadValid: false,
+      expired: false,
+      proofReason: 'not a proof object',
+      anchorPresent: anchorRef !== undefined,
+      anchorCommitmentValid: false,
+      anchorVerified: false,
+      anchorReason: 'proof is not an object',
+      reasons: ['not a proof object'],
+    };
+  }
+  const proof = verifyProof(signedProof, { graceMs: options.graceMs, now: options.now });
+  const proofIdValid = verifyProofIdIntegrity(signedProof);
+  const payloadValid = verifyProofPayload(signedProof, options.graceMs, options.now);
+  const signatureValid = verifyProofSignature(signedProof);
+
+  let anchorResult;
+  if (!anchorRef) {
+    anchorResult = {
+      commitmentMatches: false,
+      txIdPresent: false,
+      verified: false,
+      reason: 'anchor record is missing',
+    };
+  } else {
+    anchorResult = await verifyAnchorWithVerifier(signedProof, anchorRef, anchorVerifier, options);
+  }
+
+  const reasons: string[] = [];
+  if (!proofIdValid) reasons.push('proofId does not match recomputed value');
+  if (!payloadValid) reasons.push('proof has expired');
+  if (!signatureValid) reasons.push('WOTS signature invalid');
+  if (!anchorRef) reasons.push('anchor record is missing');
+  else if (!anchorResult.commitmentMatches) {
+    reasons.push(anchorResult.reason ?? 'anchor commitment does not match proof');
+  } else if (!anchorResult.verified) {
+    reasons.push(anchorResult.reason ?? 'anchor verification failed');
+  }
+
+  return {
+    proofValid: proof.valid,
+    signatureValid,
+    proofIdValid,
+    payloadValid,
+    expired: proof.expired === true,
+    signerAddress: proof.signerAddress,
+    proofReason: proof.reason,
+    anchorPresent: anchorRef !== undefined,
+    anchorCommitmentValid: anchorResult.commitmentMatches,
+    anchorVerified: anchorResult.verified,
+    anchorStatus: anchorResult.status,
+    anchorConfirmations: anchorResult.confirmations,
+    anchorConfirmedAt: anchorResult.confirmedAt,
+    anchorReason: anchorResult.reason,
+    reasons,
   };
 }

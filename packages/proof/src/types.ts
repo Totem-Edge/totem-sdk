@@ -78,15 +78,105 @@ export interface SignedProof extends UnsignedProof {
     signature: string;
     message?: string;
   };
+  /**
+   * @deprecated Post-hoc, unverified metadata hint only. `verifyProof` ignores
+   * this field and its contents are outside the WOTS-signed region. Use
+   * `AnchoredProof` (`createAnchoredProof`) plus `verifyAnchorWithVerifier`
+   * for a separately verified anchor record.
+   */
   anchor?: AnchorRef;
   rootIdentityProof?: string;
 }
 
+/**
+ * A signed proof paired with an anchor record outside the signed envelope.
+ * The anchor is post-hoc metadata until checked with a verifier.
+ */
+export interface AnchoredProof {
+  proof: SignedProof;
+  anchor: AnchorRef;
+}
+
 export interface ProofVerifyResult {
+  /**
+   * True only when proofId integrity, WOTS signature and expiry checks pass.
+   * It does NOT assert anchoring, chain finality, or issuer-address policy.
+   */
   valid: boolean;
   expired?: boolean;
   reason?: string;
   signerAddress?: string;
+}
+
+/** Input passed to a caller-supplied anchor verifier. */
+export interface ProofAnchorVerificationInput extends AnchorRef {
+  proofId: string;
+  commitment: string;
+}
+
+/** Verdict returned by an anchor verifier (provider, chain, or proofgraph). */
+export interface ProofAnchorVerifierResult {
+  valid: boolean;
+  status?: string;
+  confirmations?: number;
+  confirmedAt?: number;
+  reason?: string;
+}
+
+/**
+ * Structural verifier interface for account/chain anchoring checks.
+ * A `@totemsdk/proofgraph` `AnchorVerifier` is compatible with this shape.
+ */
+export interface ProofAnchorVerifier {
+  verify(
+    anchor: ProofAnchorVerificationInput,
+  ): Promise<ProofAnchorVerifierResult> | ProofAnchorVerifierResult;
+}
+
+export interface VerifyAnchorOptions {
+  /** Require the anchor record to carry a non-empty txId. Default: true. */
+  requireTxId?: boolean;
+  /** Require the verifier to report at least this many confirmations. */
+  minConfirmations?: number;
+  /** Require the verifier to report status === 'confirmed'. Default: false. */
+  requireConfirmedStatus?: boolean;
+}
+
+export interface ProofAnchorVerificationResult {
+  commitmentMatches: boolean;
+  txIdPresent: boolean;
+  verified: boolean;
+  status?: string;
+  confirmations?: number;
+  confirmedAt?: number;
+  reason?: string;
+}
+
+export interface VerifyProofWithAnchoringOptions extends VerifyAnchorOptions {
+  graceMs?: number;
+  now?: number;
+}
+
+/**
+ * Composite verification report. Each obligation is reported separately so a
+ * caller cannot confuse signer consent with anchoring or chain finality.
+ */
+export interface ProofAnchoringVerifyResult {
+  proofValid: boolean;
+  signatureValid: boolean;
+  proofIdValid: boolean;
+  payloadValid: boolean;
+  expired: boolean;
+  signerAddress?: string;
+  proofReason?: string;
+  anchorPresent: boolean;
+  anchorCommitmentValid: boolean;
+  anchorVerified: boolean;
+  anchorStatus?: string;
+  anchorConfirmations?: number;
+  anchorConfirmedAt?: number;
+  anchorReason?: string;
+  reasons: string[];
 }
 
 export interface ProofOperationResult {

@@ -15,10 +15,22 @@ npm install @totemsdk/proof
 `@totemsdk/proof` gives you a self-contained proof envelope type (`SignedProof`) with full lifecycle support:
 
 - **Create** — build a typed proof over any subject with evidence, links, and expiry
-- **Sign** — WOTS-sign the canonical JSON of the proof using any Minima key index
+- **Sign** — WOTS-sign the canonical JSON of the proof (production callers must use `signWithLease` or another durable one-time-index scheme)
 - **Verify** — recompute the digest from scratch and verify the WOTS signature
-- **Anchor** — compute a deterministic `createAnchorCommitment` hash suitable for on-chain stamping via [`@totemsdk/proof-integritas`](https://www.npmjs.com/package/@totemsdk/proof-integritas)
+- **Anchor commitment** — compute a deterministic `createAnchorCommitment` hash suitable for on-chain stamping via [`@totemsdk/proof-integritas`](https://www.npmjs.com/package/@totemsdk/proof-integritas)
+- **Anchor verification** — check `txId`/confirmations/status through a caller-supplied verifier; this package itself performs no chain or network I/O
 - **Extend** — implement `ProofProvider` to plug in any anchoring backend
+
+### What each layer proves
+
+| Check | Proves | Does NOT prove |
+|---|---|---|
+| `verifyProof(signed)` | `proofId` matches, WOTS signature is valid over canonical unsigned fields, not expired, returns `signerAddress` | anchoring, chain finality, or that `signerAddress` matches policy/`issuer` intent |
+| `matchesAnchorCommitment(signed, anchor)` | `anchor.hash` equals `createAnchorCommitment(proofId + subject)` | `provider`, `txId`, `confirmedAt`, chain inclusion, signer consent to the anchor |
+| `verifyAnchorWithVerifier(signed, anchor, verifier, opts)` | commitment matches plus verifier-approved `txId`/confirmations/status | that the injected verifier itself is trustworthy |
+| `verifyProofWithAnchoring(signed, anchor, verifier)` | separate `proofValid`/`signatureValid`/`anchorVerified` fields | does not collapse signature and anchoring into one `valid` flag |
+
+`SignedProof.anchor` is mutable, unverified post-hoc metadata outside the signed region. For new code prefer `createAnchoredProof(signed, anchor)` and verify the anchor explicitly.
 
 ## All exports
 
@@ -27,18 +39,23 @@ npm install @totemsdk/proof
 | Export | Description |
 |--------|-------------|
 | `createProof(params)` | Build an `UnsignedProof` with a computed `proofId` |
-| `signProof(unsigned, seed, keyIndex)` | WOTS-sign an `UnsignedProof`; returns `SignedProof` |
-| `verifyProof(signed, options?)` | Full combined check — signature + expiry; returns `ProofVerifyResult` |
+| `signProof(unsigned, seed, keyIndex)` | **Low-level:** WOTS-sign using a caller-managed one-time index. Use `signWithLease` for production signing |
+| `signWithLease(unsigned, seed, leaseProvider, options?)` | Reserve a one-time WOTS index, sign, commit; burns reservation on failure |
+| `verifyProof(signed, options?)` | Proof check — proofId integrity + WOTS signature + expiry only; returns `ProofVerifyResult` |
+| `verifyProofWithAnchoring(signed, anchor, verifier, options?)` | Composite report with distinct `proofValid`, `signatureValid`, `anchorVerified`, etc. |
 | `verifyProofSignature(signed)` | Signature-only check — returns `boolean` |
 | `verifyProofPayload(signed)` | Expiry-only check — returns `boolean` |
 
-### Anchoring
+### Anchoring (commitment and separate verification)
 
 | Export | Description |
 |--------|-------------|
-| `createAnchorCommitment(signed)` | Deterministic SHA3-256 hash of a proof — submit to an anchoring provider |
-| `attachAnchor(signed, anchorRef)` | Attach an `AnchorRef` to a `SignedProof` without changing `proofId` |
-| `verifyAnchorRef(signed, anchorRef)` | Recompute the commitment and compare against `anchorRef.hash` |
+| `createAnchorCommitment(signed)` | Deterministic SHA3-256 commitment over `proofId + subject` — submit to an anchoring provider |
+| `createAnchoredProof(signed, anchor)` | Pair a proof with an anchor record outside the signed envelope |
+| `attachAnchor(signed, anchorRef)` | **Deprecated:** attaches mutable metadata outside the signed region; ignored by `verifyProof` |
+| `matchesAnchorCommitment(signed, anchorRef)` | Commitment-equality check only; not chain verification |
+| `verifyAnchorRef(signed, anchorRef)` | **Deprecated alias** for commitment equality only |
+| `verifyAnchorWithVerifier(signed, anchorRef, verifier, options?)` | Fail-closed txId + verifier/confirmation/status check; performs no I/O itself |
 
 ### Specialised proof helpers
 
@@ -158,10 +175,10 @@ type ProofProviderCapability =
 ```typescript
 import {
   createProof,
-  signProof,
-  verifyProof,
+  signWithLease,
+  verifyProofWithAnchoring,
   createAnchorCommitment,
-  attachAnchor,
+  createAnchoredProof,
 } from '@totemsdk/proof';
 
 // 1. Create
@@ -172,40 +189,36 @@ const unsigned = createProof({
   evidence: [{ id: 'ev-1', kind: 'hash', hash: 'deadbeef...' }],
 });
 
-// 2. Sign  (seed = 32-byte WOTS seed; keyIndex from @totemsdk/wots-lease)
-const signed = signProof(unsigned, seed, keyIndex);
+// 2. Sign through a durable lease provider (never reuse a WOTS index)
+const signed = await signWithLease(unsigned, seed, leaseProvider);
 
-// 3. Verify
-const result = verifyProof(signed);
-console.assert(result.valid, result.reason);
-console.log('Signer:', result.signerAddress);
+// 3. Proof verification (signature + expiry only; not anchoring)
+const proofResult = verifyProof(signed);
+console.assert(proofResult.valid, proofResult.reason);
 
-// 4. Anchor — compute the commitment, pass it to your anchoring provider
+// 4. Anchor — submit createAnchorCommitment(signed) via Integritas/proof-anchor
 const commitment = createAnchorCommitment(signed);
-// ... submit commitment to Integritas or any on-chain service ...
+const anchor = { provider: 'integritas', hash: commitment, txId: 'tx-abc' };
+const anchored = createAnchoredProof(signed, anchor);
 
-// 5. Attach the AnchorRef back to the proof
-const anchored = attachAnchor(signed, {
-  provider: 'integritas',
-  hash: commitment,
-  txId: '0xabc...',
-  confirmedAt: Date.now(),
-});
+// 5. Verify both obligations separately with your provider/chain verifier
+const report = await verifyProofWithAnchoring(anchored.proof, anchored.anchor, anchorVerifier);
+console.assert(report.signatureValid && report.anchorVerified, report.reasons);
 ```
 
 ## Security notes
 
 ### Signature scope
 
-`signProof` digests the full `UnsignedProof` including `proofId`. `verifyProof` strips `signature`, `anchor`, and `rootIdentityProof` before recomputing — ensuring the digest is computed over exactly the same fields that were signed. `signature.message` is never used during verification.
+`signProof` / `signWithLease` digest the full `UnsignedProof` including `proofId`. `verifyProof` strips `signature`, `anchor`, and `rootIdentityProof` before recomputing — ensuring the digest is computed over exactly the same fields that were signed. `signature.message` is never used during verification. `verifyProof(...).valid === true` means **valid WOTS signature over the unsigned proof + not expired**, not "anchored" and not "issuer address policy passed".
 
 ### One-time WOTS keys
 
-Each `signProof` call consumes one WOTS key index. Use [`@totemsdk/wots-lease`](https://www.npmjs.com/package/@totemsdk/wots-lease) to reserve indexes before signing. Reusing an index leaks the private key.
+Each WOTS signature consumes one one-time key index. `signProof` trusts the caller to manage that index and is unsafe for production use unless the caller has a durable one-time-key reservation scheme. Production signing must use `signWithLease` with a durable [`@totemsdk/wots-lease`](https://www.npmjs.com/package/@totemsdk/wots-lease) provider (or another scheme); reusing an index leaks the private key. `signWithLease` burns the reservation if commit fails.
 
 ### Anchor vs signature
 
-`createAnchorCommitment` produces a hash that is submitted to an anchoring provider. It is **separate** from the WOTS signature — anchoring a proof does not re-sign it. The `AnchorRef` is attached after confirmation and sits outside the signed region of `SignedProof`.
+`createAnchorCommitment` produces a commitment over `proofId + subject` that is submitted to an anchoring provider. It is **separate** from the WOTS signature — anchoring a proof does not re-sign it, and it does not bind the signature bytes. `AnchorRef` metadata (`provider`, `txId`, `confirmedAt`) is post-hoc, mutable and outside the signed region; `verifyProof` ignores it. Only `verifyAnchorWithVerifier` (with a chain/provider verifier) can assert anchoring; `@totemsdk/proof-anchor` owns the durable anchor lifecycle and `@totemsdk/proofgraph` owns graph-level anchor observations.
 
 ## Related packages
 
