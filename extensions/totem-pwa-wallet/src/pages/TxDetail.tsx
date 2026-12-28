@@ -7,10 +7,10 @@
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { decodeTokenAmount, tryResolveTokenDecimals } from '@totemsdk/core';
 import { useWallet } from '../core/WalletContext';
 import { fetchPortfolio, fetchTransactionDetail, type TxDetail, type TxLeg } from '../core/api';
 import {
-  decodeMinimaAmount,
   formatAmount,
   formatWhen,
   groupThousands,
@@ -79,13 +79,22 @@ export function TxDetailPage() {
     }
   }, []);
 
-  const decimalsFor = (leg: TxLeg) => {
-    if (leg.token_id && leg.token_id.toLowerCase() !== '0x00') {
-      return typeof leg.decimals === 'number'
-        ? leg.decimals
-        : tokens[leg.token_id.toLowerCase()]?.decimals ?? 44;
+  const decimalsFor = (leg: TxLeg): number | null =>
+    tryResolveTokenDecimals(
+      leg.token_id,
+      leg.decimals,
+      leg.token_id ? tokens[leg.token_id.toLowerCase()]?.decimals : undefined,
+    );
+
+  const displayLegAmount = (leg: TxLeg): string | null => {
+    if (!leg.amount) return '0';
+    const decimals = decimalsFor(leg);
+    if (decimals === null) return null;
+    try {
+      return decodeTokenAmount(leg.amount, decimals);
+    } catch {
+      return null;
     }
-    return 44;
   };
 
   const renderLegs = (title: string, legs: TxLeg[]) => (
@@ -98,9 +107,8 @@ export function TxDetailPage() {
       )}
       {legs.map((leg, index) => {
         const { label } = tokenLabel(leg.token_id, tokens);
-        const amount = leg.amount
-          ? groupThousands(formatAmount(decodeMinimaAmount(leg.amount, decimalsFor(leg))))
-          : '0';
+        const rawDisplay = displayLegAmount(leg);
+        const amount = rawDisplay === null ? '—' : groupThousands(formatAmount(rawDisplay));
         return (
           <div
             key={`${leg.coin_id}-${index}`}

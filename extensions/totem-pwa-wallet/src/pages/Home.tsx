@@ -15,7 +15,8 @@ import { fetchPortfolio } from '../core/api';
 import { portfolioStreamManager } from '../core/balanceStream';
 import type { PortfolioStreamListener, PortfolioEntry } from '@totemsdk/realtime';
 import { track } from '../core/observability';
-import { formatAmount } from '../core/format';
+import { formatAmount, isZeroAmount } from '../core/format';
+import { decodeTokenAmount, tryResolveTokenDecimals } from '@totemsdk/core';
 import {
   effectiveBalance,
   pendingAmountFor,
@@ -26,6 +27,17 @@ import { calculateUsdValue, fetchMinimaPrice, formatUsd, type PriceData } from '
 import { tokenArtwork } from '../core/tokenImage';
 
 type AssetTab = 'assets' | 'nfts';
+
+function displayEntryAmount(entry: { tokenid: string; decimals?: number | string | null }, raw: string | undefined): string | null {
+  if (raw === undefined || raw === null || raw === '') return null;
+  const decimals = tryResolveTokenDecimals(entry.tokenid, entry.decimals);
+  if (decimals === null) return null;
+  try {
+    return decodeTokenAmount(String(raw), decimals);
+  } catch {
+    return null;
+  }
+}
 
 const MINIMA_GLYPH = (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
@@ -44,8 +56,8 @@ function TokenRow({
 }: {
   entry: PortfolioEntry;
   onClick?: () => void;
-  /** Confirmed balance with in-flight sends subtracted. */
-  displayBalance?: string;
+  /** Confirmed balance (display units) with in-flight sends subtracted. */
+  displayBalance?: string | null;
   /** Display amount of sends for this token that are still being indexed. */
   sendingAmount?: string;
 }) {
@@ -54,7 +66,10 @@ function TokenRow({
   const isNft = entry.kind === 'nft';
   const isNative = entry.tokenid === '0x00';
   const name = entry.ticker || entry.name || `${entry.tokenid.slice(0, 10)}…`;
-  const pending = entry.unconfirmed && entry.unconfirmed !== '0';
+  const decodedConfirmed = displayEntryAmount(entry, entry.confirmed);
+  const shownBalance = displayBalance === undefined ? decodedConfirmed : displayBalance;
+  const pendingDisplay = displayEntryAmount(entry, entry.unconfirmed);
+  const pending = pendingDisplay !== null && !isZeroAmount(pendingDisplay);
 
   return (
     <button
@@ -163,7 +178,7 @@ function TokenRow({
       {/* Balance */}
       <span style={{ textAlign: 'right', flexShrink: 0 }}>
         <span style={{ display: 'block', fontFamily: 'var(--font-family-mono)', fontWeight: 'var(--weight-bold)' }}>
-          {formatAmount(displayBalance ?? entry.confirmed)}
+          {shownBalance === null ? '—' : formatAmount(shownBalance)}
         </span>
         {!!sendingAmount && sendingAmount !== '0' && (
           <span
@@ -175,7 +190,7 @@ function TokenRow({
         )}
         {pending && (
           <span style={{ display: 'block', fontSize: 9, color: 'var(--color-warning, #e9b949)', fontFamily: 'var(--font-family-mono)' }}>
-            +{formatAmount(entry.unconfirmed)} pending
+            +{formatAmount(pendingDisplay)} pending
           </span>
         )}
         {!!entry.coins && entry.coins > 1 && (
@@ -300,14 +315,17 @@ export function Home() {
     if (!activeAccount) return;
     reconcilePendingSends(
       activeAccount.address,
-      balances.map((b) => ({ tokenid: b.tokenid, confirmed: b.confirmed })),
+      balances.map((b) => ({
+        tokenid: b.tokenid,
+        confirmed: displayEntryAmount(b, b.confirmed) ?? b.confirmed,
+      })),
     );
   }, [balances, activeAccount?.address]);
 
   const nativeEntry = balances.find((b) => b.kind === 'native');
   const tokenEntries = useMemo(() => balances.filter((b) => b.kind === 'token'), [balances]);
   const nftEntries = useMemo(() => balances.filter((b) => b.kind === 'nft'), [balances]);
-  const confirmedMinima = nativeEntry?.confirmed ?? '0';
+  const confirmedMinima = nativeEntry ? (displayEntryAmount(nativeEntry, nativeEntry.confirmed) ?? '0') : '0';
   // Show the money leaving immediately; the indexer needs ~90 s to agree.
   const minimaAmount = effectiveBalance(confirmedMinima, pendingSends, '0x00');
   const pendingMinima = pendingAmountFor(pendingSends, '0x00');
@@ -509,7 +527,10 @@ export function Home() {
               key={`${entry.tokenid}:${entry.address}`}
               entry={entry}
               onClick={() => openToken(entry.tokenid)}
-              displayBalance={effectiveBalance(entry.confirmed, pendingSends, entry.tokenid)}
+              displayBalance={(() => {
+                const confirmedDisplay = displayEntryAmount(entry, entry.confirmed);
+                return confirmedDisplay === null ? null : effectiveBalance(confirmedDisplay, pendingSends, entry.tokenid);
+              })()}
               sendingAmount={pendingAmountFor(pendingSends, entry.tokenid)}
             />
           ))

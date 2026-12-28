@@ -1,4 +1,4 @@
-import { formatMinimaAmount, parseMinimaAmount, MINIMA_SCALE, MINIMA_DECIMALS } from '../src/constants';
+import { formatMinimaAmount, parseMinimaAmount, formatTokenAmount, decodeMinimaAmount, MINIMA_SCALE, MINIMA_DECIMALS } from '../src/constants';
 import './setup';
 
 describe('Minima Precision Utilities (44 decimals)', () => {
@@ -209,5 +209,25 @@ describe('Minima Precision Utilities (44 decimals)', () => {
       const baseUnits = (BigInt('123') * MINIMA_SCALE / BigInt('1000000')).toString();
       expect(formatMinimaAmount(baseUnits, 6)).toBe('0.000123');
     });
+  });
+});
+
+describe('token amount display (shared core token boundary)', () => {
+  const RAW_20_TOKENS_2DP = '0.' + '0'.repeat(40) + '2';
+
+  test('decodes a raw 44-decimal token backing amount with its own decimals', () => {
+    expect(decodeMinimaAmount(RAW_20_TOKENS_2DP, 2)).toBe('20');
+    expect(formatTokenAmount(RAW_20_TOKENS_2DP, 2, '0xabc')).toBe('20.00');
+    expect(formatTokenAmount(RAW_20_TOKENS_2DP, '2', '0xabc')).toBe('20.00');
+  });
+
+  test('native MINIMA uses 44 decimals when identified by token id', () => {
+    expect(formatTokenAmount('0.2', undefined, '0x00')).toBe('0.2000');
+  });
+
+  test('missing or invalid custom-token decimals are reported, never defaulted to 44', () => {
+    expect(formatTokenAmount(RAW_20_TOKENS_2DP, undefined, '0xabc')).toBe('—');
+    expect(formatTokenAmount(RAW_20_TOKENS_2DP, 45, '0xabc')).toBe('—');
+    expect(formatTokenAmount('invalid', 2, '0xabc')).toBe('—');
   });
 });

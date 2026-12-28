@@ -7,6 +7,7 @@
  */
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { decodeTokenAmount, tryResolveTokenDecimals } from '@totemsdk/core';
 import { Card, Typography, StatusPill } from '../../components/atoms';
 import { usePortfolio } from '../../hooks/usePortfolio';
 import {
@@ -16,7 +17,6 @@ import {
   tokenLabel,
   formatWhen,
   formatAmount,
-  decodeMinimaAmount,
 } from '../utils/format';
 import '../../theme/axia-tokens.css';
 
@@ -155,22 +155,35 @@ export function TotemActivity({ activeAccountAddress, onSelectTx }: TotemActivit
    * fallback for older index rows that omit it.
    */
   const decimalsFor = useCallback(
-    (tokenid?: string, fromServer?: number | null) => {
-      if (tokenid && tokenid.toLowerCase() !== '0x00' && typeof fromServer === 'number') {
-        return fromServer;
-      }
-      if (!tokenid || tokenid.toLowerCase() === '0x00') return 44;
-      return tokens[tokenid.toLowerCase()]?.decimals ?? 44;
-    },
+    (tokenid?: string, fromServer?: number | null): number | null =>
+      tryResolveTokenDecimals(
+        tokenid,
+        fromServer,
+        tokenid ? tokens[tokenid.toLowerCase()]?.decimals : undefined,
+      ),
     [tokens]
+  );
+
+  const displayAmountFor = useCallback(
+    (e: TxEvent): string | null => {
+      const decimals = decimalsFor(e.tokenid, e.decimals);
+      if (decimals === null) return null;
+      try {
+        return decodeTokenAmount(e.amount, decimals);
+      } catch {
+        return null;
+      }
+    },
+    [decimalsFor]
   );
 
   const zeroCount = useMemo(
     () =>
-      events.filter((e) =>
-        isZeroAmount(decodeMinimaAmount(e.amount, decimalsFor(e.tokenid, e.decimals)))
-      ).length,
-    [events, decimalsFor]
+      events.filter((e) => {
+        const value = displayAmountFor(e);
+        return value !== null && isZeroAmount(value);
+      }).length,
+    [events, displayAmountFor]
   );
 
   // Newest first, grouped by local day.
@@ -178,8 +191,10 @@ export function TotemActivity({ activeAccountAddress, onSelectTx }: TotemActivit
     const sorted = [...events].sort(
       (a, b) => new Date(b.event_date).getTime() - new Date(a.event_date).getTime()
     );
-    const isZero = (e: TxEvent) =>
-      isZeroAmount(decodeMinimaAmount(e.amount, decimalsFor(e.tokenid, e.decimals)));
+    const isZero = (e: TxEvent) => {
+      const value = displayAmountFor(e);
+      return value !== null && isZeroAmount(value);
+    };
     const filtered = showStateUpdates ? sorted : sorted.filter((e) => !isZero(e));
 
     const byDay: Array<{ key: string; label: string; items: TxEvent[] }> = [];
@@ -190,14 +205,14 @@ export function TotemActivity({ activeAccountAddress, onSelectTx }: TotemActivit
       else byDay.push({ key: when.dayKey, label: when.dayKey, items: [event] });
     }
     return byDay;
-  }, [events, showStateUpdates, decimalsFor]);
+  }, [events, showStateUpdates, displayAmountFor]);
 
   const renderRow = (ev: TxEvent) => {
     const isSend = ev.event_type === 'send';
     const { label: unit, known } = tokenLabel(ev.tokenid, tokens);
-    const displayAmount = decodeMinimaAmount(ev.amount, decimalsFor(ev.tokenid, ev.decimals));
+    const displayAmount = displayAmountFor(ev);
     const when = formatWhen(ev.event_date);
-    const zero = isZeroAmount(displayAmount);
+    const zero = displayAmount !== null && isZeroAmount(displayAmount);
 
     return (
       <button
@@ -240,7 +255,7 @@ export function TotemActivity({ activeAccountAddress, onSelectTx }: TotemActivit
           </div>
           <div style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
             <Typography variant="body" bold mono>
-              {formatSignedAmount(displayAmount, isSend)}
+              {displayAmount === null ? '—' : formatSignedAmount(displayAmount, isSend)}
             </Typography>
             <Typography variant="caption" color="muted" uppercase>
               <span

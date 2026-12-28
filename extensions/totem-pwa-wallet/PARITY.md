@@ -70,4 +70,7 @@ Both wallets read the same archive-backed routes:
   artwork and `webvalidate`.
 
 Amounts arrive as node `MiniNumber` text at 44 decimal places and are decoded
-with the token's own scale by `decodeMinimaAmount` (mirrored in both wallets).
+with the token's own scale by the shared `@totemsdk/core` token amount boundary
+(`decodeTokenAmount` / `encodeTokenAmount` / `tokenAtomsToDisplay`). Missing
+custom-token metadata is reported explicitly (`—`/`amountError`) rather than
+falling back to 44 decimals. Both wallets use the same conversion helpers.

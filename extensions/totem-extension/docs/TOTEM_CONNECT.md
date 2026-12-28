@@ -722,17 +722,29 @@ Query spendable UTXOs (coins) for the connected account. Essential for dApps tha
 {
   success: true,
   coins: Array<{
-    coinId: string,    // Unique coin identifier
-    address: string,   // Address holding this coin (Mx... format, normalized)
-    amount: string,    // Coin amount as string
-    tokenId: string,   // Token ID
-    created: string    // Block height when coin was created
+    coinId: string,       // Unique coin identifier
+    address: string,      // Address holding this coin (Mx... format, normalized)
+    amount: string,       // Existing contract: upstream node coin amount (raw decimal text)
+    rawAmount: string,    // Minima backing amount at 44-decimal precision
+    tokenAmount: string | null, // Human-readable token units, decoded with `decimals`
+    tokenAtoms: string | null,  // Integer token base units
+    decimals: number | null,    // Resolved token scale (native MINIMA = 44; null when metadata missing)
+    amountError?: string,       // Present when token metadata is missing/invalid (never guessed)
+    tokenId: string,      // Token ID
+    created: string,      // Block height when coin was created
+    token?: object,       // Provider token metadata when available
+    name?: string,
+    ticker?: string
   }>,
   totalCoins: number,
   queriedAddresses: number,
   tokenId: string
 }
 ```
+
+#### Amount representations
+
+`amount` and `rawAmount` are the raw node MiniNumber backing amount at 44 decimal places. Use `tokenAmount` for display units and `tokenAtoms` for exact integer token arithmetic. `decimals` is resolved from token metadata (native MINIMA is 44); if a custom token's decimals are unavailable, `tokenAmount`/`tokenAtoms` are `null` and `amountError` is set rather than silently assuming 44.
 
 #### Response (Error)
 

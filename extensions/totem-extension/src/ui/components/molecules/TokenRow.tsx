@@ -27,14 +27,14 @@ export function TokenRow({
   sendable,
   unconfirmed,
   coins,
-  decimals = 44,
+  decimals,
   type,
   icon,
   webvalidate,
   description,
   onClick 
 }: TokenRowProps) {
-  const formatted = formatTokenAmount(balance, decimals ?? 4);
+  const formatted = formatTokenAmount(balance, decimals, tokenId);
   const isClickable = !!onClick;
   const isNFT = type === 'NFT' || type === 'nft';
   const isVerified = !!webvalidate;

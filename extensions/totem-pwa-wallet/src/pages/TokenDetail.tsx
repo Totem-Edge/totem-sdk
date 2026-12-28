@@ -22,6 +22,7 @@ import {
 } from '../core/api';
 import type { PortfolioEntry } from '@totemsdk/realtime';
 import { formatAmount } from '../core/format';
+import { amountToAtoms, decodeTokenAmount, tokenAtomsToDisplay, tryResolveTokenDecimals } from '@totemsdk/core';
 import { parseTokenImageUrl, tokenArtwork } from '../core/tokenImage';
 import { estimateMintTimestamp, getVintageTier, VINTAGE_META } from '../core/tokenVintage';
 import { EraBadge } from '../components/EraBadge';
@@ -167,14 +168,35 @@ export function TokenDetail() {
 
   const maxSupply = descriptor?.total ?? undefined;
   const decimals = entry?.decimals ?? descriptor?.decimals;
+  const resolvedDecimals = tryResolveTokenDecimals(tokenId, entry?.decimals, descriptor?.decimals);
 
-  // Wallet-wide holding of this token, summed across accounts.
-  const heldBalance = useMemo(() => {
+  // Wallet-wide holding of this token, summed exactly in token atoms across
+  // accounts and then decoded with the token's own decimals.
+  const heldBalance = useMemo<string | null>(() => {
     const coins = heldCoins.filter((c) => c.tokenId?.toLowerCase() === tokenId.toLowerCase());
-    if (coins.length === 0) return entry?.confirmed ?? '0';
-    const total = coins.reduce((sum, c) => sum + Number(c.amount || 0), 0);
-    return Number.isFinite(total) ? String(total) : (entry?.confirmed ?? '0');
-  }, [heldCoins, tokenId, entry?.confirmed]);
+    if (resolvedDecimals === null) return null;
+    try {
+      if (coins.length === 0) {
+        const raw = entry?.confirmed;
+        if (!raw || raw === '0') return '0';
+        return decodeTokenAmount(raw, resolvedDecimals);
+      }
+      const rawAtoms = coins.reduce((sum, coin) => sum + amountToAtoms(coin.amount || '0'), 0n);
+      return tokenAtomsToDisplay(rawAtoms, resolvedDecimals);
+    } catch {
+      return null;
+    }
+  }, [heldCoins, tokenId, entry?.confirmed, resolvedDecimals]);
+
+  const unconfirmedDisplay = useMemo<string | null>(() => {
+    if (!entry?.unconfirmed || entry.unconfirmed === '0' || resolvedDecimals === null) return null;
+    try {
+      return decodeTokenAmount(entry.unconfirmed, resolvedDecimals);
+    } catch {
+      return null;
+    }
+  }, [entry?.unconfirmed, resolvedDecimals]);
+  const formattedHeldBalance = heldBalance === null ? '—' : formatAmount(heldBalance);
 
   const fmtSupply = (raw?: string) => {
     if (raw === undefined || raw === null || raw === '') return '—';
@@ -287,11 +309,11 @@ export function TokenDetail() {
 
         <p className="label" style={{ marginBottom: 2 }}>Balance</p>
         <p style={{ fontSize: 'var(--text-2xl)', fontWeight: 'var(--weight-bold)', color: 'var(--axia-aqua)', fontFamily: 'var(--font-family-mono)' }}>
-          {formatAmount(heldBalance)}
+          {formattedHeldBalance}
         </p>
         {entry?.unconfirmed && entry.unconfirmed !== '0' && (
           <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-warning, #e9b949)' }}>
-            +{formatAmount(entry.unconfirmed)} pending
+            +{unconfirmedDisplay === null ? '—' : formatAmount(unconfirmedDisplay)} pending
           </p>
         )}
         {isNft && maxSupply === '1' && (
@@ -299,7 +321,7 @@ export function TokenDetail() {
         )}
         {isNft && maxSupply && maxSupply !== '1' && (
           <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
-            Owned: {formatAmount(heldBalance)} of {fmtSupply(maxSupply)}
+            Owned: {formattedHeldBalance} of {fmtSupply(maxSupply)}
           </p>
         )}
 
@@ -341,7 +363,7 @@ export function TokenDetail() {
         />
         {createdBlock != null && <MetaRow label="Mint block" value={createdBlock.toLocaleString('en-GB')} />}
         <MetaRow label="Max supply" value={fmtSupply(maxSupply)} />
-        <MetaRow label="Your balance" value={formatAmount(heldBalance)} />
+        <MetaRow label="Your balance" value={formattedHeldBalance} />
         {decimals !== undefined && <MetaRow label="Decimals" value={String(decimals)} />}
         {!!entry?.coins && <MetaRow label="UTXOs" value={String(entry.coins)} />}
         {description && <MetaRow label="Description" value={description} />}

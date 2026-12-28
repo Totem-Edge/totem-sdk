@@ -218,6 +218,27 @@ export {
   coinAmountAtoms,
 } from './amount.js';
 
+// Token amount conversions: raw Minima backing <-> token display units
+export {
+  TokenAmountError,
+  isNativeTokenId,
+  resolveTokenDecimals,
+  tryResolveTokenDecimals,
+  decodeTokenAmount,
+  encodeTokenAmount,
+  tokenAtomsToDisplay,
+  displayToTokenAtoms,
+  describeTokenAmount,
+  formatTokenAmount,
+  formatRawTokenAmount,
+} from './token-amount.js';
+export type {
+  TokenDecimalsInput,
+  TokenAmountErrorCode,
+  TokenAmountDescription,
+  FormatTokenAmountOptions,
+} from './token-amount.js';
+
 // Transaction types (from JS)
 export {
   type MinimaTransaction,

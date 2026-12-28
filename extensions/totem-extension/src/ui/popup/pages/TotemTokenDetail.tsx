@@ -50,9 +50,9 @@ export function TotemTokenDetail({ token, activeAccountAddress, onNavigate, onSe
   const isVerified = !!token.webvalidate;
   const displayName = token.ticker || token.tokenName;
   const hasUnconfirmed = token.unconfirmed && token.unconfirmed !== '0';
-  const formattedBalance = formatTokenAmount(token.balance, token.decimals ?? 4);
-  const formattedSendable = token.sendable ? formatTokenAmount(token.sendable, token.decimals ?? 4) : formattedBalance;
-  const formattedUnconfirmed = hasUnconfirmed ? formatTokenAmount(token.unconfirmed!, token.decimals ?? 4) : null;
+  const formattedBalance = formatTokenAmount(token.balance, token.decimals, token.tokenId);
+  const formattedSendable = token.sendable ? formatTokenAmount(token.sendable, token.decimals, token.tokenId) : formattedBalance;
+  const formattedUnconfirmed = hasUnconfirmed ? formatTokenAmount(token.unconfirmed!, token.decimals, token.tokenId) : null;
 
   const initialArtworkUrl = parseTokenImageUrl(token.icon) || parseTokenImageUrl(token.url) || parseTokenImageUrl(token.artimage);
   const [artworkUrl, setArtworkUrl] = useState<string | undefined>(initialArtworkUrl);

@@ -8,6 +8,7 @@
  */
 import React, { useState, useEffect } from 'react';
 import type { StateVariable } from '@totemsdk/core';
+import { decodeTokenAmount, tryResolveTokenDecimals } from '@totemsdk/core';
 import { useWallet } from '../core/WalletContext';
 import { QrScanner } from '../components/QrScanner';
 import {
@@ -80,10 +81,17 @@ export function Send() {
     return entry?.name ?? tid.slice(0, 10) + '…';
   }
 
-  /** Sendable balance of the selected token, for the MAX shortcut. */
+  /** Sendable balance of the selected token, for the MAX shortcut (display units). */
   function maxAmount(): string {
     const entry = balances.find(b => b.tokenid === tokenId);
-    return entry?.sendable || entry?.confirmed || '0';
+    const raw = entry?.sendable || entry?.confirmed || '0';
+    const decimals = tryResolveTokenDecimals(tokenId, entry?.decimals);
+    if (decimals === null) return '0';
+    try {
+      return decodeTokenAmount(raw, decimals);
+    } catch {
+      return '0';
+    }
   }
 
   function validateForm(): string | null {
@@ -232,12 +240,24 @@ export function Send() {
       const broadcastId = finalized.txpowid || finalized.txid || prepared.txId;
       setTxId(broadcastId);
       const balanceEntry = balances.find((b) => b.tokenid === prepared.tokenId);
+      const beforeDecimals = tryResolveTokenDecimals(prepared.tokenId, balanceEntry?.decimals);
+      let balanceBefore = '0';
+      if (beforeDecimals !== null) {
+        try {
+          balanceBefore = decodeTokenAmount(
+            balanceEntry?.confirmed ?? balanceEntry?.total ?? '0',
+            beforeDecimals,
+          );
+        } catch {
+          balanceBefore = '0';
+        }
+      }
       addPendingSend({
         txpowid: broadcastId,
         address: activeAccount.address,
         tokenId: prepared.tokenId,
         amount: prepared.toAmount,
-        balanceBefore: balanceEntry?.confirmed ?? balanceEntry?.total ?? '0',
+        balanceBefore,
       });
 
       track('send.completed', { identityHash: session.identityHash, tokenId: prepared.tokenId, txpowid: broadcastId });

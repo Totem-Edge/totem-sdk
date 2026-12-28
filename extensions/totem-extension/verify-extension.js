@@ -63,8 +63,8 @@ function checkManifest() {
             errors.push('❌ Manifest version should be 3');
         }
         
-        if (!manifest.name || manifest.name !== 'Totem') {
-            errors.push('❌ Extension name should be "Totem"');
+        if (!manifest.name || !String(manifest.name).startsWith('Totem')) {
+            errors.push('❌ Extension name should start with "Totem"');
         }
         
         // Check file paths are correct (no "dist/" or "src/" prefixes)

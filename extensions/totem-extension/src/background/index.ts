@@ -63,6 +63,7 @@ import { ChallengeBuilder, type VerifyChallenge } from '../core/verify/Challenge
 import { initTelemetry } from '../telemetry';
 import { serializeTreeSignature, getRootPublicKey, type TreeSignature } from '@totemsdk/core';
 import { serializeMMRProof } from '@totemsdk/core';
+import { describeTokenAmount, tryResolveTokenDecimals } from '@totemsdk/core';
 import { scriptFromWotsPk } from '@totemsdk/core';
 import { scriptToAddress } from '@totemsdk/core';
 import { encodeMx, hexToBytes } from '@totemsdk/core';
@@ -4577,25 +4578,54 @@ async function handleMessage(request: any, sender: chrome.runtime.MessageSender)
           filteredCoins = filteredCoins.filter(c => (c.spent ?? false) === spent);
         }
         
-        const sanitizedCoins = filteredCoins.map(c => ({
-          coinId: c.coinId,
-          address: ensureMx(c.address),
-          amount: c.amount,
-          tokenId: c.tokenid,
-          created: c.created,
-          // Chain providers attach the token's metadata to each coin. Keep it
-          // so dApps can render names/decimals without a second indexer call.
-          ...(c.token ? { token: c.token } : {}),
-          ...(c.token?.name ? { name: c.token.name } : {}),
-          ...(c.token?.ticker ? { ticker: c.token.ticker } : {}),
-          ...(c.token?.decimals !== undefined ? { decimals: c.token.decimals } : {}),
-          ...(c.token?.artimage ? { artimage: c.token.artimage } : {}),
-          ...(c.token?.webvalidate ? { webvalidate: c.token.webvalidate } : {}),
-          ...(c.storeState !== undefined ? { storeState: c.storeState } : {}),
-          ...(c.state !== undefined ? { state: c.state } : {}),
-          ...(c.spent !== undefined ? { spent: c.spent } : {}),
-          ...(c.mmrEntry !== undefined ? { mmrEntry: c.mmrEntry } : {})
-        }));
+        const sanitizedCoins = filteredCoins.map(c => {
+          const decimals = tryResolveTokenDecimals(c.tokenid, c.token?.decimals);
+          const described = decimals === null
+            ? null
+            : describeTokenAmount(c.amount, decimals);
+          const amountFields = decimals === null
+            ? {
+                rawAmount: c.amount,
+                tokenAmount: null,
+                tokenAtoms: null,
+                decimals: null,
+                amountError: `token decimals unavailable for ${c.tokenid}`,
+              }
+            : described?.ok
+              ? {
+                  rawAmount: described.rawAmount,
+                  tokenAmount: described.tokenAmount,
+                  tokenAtoms: described.tokenAtoms,
+                  decimals: described.decimals,
+                }
+              : {
+                  rawAmount: c.amount,
+                  tokenAmount: null,
+                  tokenAtoms: null,
+                  decimals,
+                  amountError: described?.error ?? 'token amount invalid',
+                };
+          return {
+            coinId: c.coinId,
+            address: ensureMx(c.address),
+            // Existing contract preserved: upstream node coin amount.
+            amount: c.amount,
+            ...amountFields,
+            tokenId: c.tokenid,
+            created: c.created,
+            // Chain providers attach the token's metadata to each coin. Keep it
+            // so dApps can render names/decimals without a second indexer call.
+            ...(c.token ? { token: c.token } : {}),
+            ...(c.token?.name ? { name: c.token.name } : {}),
+            ...(c.token?.ticker ? { ticker: c.token.ticker } : {}),
+            ...(c.token?.artimage ? { artimage: c.token.artimage } : {}),
+            ...(c.token?.webvalidate ? { webvalidate: c.token.webvalidate } : {}),
+            ...(c.storeState !== undefined ? { storeState: c.storeState } : {}),
+            ...(c.state !== undefined ? { state: c.state } : {}),
+            ...(c.spent !== undefined ? { spent: c.spent } : {}),
+            ...(c.mmrEntry !== undefined ? { mmrEntry: c.mmrEntry } : {}),
+          };
+        });
         
         console.log(`[TOTEM_GET_COINS] Returning ${sanitizedCoins.length} coins for ${origin}`);
         

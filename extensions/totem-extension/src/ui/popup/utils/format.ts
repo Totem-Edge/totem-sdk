@@ -5,9 +5,9 @@
  * cannot drift apart (they previously rendered the same amount differently).
  */
 
-import { decodeMinimaAmount, scaleTokenAmount } from '../../../constants';
+import { decodeMinimaAmount } from '../../../constants';
 
-export { decodeMinimaAmount, scaleTokenAmount };
+export { decodeMinimaAmount };
 
 /** Trim trailing fractional zeros and a dangling decimal point. */
 function trimZeros(value: string): string {

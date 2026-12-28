@@ -105,6 +105,8 @@ jest.mock('../../core/transaction/CoinSelectionService', () => {
     ...actual,
     coinSelectionService: {
       ...actual.coinSelectionService,
+      fetchSpendableCoins: jest.fn().mockResolvedValue([]),
+      loadExcludedAddresses: jest.fn().mockResolvedValue(undefined),
       selectCoins: jest.fn(),
       selectCoinsForSend: jest.fn(),
     },
@@ -478,6 +480,73 @@ describe('background/index.ts handleMessage — v4.0.0 consent-principle pattern
     const result = r.result as Record<string, unknown>;
     expect(result.success).toBe(false);
     expect(result.errorCode).toMatch(/INVALID_REQUEST|SITE_NOT_CONNECTED/i);
+  });
+
+  test('TOTEM_GET_COINS adds explicit token amount representations', async () => {
+    const origin = 'https://example.com';
+    const raw20 = '0.' + '0'.repeat(40) + '2';
+    mockConnectedSitesStore.getSite.mockReturnValue({ origin, addressIndex: 0 });
+    mockConnectedSitesStore.getTransactionPermission.mockReturnValue({
+      allowedIntents: ['utxo_read'],
+      expiresAt: Date.now() + 86400000,
+    });
+    mockWalletManager.getAccountByIndex.mockReturnValue({ index: 0, address: 'MxTESTADDR', balance: '5.0' });
+    (coinSelectionService.fetchSpendableCoins as jest.Mock).mockResolvedValue([
+      {
+        coinId: 'coin-token-1',
+        address: 'MxTESTADDR',
+        amount: raw20,
+        tokenid: '0xabc',
+        created: 1,
+        token: { decimals: 2, ticker: 'TST', name: 'Test' },
+      },
+      {
+        coinId: 'coin-native-1',
+        address: 'MxTESTADDR',
+        amount: '0.2',
+        tokenid: '0x00',
+        created: 2,
+      },
+      {
+        coinId: 'coin-unknown-1',
+        address: 'MxTESTADDR',
+        amount: '0.0001',
+        tokenid: '0xdef',
+        created: 3,
+      },
+    ]);
+
+    const r = await callHandler(handler, {
+      method: 'TOTEM_GET_COINS',
+      params: { tokenId: '*', allTokens: true },
+      id: 'coins-amounts',
+    });
+    const result = r.result as { success: boolean; coins: Array<Record<string, unknown>> };
+    expect(result.success).toBe(true);
+    expect(result.coins).toHaveLength(3);
+
+    expect(result.coins[0]).toMatchObject({
+      amount: raw20,
+      rawAmount: raw20,
+      tokenAmount: '20',
+      tokenAtoms: '2000',
+      decimals: 2,
+    });
+    expect(result.coins[1]).toMatchObject({
+      amount: '0.2',
+      rawAmount: '0.2',
+      tokenAmount: '0.2',
+      tokenAtoms: '20000000000000000000000000000000000000000000',
+      decimals: 44,
+    });
+    expect(result.coins[2]).toMatchObject({
+      amount: '0.0001',
+      rawAmount: '0.0001',
+      tokenAmount: null,
+      tokenAtoms: null,
+      decimals: null,
+    });
+    expect(String(result.coins[2].amountError)).toMatch(/decimals unavailable/);
   });
 
   // ── P0: multi-output / unsupported output feature fail closed ─────────────

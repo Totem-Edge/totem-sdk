@@ -543,7 +543,7 @@ export function TotemSend({ initialToken, onTokenConsumed, activeAccountIndex = 
             Available
           </Typography>
           <Typography variant="body" color="accent" mono style={{ fontWeight: 700 }}>
-            {formatTokenAmount(balance, walletTokens.find(t => t.tokenId === selectedTokenId)?.decimals ?? 4)} {selectedAsset}
+            {formatTokenAmount(balance, walletTokens.find(t => t.tokenId === selectedTokenId)?.decimals, selectedTokenId)} {selectedAsset}
           </Typography>
         </div>
         {(() => {
@@ -556,7 +556,7 @@ export function TotemSend({ initialToken, onTokenConsumed, activeAccountIndex = 
                 Pending
               </Typography>
               <Typography variant="caption" color="muted" mono style={{ fontSize: '10px' }}>
-                +{formatTokenAmount(selToken!.unconfirmed!, selToken!.decimals ?? 4)} {selectedAsset} (confirming…)
+                +{formatTokenAmount(selToken!.unconfirmed!, selToken!.decimals, selectedTokenId)} {selectedAsset} (confirming…)
               </Typography>
             </div>
           );
@@ -919,7 +919,7 @@ export function TotemSend({ initialToken, onTokenConsumed, activeAccountIndex = 
                     </div>
                     <div style={{ textAlign: 'right', flexShrink: 0 }}>
                       <div style={{ fontSize: 'var(--text-xs)', fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}>
-                        {formatTokenAmount(token.sendable || token.balance, token.decimals ?? 4)}
+                        {formatTokenAmount(token.sendable || token.balance, token.decimals, token.tokenId)}
                       </div>
                     </div>
                   </button>

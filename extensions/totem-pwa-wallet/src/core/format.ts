@@ -10,6 +10,19 @@
  *  - one address shortener (`0x` + 6 + … + 4);
  *  - one relative-time formatter (`just now`, `12m`, `3h`, then `18 Nov`).
  */
+import { decodeTokenAmount } from '@totemsdk/core';
+
+export {
+  decodeTokenAmount,
+  encodeTokenAmount,
+  tokenAtomsToDisplay,
+  displayToTokenAtoms,
+  describeTokenAmount,
+  resolveTokenDecimals,
+  tryResolveTokenDecimals,
+  formatTokenAmount,
+  formatRawTokenAmount,
+} from '@totemsdk/core';
 
 /** Trim trailing fractional zeros and a dangling decimal point. */
 function trimZeros(value: string): string {
@@ -81,34 +94,20 @@ export function tokenLabel(
 /**
  * Decode an amount from the archive index to display units.
  *
- * The node's MiniNumber is written at 44 decimal places for every asset, so a
- * coin's `amount` is `unscaled × 10⁻⁴⁴`. Native MINIMA uses all 44 decimals
- * and passes through; a token's base units are divided by its own scale, which
- * the index supplies as `decimals`.
+ * Delegates to the shared `@totemsdk/core` token amount boundary; raw backing
+ * amounts are always 44-decimal node MiniNumber text and the token's own
+ * `decimals` must be resolved explicitly.
  */
 export function decodeMinimaAmount(
   value: string | number | null | undefined,
   decimals: number
 ): string {
-  const MINIMA_DECIMALS = 44;
   if (value === null || value === undefined || value === '') return '0';
-  const text = String(value).trim();
-  if (!/^\d+(\.\d+)?$/.test(text)) return text;
-
-  const [whole, fraction = ''] = text.split('.');
-  if (fraction.length > MINIMA_DECIMALS) return text;
-
-  const unscaled = BigInt((whole || '0') + fraction.padEnd(MINIMA_DECIMALS, '0'));
-  const places = Math.max(0, Math.min(Math.trunc(decimals) || 0, MINIMA_DECIMALS));
-  if (places === 0) return unscaled.toString();
-
-  const scale = BigInt(10) ** BigInt(places);
-  const units = unscaled / scale;
-  const remainder = unscaled % scale;
-  if (remainder === 0n) return units.toString();
-
-  const tail = remainder.toString().padStart(places, '0').replace(/0+$/, '');
-  return tail ? `${units}.${tail}` : units.toString();
+  try {
+    return decodeTokenAmount(String(value).trim(), decimals);
+  } catch {
+    return '—';
+  }
 }
 
 export interface WhenLabel {

@@ -13,11 +13,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { TotemEagleMark } from '../components/TotemEagleMark';
 import { WalletManager } from '../core/WalletManager';
-import { fetchCoins } from '../core/api';
+import { fetchCoins, fetchPortfolio } from '../core/api';
 import { signVerificationMessage } from '../core/signMessage';
 import { parseApprovalContext, sendApprovalResult, type ApprovalContext } from './approvalContext';
 import { resolveVerifyTtlMs } from './verifyTtl';
 import { WalletPasswordInput } from '../components/WalletPasswordInput';
+import { describeTokenAmount, tryResolveTokenDecimals } from '@totemsdk/core';
 
 interface FollowUpRequest {
   reqId: string;
@@ -203,10 +204,52 @@ export function ConnectApproval() {
       if (!address) throw new Error('No active account');
       const tokenId = normalizeTokenId(request.params?.tokenId ?? '0x00');
       const allTokens = request.params?.allTokens === 'true';
-      const coins = await fetchCoins(address, session.identityHash);
-      const filtered = allTokens
+      const [coins, portfolio] = await Promise.all([
+        fetchCoins(address, session.identityHash),
+        fetchPortfolio(address, session.identityHash),
+      ]);
+      const decimalsByToken = new Map<string, number | string | undefined>();
+      for (const entry of portfolio) {
+        if (entry?.tokenid) decimalsByToken.set(normalizeTokenId(entry.tokenid), entry.decimals);
+      }
+      const filteredRaw = allTokens
         ? coins
         : coins.filter((coin) => normalizeTokenId(String(coin.tokenid ?? '')) === tokenId);
+      const filtered = filteredRaw.map((coin) => {
+        const coinTokenId = normalizeTokenId(String(coin.tokenid ?? ''));
+        const decimals = tryResolveTokenDecimals(
+          coinTokenId,
+          decimalsByToken.get(coinTokenId),
+          coin.token?.decimals,
+        );
+        if (decimals === null) {
+          return {
+            ...coin,
+            rawAmount: coin.amount,
+            tokenAmount: null,
+            tokenAtoms: null,
+            decimals: null,
+            amountError: `token decimals unavailable for ${coinTokenId}`,
+          };
+        }
+        const described = describeTokenAmount(String(coin.amount ?? '0'), decimals);
+        return {
+          ...coin,
+          rawAmount: coin.amount,
+          ...(described.ok
+            ? {
+                tokenAmount: described.tokenAmount,
+                tokenAtoms: described.tokenAtoms,
+                decimals: described.decimals,
+              }
+            : {
+                tokenAmount: null,
+                tokenAtoms: null,
+                decimals,
+                amountError: described.error ?? 'token amount invalid',
+              }),
+        };
+      });
       sendApprovalResult(
         readCtx,
         {

@@ -7,9 +7,10 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { decodeTokenAmount, tryResolveTokenDecimals } from '@totemsdk/core';
 import { Card, Typography, StatusPill } from '../../components/atoms';
 import { usePortfolio } from '../../hooks/usePortfolio';
-import { formatAmount, groupThousands, shortAddress, tokenLabel, formatWhen, decodeMinimaAmount } from '../utils/format';
+import { formatAmount, groupThousands, shortAddress, tokenLabel, formatWhen } from '../utils/format';
 import { minimanodeTxUrl as explorerUrl } from '../../../core/links/minimanode';
 import '../../theme/axia-tokens.css';
 
@@ -134,10 +135,21 @@ export function TotemTxDetail({ txpowid, activeAccountAddress, onBack }: TotemTx
       )}
       {legs.map((leg, index) => {
         const { label } = tokenLabel(leg.token_id, tokens);
-        const decimals =
-          leg.token_id && leg.token_id.toLowerCase() !== '0x00'
-            ? (typeof leg.decimals === 'number' ? leg.decimals : tokens[leg.token_id.toLowerCase()]?.decimals ?? 44)
-            : 44;
+        const decimals = tryResolveTokenDecimals(
+          leg.token_id,
+          leg.decimals,
+          leg.token_id ? tokens[leg.token_id.toLowerCase()]?.decimals : undefined,
+        );
+        let legDisplay: string | null = null;
+        if (leg.amount && decimals !== null) {
+          try {
+            legDisplay = decodeTokenAmount(leg.amount, decimals);
+          } catch {
+            legDisplay = null;
+          }
+        } else if (leg.amount === '0' || leg.amount === '0.0') {
+          legDisplay = '0';
+        }
         return (
           <div
             key={`${leg.coin_id}-${index}`}
@@ -167,7 +179,7 @@ export function TotemTxDetail({ txpowid, activeAccountAddress, onBack }: TotemTx
             </span>
             <span style={{ fontFamily: 'var(--font-mono, monospace)', fontSize: 11, whiteSpace: 'nowrap' }}>
               {leg.amount
-                ? groupThousands(formatAmount(decodeMinimaAmount(leg.amount, decimals)))
+                ? (legDisplay === null ? '—' : groupThousands(formatAmount(legDisplay)))
                 : '0'}{' '}
               <span style={{ opacity: 0.6 }}>{label}</span>
             </span>

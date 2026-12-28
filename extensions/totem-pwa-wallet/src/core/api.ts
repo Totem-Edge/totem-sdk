@@ -300,6 +300,12 @@ export interface CoinRecord {
   address: string;
   tokenid: string;
   spent: boolean;
+  token?: {
+    name?: string;
+    ticker?: string;
+    decimals?: number | string;
+    [key: string]: unknown;
+  };
 }
 
 export async function fetchCoins(

@@ -11,6 +11,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { decodeTokenAmount, tryResolveTokenDecimals } from '@totemsdk/core';
 import { useWallet } from '../core/WalletContext';
 import {
   fetchActivityForAddresses,
@@ -18,7 +19,6 @@ import {
   type ActivityEvent,
 } from '../core/api';
 import {
-  decodeMinimaAmount,
   formatAmount,
   formatSignedAmount,
   formatWhen,
@@ -228,23 +228,33 @@ export function Activity() {
    * covers tokens the wallet no longer holds.
    */
   const decimalsFor = useCallback(
-    (tokenid?: string, fromServer?: number | null) => {
-      if (tokenid && tokenid.toLowerCase() !== '0x00' && typeof fromServer === 'number') {
-        return fromServer;
-      }
-      if (!tokenid || tokenid.toLowerCase() === '0x00') return 44;
-      return tokens[tokenid.toLowerCase()]?.decimals ?? 44;
-    },
+    (tokenid?: string, fromServer?: number | null): number | null =>
+      tryResolveTokenDecimals(
+        tokenid,
+        fromServer,
+        tokenid ? tokens[tokenid.toLowerCase()]?.decimals : undefined,
+      ),
     [tokens]
   );
 
   const displayAmount = useCallback(
-    (e: ActivityEvent) => decodeMinimaAmount(e.amount, decimalsFor(e.tokenid, e.decimals)),
+    (e: ActivityEvent): string | null => {
+      const decimals = decimalsFor(e.tokenid, e.decimals);
+      if (decimals === null) return null;
+      try {
+        return decodeTokenAmount(e.amount, decimals);
+      } catch {
+        return null;
+      }
+    },
     [decimalsFor]
   );
 
   const zeroCount = useMemo(
-    () => events.filter((e) => isZeroAmount(displayAmount(e))).length,
+    () => events.filter((e) => {
+      const value = displayAmount(e);
+      return value !== null && isZeroAmount(value);
+    }).length,
     [events, displayAmount]
   );
 
@@ -252,9 +262,13 @@ export function Activity() {
     const sorted = [...events].sort(
       (a, b) => new Date(b.event_date).getTime() - new Date(a.event_date).getTime()
     );
+    const isZero = (e: ActivityEvent) => {
+      const value = displayAmount(e);
+      return value !== null && isZeroAmount(value);
+    };
     const filtered = showStateUpdates
       ? sorted
-      : sorted.filter((e) => !isZeroAmount(displayAmount(e)));
+      : sorted.filter((e) => !isZero(e));
 
     const byDay: Array<{ key: string; label: string; items: ActivityEvent[] }> = [];
     for (const event of filtered) {
@@ -286,7 +300,7 @@ export function Activity() {
     const isSend = ev.event_type === 'send';
     const { label: unit, known } = tokenLabel(ev.tokenid, tokens);
     const value = displayAmount(ev);
-    const zero = isZeroAmount(value);
+    const zero = value !== null && isZeroAmount(value);
     const when = formatWhen(ev.event_date);
 
     return (
@@ -327,7 +341,7 @@ export function Activity() {
                 color: isSend && !zero ? 'var(--text-primary)' : 'var(--color-success)',
               }}
             >
-              {zero ? formatAmount('0') : formatSignedAmount(value, isSend)}
+              {value === null ? '—' : zero ? formatAmount('0') : formatSignedAmount(value, isSend)}
             </div>
             <div
               title={unit}
