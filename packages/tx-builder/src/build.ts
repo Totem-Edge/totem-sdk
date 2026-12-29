@@ -90,6 +90,12 @@ function addressBytes(address: string): Uint8Array {
   return bytes;
 }
 
+/** PandaPools fork: an output may also go to the 10-byte PandaPools registry address (never an input). */
+function outputAddressBytes(address: string): Uint8Array {
+  if (/^0x50414e4441504f4f4c53$/i.test(address)) return hexToBytes(address.slice(2));
+  return addressBytes(address);
+}
+
 function tokenIdBytes(tokenId?: string): Uint8Array {
   if (!tokenId) return MINIMA_TOKEN_ID;
   const clean = tokenId.replace(/^0x/i, '');
@@ -317,9 +323,15 @@ export function buildTransaction(params: EnhancedBuildParams): EnhancedBuildResu
     }
   }
 
+  // PandaPools fork: a coin at the registry address can never be spent, so only the fixed announce amount, once.
+  const toRegistry = outputs.filter((o) => /^0x50414e4441504f4f4c53$/i.test(String(o.address)));
+  if (toRegistry.length > 1 || toRegistry.some((o) => (o.amount || '0') !== '0.000000001' || !(tokenIdBytes(o.tokenId).length === 1 && tokenIdBytes(o.tokenId)[0] === 0x00))) {
+    throw new Error('The PandaPools registry address takes one output of exactly 0.000000001 MINIMA');
+  }
+
   const outputCoins: MinimaCoin[] = outputs.map((output) => ({
     coinId: ZERO_HASH,
-    address: addressBytes(output.address),
+    address: outputAddressBytes(output.address),
     amount: output.amount || '0',
     tokenId: tokenIdBytes(output.tokenId),
     token: null,

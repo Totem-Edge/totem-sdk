@@ -8,7 +8,7 @@ jest.mock('@noble/hashes/sha3.js', () => {
   return { sha3_256 };
 });
 
-import { executeDAppComplexTransaction, canonicalAddress, type DAppComplexTransactionDeps } from '../src/core/dapp/complexSendService';
+import { executeDAppComplexTransaction, canonicalAddress, pandaPoolOwner, type DAppComplexTransactionDeps } from '../src/core/dapp/complexSendService';
 import { WatermarkStore } from '../src/core/stores/WatermarkStore';
 import { scriptAddress } from '@totemsdk/tx-builder';
 
@@ -313,5 +313,170 @@ describe('one-time key positions', () => {
     expect(store.isBelowServerFloor({ addressIndex: 1, l1: 0, l2: 4 })).toBe(true);
     expect(store.isBelowServerFloor({ addressIndex: 1, l1: 0, l2: 5 })).toBe(false);
     expect(store.isBelowServerFloor({ addressIndex: 2, l1: 0, l2: 0 })).toBe(false);
+  });
+});
+
+describe('adding to a pool the wallet owns', () => {
+  const K = '0x' + KEY.slice(2).toUpperCase();
+  const TOK = '0x7D39745FBD29049BE29850B55A18BF550E4D442F930F86266E34193D89042A90';
+  const pool = (opk: string, oadr: string, kmin = '1000') =>
+    'IF SIGNEDBY(' + opk + ') THEN IF VERIFYOUT(@INPUT ' + oadr + ' @AMOUNT @TOKENID FALSE) THEN RETURN TRUE ENDIF RETURN GETOUTADDR(@INPUT) EQ @ADDRESS AND GETOUTTOK(@INPUT) EQ @TOKENID AND GETOUTAMT(@INPUT) GTE @AMOUNT ENDIF IF @TOKENID EQ 0x00 THEN ASSERT @INPUT % 2 EQ 0 LET s=@INPUT+1 ASSERT GETINADDR(s) EQ @ADDRESS AND GETINTOK(s) EQ ' + TOK + ' ASSERT GETOUTADDR(s) EQ @ADDRESS AND GETOUTTOK(s) EQ ' + TOK + ' LET x=@AMOUNT LET y=GETINAMT(s) LET nx=GETOUTAMT(@INPUT) LET ny=GETOUTAMT(s) ASSERT VERIFYOUT(@INPUT @ADDRESS nx 0x00 FALSE) ELSE ASSERT @TOKENID EQ ' + TOK + ' AND @INPUT % 2 EQ 1 LET s=@INPUT-1 ASSERT GETINADDR(s) EQ @ADDRESS AND GETINTOK(s) EQ 0x00 ASSERT GETOUTADDR(s) EQ @ADDRESS AND GETOUTTOK(s) EQ 0x00 LET y=@AMOUNT LET x=GETINAMT(s) LET ny=GETOUTAMT(@INPUT) LET nx=GETOUTAMT(s) ASSERT VERIFYOUT(@INPUT @ADDRESS ny ' + TOK + ' FALSE) ENDIF LET dx=nx-x LET dy=ny-y LET fx=MAX(dx 0)*5/1000 LET fy=MAX(dy 0)*5/1000 RETURN (nx-fx)*(ny-fy) GTE MAX(x*y ' + kmin + ')';
+  const MINE = pool(K, WALLET), A = at(MINE);
+  const tin = (n: number, address: string, amount: string, script?: string) => ({ ...inp(n, address, amount, script), tokenId: TOK });
+
+  test('the script is recognised only character for character', () => {
+    expect(pandaPoolOwner(MINE)).toEqual({ opk: K, oadr: WALLET });
+    expect(pandaPoolOwner(MINE + ' ')).toBeNull();
+    expect(pandaPoolOwner(MINE.replace('*5/1000', '*0/1000'))).toBeNull();
+    expect(pandaPoolOwner(MINE.replace('RETURN TRUE ENDIF', 'RETURN TRUE ENDIF /* x */'))).toBeNull();
+    expect(pandaPoolOwner('RETURN TRUE')).toBeNull();
+  });
+
+  test('a deposit counts only what is added', async () => {
+    const { seen } = await limitsSeen({
+      inputs: [inp(1, A, '1000', MINE), tin(2, A, '3', MINE), inp(3, WALLET, '500'), tin(4, WALLET, '2')],
+      outputs: [{ address: A, amount: '1100' }, { address: A, amount: '3.3', tokenId: TOK }, { address: WALLET, amount: '400' }, { address: WALLET, amount: '1.7', tokenId: TOK }],
+    });
+    expect(seen['0x00']).toBe('100');
+    expect(seen[TOK]).toBe('0.3');
+  });
+
+  // What a pool pays out to the wallet is not set against what the wallet spends: the limit sees the new reserves in full.
+  test('a migrate counts the new reserves in full', async () => {
+    const NEW = at(pool(K, WALLET, '9999'));
+    const { seen } = await limitsSeen({
+      inputs: [inp(1, A, '1000', MINE), tin(2, A, '3', MINE), inp(3, WALLET, '2500'), tin(4, WALLET, '6')],
+      outputs: [{ address: WALLET, amount: '1000' }, { address: WALLET, amount: '3', tokenId: TOK }, { address: NEW, amount: '2000' }, { address: NEW, amount: '5', tokenId: TOK },
+        { address: WALLET, amount: '500' }, { address: WALLET, amount: '1', tokenId: TOK }],
+    });
+    expect(seen['0x00']).toBe('2000');
+    expect(seen[TOK]).toBe('5');
+  });
+
+  test('a migrate to a smaller pool still counts its new reserves', async () => {
+    const NEW = at(pool(K, WALLET, '9999'));
+    const { seen } = await limitsSeen({
+      inputs: [inp(1, A, '1000', MINE), tin(2, A, '3', MINE), inp(3, WALLET, '2500'), tin(4, WALLET, '6')],
+      outputs: [{ address: WALLET, amount: '1000' }, { address: WALLET, amount: '3', tokenId: TOK }, { address: NEW, amount: '400' }, { address: NEW, amount: '1', tokenId: TOK },
+        { address: WALLET, amount: '2100' }, { address: WALLET, amount: '5', tokenId: TOK }],
+    });
+    expect(seen['0x00']).toBe('400');
+    expect(seen[TOK]).toBe('1');
+  });
+
+  test('a reserve put back carrying state gets no credit', async () => {
+    const { seen } = await limitsSeen({
+      inputs: [inp(1, A, '1000', MINE), tin(2, A, '3', MINE), inp(3, WALLET, '500')],
+      outputs: [{ address: A, amount: '1000', storeState: true }, { address: A, amount: '3', tokenId: TOK }, { address: WALLET, amount: '500' }],
+    });
+    expect(seen['0x00']).toBe('1000');
+  });
+
+  test('a lopsided deposit still counts in full', async () => {
+    const { seen } = await limitsSeen({
+      inputs: [inp(1, A, '1000', MINE), tin(2, A, '3', MINE), inp(3, WALLET, '500')],
+      outputs: [{ address: A, amount: '1500' }, { address: A, amount: '3', tokenId: TOK }],
+    });
+    expect(seen['0x00']).toBe('500');
+    expect(seen[TOK]).toBe('0');
+  });
+
+  test('pool money that goes anywhere else counts as spent', async () => {
+    const away = await limitsSeen({
+      inputs: [inp(1, A, '1000', MINE), inp(2, WALLET, '1')],
+      outputs: [{ address: STRANGER, amount: '1000' }, { address: A, amount: '1' }],      // back at the pool, but not at the coin's own position
+    });
+    expect(away.seen['0x00']).toBe('1001');
+    const less = await limitsSeen({
+      inputs: [inp(1, A, '1000', MINE), inp(2, WALLET, '1')],
+      outputs: [{ address: A, amount: '400' }, { address: STRANGER, amount: '601' }],
+    });
+    expect(less.seen['0x00']).toBe('601');
+    const otherToken = await limitsSeen({
+      inputs: [tin(1, A, '5', MINE), inp(2, WALLET, '10')],
+      outputs: [{ address: A, amount: '10' }, { address: STRANGER, amount: '5', tokenId: TOK }],
+    });
+    expect(otherToken.seen[TOK]).toBe('5');
+    expect(otherToken.seen['0x00']).toBe('10');
+  });
+
+  test('no credit for a pool that pays out elsewhere, or for a look-alike script', async () => {
+    const paysStranger = pool(K, STRANGER);
+    const a = await limitsSeen({
+      inputs: [inp(1, at(paysStranger), '1000', paysStranger), inp(2, WALLET, '100')],
+      outputs: [{ address: at(paysStranger), amount: '1100' }],
+    });
+    expect(a.seen['0x00']).toBe('1100');
+    const alike = MINE.replace('*5/1000 LET fy', '*4/1000 LET fy');
+    const b = await limitsSeen({
+      inputs: [inp(1, at(alike), '1000', alike), inp(2, WALLET, '100')],
+      outputs: [{ address: at(alike), amount: '1100' }],
+    });
+    expect(b.seen['0x00']).toBe('1100');
+  });
+
+  test('no credit when the owner key is someone else\'s, even if the pool pays out to this wallet', async () => {
+    const theirKey = pool('0x' + 'AB'.repeat(32), WALLET);
+    const { seen } = await limitsSeen({
+      inputs: [inp(1, at(theirKey), '1000', theirKey), inp(2, WALLET, '100')],
+      outputs: [{ address: at(theirKey), amount: '1100' }],
+    });
+    expect(seen['0x00']).toBe('1100');
+  });
+
+  test('a very long script is not examined', () => {
+    expect(pandaPoolOwner(MINE + ' '.repeat(2000))).toBeNull();
+  });
+
+  test('someone else\'s pool is unchanged: a swap counts only the wallet coin', async () => {
+    const theirs = pool('0x' + 'AB'.repeat(32), STRANGER);
+    const { seen } = await limitsSeen({
+      inputs: [inp(1, at(theirs), '1000', theirs), inp(2, WALLET, '100')],
+      outputs: [{ address: at(theirs), amount: '1050' }, { address: WALLET, amount: '50' }],
+    });
+    expect(seen['0x00']).toBe('50');
+  });
+});
+
+describe('the PandaPools registry address', () => {
+  const REG = '0x50414E4441504F4F4C53';
+  const run = (outputs: any[], inputs: any[] = [inp(1, WALLET, '5')]) => limitsSeen({ inputs, outputs });
+
+  test('one announce output is accepted, shown as what it is, and counts as spent', async () => {
+    const { result, seen, deps } = await run([{ address: WALLET, amount: '4.999999999' }, { address: REG, amount: '0.000000001', storeState: true }]);
+    expect(result.success).toBe(true);
+    expect(seen['0x00']).toBe('0.000000001');
+    const shown = (deps.showTransactionApprovalPopup as jest.Mock).mock.calls[0][0];
+    expect(shown.outputs[1].address).toBe('PandaPools registry 0x50414e4441504f4f4c53');
+    expect(shown.to).not.toContain('registry');
+    const built = (deps.buildUnsigned as jest.Mock).mock.calls[0][0];
+    expect(JSON.stringify(built)).toContain('0x50414e4441504f4f4c53');
+  });
+
+  test('any other amount, a token, or a second one is refused', async () => {
+    for (const outputs of [
+      [{ address: WALLET, amount: '4' }, { address: REG, amount: '1' }],
+      [{ address: WALLET, amount: '4.999999999' }, { address: REG, amount: '0.0000000010' }],
+      [{ address: WALLET, amount: '5' }, { address: REG, amount: '0.000000001', tokenId: '0x' + '7D'.repeat(32) }],
+      [{ address: WALLET, amount: '4.999999998' }, { address: REG, amount: '0.000000001' }, { address: REG, amount: '0.000000001' }],
+      [{ address: REG, amount: '0.000000001' }, { address: WALLET, amount: '4.999999999' }],          // first output
+    ]) {
+      const { result, deps } = await run(outputs);
+      expect(result.success).toBe(false);
+      expect(deps.showTransactionApprovalPopup).not.toHaveBeenCalled();
+    }
+  });
+
+  test('it is never an input, and no other short address is accepted', async () => {
+    const asInput = await run([{ address: WALLET, amount: '1' }], [inp(1, REG, '1', 'RETURN TRUE')]);
+    expect(asInput.result.success).toBe(false);
+    for (const a of ['0x50414E4441504F4F4C54', '0x50414E4441504F4F4C5300', '50414E4441504F4F4C53', '0x' + '00'.repeat(22) + '50414E4441504F4F4C53']) {
+      const other = await run([{ address: a, amount: '0.000000001' }, { address: WALLET, amount: '4.999999999' }]);
+      if (other.result.success) {
+        const shown = (other.deps.showTransactionApprovalPopup as jest.Mock).mock.calls[0][0];
+        expect(shown.outputs[0].address).not.toContain('registry');       // a 32-byte value is an ordinary address
+      }
+    }
+    expect((await run([{ address: '0x50414E4441504F4F4C54', amount: '0.000000001' }])).result.success).toBe(false);
   });
 });

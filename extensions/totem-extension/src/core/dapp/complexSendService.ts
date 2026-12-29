@@ -58,6 +58,7 @@ export interface DAppComplexTransactionDeps {
 
 function ensureMxAddr(addr: string): string {
   if (!addr) return '';
+  if (/^0x50414e4441504f4f4c53$/i.test(addr)) return addr.toLowerCase();      // PandaPools fork: the registry address has no Mx form
   if (addr.startsWith('Mx') || addr.startsWith('mx')) return addr;
   if (addr.startsWith('0x') || addr.startsWith('0X')) return hexToMx(addr);
   return addr;
@@ -78,12 +79,56 @@ export function canonicalAddress(addr: unknown): string | null {
   return /^0x[0-9a-fA-F]{64}$/.test(hex) ? '0x' + hex.slice(2).toLowerCase() : null;
 }
 
+/**
+ * PandaPools fork: the PandaPools registry address. It is 10 bytes, not 32, and no script hashes to it, so a
+ * coin sent there can never be spent: it only announces a pool. It is accepted as an OUTPUT address only, in
+ * this one spelling, and only for the registry's fixed announce amount of MINIMA.
+ */
+export const PP_REGISTRY_ADDRESS = '0x50414e4441504f4f4c53';
+export const PP_REGISTRY_AMOUNT = '0.000000001';
+function registryAddress(addr: unknown): string | null {
+  return typeof addr === 'string' && /^0x50414e4441504f4f4c53$/i.test(addr) ? PP_REGISTRY_ADDRESS : null;
+}
+
 /** The address as the wallet itself writes it (Mx…), from the checked value — never the site's own spelling. */
 function shownAddress(a: string, asWritten?: string): string {
+  if (a === PP_REGISTRY_ADDRESS) return 'PandaPools registry ' + PP_REGISTRY_ADDRESS;
   const c = canonicalAddress(a);
   if (!c) return a;
   if (typeof asWritten === 'string' && /^0x/i.test(asWritten)) return c;      // hex stays hex, in one fixed spelling
   try { return hexToMx(c); } catch { return c; }
+}
+
+// PandaPools fork: the PandaPools pool script, exactly as every PandaPools client writes it.
+const PP_POOL_TEMPLATE =
+  'IF SIGNEDBY($OPK) THEN ' +
+  'IF VERIFYOUT(@INPUT $OADR @AMOUNT @TOKENID FALSE) THEN RETURN TRUE ENDIF ' +
+  'RETURN GETOUTADDR(@INPUT) EQ @ADDRESS AND GETOUTTOK(@INPUT) EQ @TOKENID AND GETOUTAMT(@INPUT) GTE @AMOUNT ' +
+  'ENDIF ' +
+  'IF @TOKENID EQ 0x00 THEN ' +
+  'ASSERT @INPUT % 2 EQ 0 LET s=@INPUT+1 ' +
+  'ASSERT GETINADDR(s) EQ @ADDRESS AND GETINTOK(s) EQ $TOK ' +
+  'ASSERT GETOUTADDR(s) EQ @ADDRESS AND GETOUTTOK(s) EQ $TOK ' +
+  'LET x=@AMOUNT LET y=GETINAMT(s) LET nx=GETOUTAMT(@INPUT) LET ny=GETOUTAMT(s) ' +
+  'ASSERT VERIFYOUT(@INPUT @ADDRESS nx 0x00 FALSE) ' +
+  'ELSE ' +
+  'ASSERT @TOKENID EQ $TOK AND @INPUT % 2 EQ 1 LET s=@INPUT-1 ' +
+  'ASSERT GETINADDR(s) EQ @ADDRESS AND GETINTOK(s) EQ 0x00 ' +
+  'ASSERT GETOUTADDR(s) EQ @ADDRESS AND GETOUTTOK(s) EQ 0x00 ' +
+  'LET y=@AMOUNT LET x=GETINAMT(s) LET ny=GETOUTAMT(@INPUT) LET nx=GETOUTAMT(s) ' +
+  'ASSERT VERIFYOUT(@INPUT @ADDRESS ny $TOK FALSE) ' +
+  'ENDIF ' +
+  'LET dx=nx-x LET dy=ny-y LET fx=MAX(dx 0)*5/1000 LET fy=MAX(dy 0)*5/1000 ' +
+  'RETURN (nx-fx)*(ny-fy) GTE MAX(x*y $KMIN)';
+const PP_POOL_HEAD = /^IF SIGNEDBY\((0x[0-9A-Fa-f]{64})\) THEN IF VERIFYOUT\(@INPUT (0x[0-9A-Fa-f]{64}) @AMOUNT @TOKENID FALSE\) THEN RETURN TRUE ENDIF /;
+const PP_POOL_TAIL = /GETINTOK\(s\) EQ (0x[0-9A-Fa-f]{64}) .* GTE MAX\(x\*y ([0-9]+(?:\.[0-9]+)?)\)$/;
+/** The owner key and payout address of a script that is, character for character, a PandaPools pool; or null. */
+export function pandaPoolOwner(script: string): { opk: string; oadr: string } | null {
+  if (typeof script !== 'string' || script.length > 2000) return null;      // a real pool script is under 1100 characters
+  const h = PP_POOL_HEAD.exec(script), t = PP_POOL_TAIL.exec(script);
+  if (!h || !t) return null;
+  const rebuilt = PP_POOL_TEMPLATE.split('$OPK').join(h[1]).split('$OADR').join(h[2]).split('$TOK').join(t[1]).split('$KMIN').join(t[2]);
+  return rebuilt === script ? { opk: h[1], oadr: h[2] } : null;
 }
 
 function canonicalJson(obj: unknown): string {
@@ -134,6 +179,17 @@ export async function executeDAppComplexTransaction(
   }
   const canonOutputs: string[] = [];
   for (let i = 0; i < plan.outputs.length; i++) {
+    const reg = registryAddress(plan.outputs[i].address);
+    if (reg) {
+      const o: any = plan.outputs[i];
+      const native = o.tokenId === undefined || o.tokenId === null || o.tokenId === '0x00';
+      // Never the first output: the popup's headline names the first output's address beside the total.
+      if (i === 0 || !native || String(o.amount) !== PP_REGISTRY_AMOUNT || canonOutputs.includes(PP_REGISTRY_ADDRESS)) {
+        return { success: false, error: `outputs[${i}]: the PandaPools registry address takes one output of exactly ${PP_REGISTRY_AMOUNT} MINIMA, and not the first output`, errorCode: 'INVALID_REQUEST' };
+      }
+      canonOutputs.push(reg);
+      continue;
+    }
     const a = canonicalAddress(plan.outputs[i].address);
     if (!a) return { success: false, error: `outputs[${i}].address must be a 32-byte address (Mx… or 0x + 64 hex characters)`, errorCode: 'INVALID_REQUEST' };
     canonOutputs.push(a);
@@ -224,11 +280,32 @@ export async function executeDAppComplexTransaction(
     return false;
   };
   const countsAsWallet = (_inp: any, i: number) => walletAddressesHex.includes(inputAddresses[i]) || unlockedByWallet(scripts[i]);
+  // PandaPools fork: adding to a pool the wallet owns. The pool's coins count as the wallet's (above), so
+  // without this the whole reserve would count as spent. A pool coin that goes back to the same pool, at
+  // the same position and in the same token, is credited — but never more than that coin held, so what is
+  // ADDED to the pool still counts in full. Only for a script that is exactly a PandaPools pool, whose owner
+  // key is this wallet's and whose payout address is this wallet's: that script never reads coin state, so
+  // a coin put back at its address is under the same control as before.
+  const sameToken = (a: any, b: any) => String(a || '0x00').toLowerCase() === String(b || '0x00').toLowerCase();
+  const backToOwnPool: Array<{ amount: string; tokenId?: string }> = [];
+  for (let i = 0; i < bp.inputs.length; i++) {
+    if (walletAddressesHex.includes(inputAddresses[i])) continue;
+    const owner = pandaPoolOwner(scripts[i]);
+    if (!owner || !isWalletKey(owner.opk.slice(2)) || !walletAddressesHex.includes('0x' + owner.oadr.slice(2).toLowerCase())) continue;
+    const out = plan.outputs[i];
+    if (!out || canonOutputs[i] !== inputAddresses[i] || !sameToken(out.tokenId, bp.inputs[i].tokenId)) continue;
+    // A reserve that carries state is not read as a reserve by PandaPools clients: no credit for it.
+    if ((out as any).storeState === true || (out as any).state !== undefined) continue;
+    const short = computeWalletOutflow([{ amount: String(bp.inputs[i].amount), tokenId: '0x00' }], [{ amount: String(out.amount), tokenId: '0x00' }]);
+    if (!short.ok || !short.totals || short.totals.length !== 1) continue;
+    const covered = /^0(\.0+)?$/.test(short.totals[0].amount);          // the output is at least the coin
+    backToOwnPool.push({ amount: covered ? String(bp.inputs[i].amount) : String(out.amount), tokenId: bp.inputs[i].tokenId });
+  }
   const outflowResult = computeWalletOutflow(
     bp.inputs
       .filter((inp: any, i: number) => countsAsWallet(inp, i))
       .map((inp: any) => ({ amount: String(inp.amount), tokenId: inp.tokenId })),
-    plan.outputs.filter((_o, i) => walletAddressesHex.includes(canonOutputs[i])),
+    [...plan.outputs.filter((_o, i) => walletAddressesHex.includes(canonOutputs[i])), ...backToOwnPool],
   );
   if (!outflowResult.ok || !outflowResult.totals) {
     return { success: false, error: outflowResult.error || 'Invalid input amounts', errorCode: 'INVALID_REQUEST' };
