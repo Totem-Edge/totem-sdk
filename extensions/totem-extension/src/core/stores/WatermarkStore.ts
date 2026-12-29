@@ -37,6 +37,13 @@ export interface WotsIndices {
 }
 
 export interface AddressWatermark {
+  /** Set by restoreFromServer on an address the server reports as fully passed AND on which this install
+   *  had done nothing at all. Nothing is ever handed out locally on such an address, so a server-leased
+   *  position there cannot be in use locally. */
+  restored?: boolean;
+  /** The highest count the server has reported for this address (flattened l1*64+l2). Every position
+   *  below it may have been signed with by an earlier install: never handed out, never given back. */
+  serverFloor?: number;
   next_l1: number;
   next_l2: number;
   usedIndices: Array<[number, number]>;
@@ -72,8 +79,12 @@ export class WatermarkStore {
   private _legacyDetected = false;
 
   async load(): Promise<WatermarkState | null> {
+    // The state in memory is the truth once loaded. Re-reading storage here could replace it with an older
+    // copy while a claim or reservation is being written, and hand the same position out twice.
+    if (this.state) return this.state;
     try {
       const result = await chrome.storage.local.getTyped(STORAGE_KEY);
+      if (this.state) return this.state;
       if (result[STORAGE_KEY]) {
         const stored = result[STORAGE_KEY];
 
@@ -346,6 +357,18 @@ export class WatermarkStore {
       return null;
     }
 
+    // Never hand out a fresh slot that is already recorded as used (it may have been signed through a
+    // server lease): step past it.
+    while (addrWm.next_l1 < 64 && addrWm.usedIndices.some(([u1, u2]) => u1 === addrWm.next_l1 && u2 === addrWm.next_l2)) {
+      const skip = this.calculateNextPerAddressIndices({ l1: addrWm.next_l1, l2: addrWm.next_l2 });
+      addrWm.next_l1 = skip.l1;
+      addrWm.next_l2 = skip.l2;
+    }
+    if (this.isAddressExhausted(addressIndex)) {
+      await this.save(this.state);
+      return null;
+    }
+
     const indices: SigningIndices = {
       addressIndex,
       l1: addrWm.next_l1,
@@ -382,6 +405,10 @@ export class WatermarkStore {
     if (alreadyUsed) {
       return;
     }
+    // Below the server's count: an earlier install may have used it. It is not given back.
+    if (this.flattenPerAddressIndex(l1, l2) < (addrWm.serverFloor ?? 0)) {
+      return;
+    }
 
     const released = Array.isArray(addrWm.releasedIndices)
       ? addrWm.releasedIndices
@@ -412,11 +439,84 @@ export class WatermarkStore {
 
     const addrWm = this.getOrCreateAddressWatermark(indices.addressIndex);
     const nextIndices = this.calculateNextPerAddressIndices({ l1: indices.l1, l2: indices.l2 });
-    
+
+    // The watermark only ever moves forward. Moving it back would hand out one-time keys again.
+    if (this.flattenPerAddressIndex(nextIndices.l1, nextIndices.l2) <= this.flattenPerAddressIndex(addrWm.next_l1, addrWm.next_l2)) {
+      return;
+    }
     addrWm.next_l1 = nextIndices.l1;
     addrWm.next_l2 = nextIndices.l2;
 
     await this.save(this.state);
+  }
+
+  /**
+   * Claim a position that someone else chose (a server lease) BEFORE it signs.
+   * Refuses a position this wallet has already used, or one below the local watermark that is not in the
+   * released pool (it was handed out locally and may be signing right now). On success the position is
+   * stored as used and the watermark is moved past it, durably, so that a crash after this point can only
+   * waste the position, never reuse it. Call inside the signing lock.
+   */
+  async claimLeasedPosition(indices: SigningIndices): Promise<void> {
+    if (!this.state) {
+      await this.load();
+    }
+    if (!this.state) {
+      throw new Error('Watermark not initialized');
+    }
+    if (this._legacyDetected) {
+      throw new Error('Signing blocked: legacy watermark format requires migration');
+    }
+    const { addressIndex, l1, l2 } = indices;
+    const whole = (n: number, max: number) => Number.isInteger(n) && n >= 0 && n < max;
+    if (!whole(addressIndex, 64) || !whole(l1, 64) || !whole(l2, 64)) {
+      throw new Error('Signing position is out of range');
+    }
+    const addrWm = this.getOrCreateAddressWatermark(addressIndex);
+    if (addrWm.usedIndices.some(([u1, u2]) => u1 === l1 && u2 === l2)) {
+      throw new Error(`One-time key position already used: address=${addressIndex} l1=${l1} l2=${l2}`);
+    }
+    const released = Array.isArray(addrWm.releasedIndices) ? addrWm.releasedIndices : [];
+    const wasReleased = released.some(([r1, r2]) => r1 === l1 && r2 === l2);
+    const below = this.flattenPerAddressIndex(l1, l2) < this.flattenPerAddressIndex(addrWm.next_l1, addrWm.next_l2);
+    const restoredPast = addrWm.restored === true && addrWm.next_l1 >= 64;
+    if (below && !wasReleased && !restoredPast) {
+      throw new Error(`One-time key position is behind this wallet's own count and may be in use: address=${addressIndex} l1=${l1} l2=${l2}`);
+    }
+    addrWm.usedIndices.push([l1, l2]);
+    if (wasReleased) {
+      addrWm.releasedIndices = released.filter(([r1, r2]) => !(r1 === l1 && r2 === l2));
+    }
+    if (!below) {
+      const next = this.calculateNextPerAddressIndices({ l1, l2 });
+      addrWm.next_l1 = next.l1;
+      addrWm.next_l2 = next.l2;
+    }
+    await this.save(this.state);
+  }
+
+  /** True when the position is below the count the server has reported for its address. Synchronous, so
+   *  it can sit directly in front of a signature with nothing able to run in between. */
+  isBelowServerFloor(indices: SigningIndices): boolean {
+    const aw = this.state?.addresses[indices.addressIndex];
+    return !!aw && this.flattenPerAddressIndex(indices.l1, indices.l2) < (aw.serverFloor ?? 0);
+  }
+
+  /**
+   * Last check before a locally reserved position signs. A restore from the server may have landed while
+   * the approval popup was open; a position below the server's count, or one recorded as used meanwhile,
+   * must not sign. Call inside the signing lock, immediately before signing.
+   */
+  async assertReservationUsable(indices: SigningIndices): Promise<void> {
+    if (!this.state) await this.load();
+    if (!this.state || this._legacyDetected) throw new Error('Not signed: signing positions are not available');
+    const addrWm = this.getOrCreateAddressWatermark(indices.addressIndex);
+    if (this.flattenPerAddressIndex(indices.l1, indices.l2) < (addrWm.serverFloor ?? 0)) {
+      throw new Error('Not signed: this signing position was overtaken by the server\'s count. Try again.');
+    }
+    if (addrWm.usedIndices.some(([u1, u2]) => u1 === indices.l1 && u2 === indices.l2)) {
+      throw new Error('Not signed: this signing position is already used. Try again.');
+    }
   }
 
   private calculateNextPerAddressIndices(current: PerAddressIndices): PerAddressIndices {
@@ -557,25 +657,41 @@ export class WatermarkStore {
    *   - Addresses l1+1 … 63 → untouched: next_l1=0, next_l2=0
    */
   async restoreFromServer(l1: number, l2: number, l3: number): Promise<WatermarkState> {
-    const restoredState: WatermarkState = {
-      version: 2,
-      addresses: {},
-      lastSyncTimestamp: Date.now()
-    };
-
+    // Merge, never overwrite: positions already recorded as used here are kept, and a count is only ever
+    // moved forward. The existing state object is changed in place, so a save already under way writes
+    // the merged result and not an older copy.
+    if (!this.state) { try { await this.load(); } catch { /* start empty */ } }
+    if (this._legacyDetected) {
+      throw new Error('WatermarkStore: legacy format detected; a restore would overwrite it. Migrate first.');
+    }
+    const restoredState: WatermarkState = this.state || { version: 2, addresses: {} };
+    restoredState.lastSyncTimestamp = Date.now();
     for (let i = 0; i < 64; i++) {
-      if (i < l1) {
-        restoredState.addresses[i] = { next_l1: 64, next_l2: 0, usedIndices: [] };
-      } else if (i === l1) {
-        restoredState.addresses[i] = { next_l1: l2, next_l2: l3, usedIndices: [] };
-      } else {
-        restoredState.addresses[i] = { next_l1: 0, next_l2: 0, usedIndices: [] };
+      const want = i < l1 ? { next_l1: 64, next_l2: 0 } : i === l1 ? { next_l1: l2, next_l2: l3 } : { next_l1: 0, next_l2: 0 };
+      const have = restoredState.addresses[i];
+      // Untouched here: no count, nothing used, nothing released — so nothing can be in flight on it.
+      const untouched = !have || (have.next_l1 === 0 && have.next_l2 === 0 && have.usedIndices.length === 0 &&
+        (!have.releasedIndices || have.releasedIndices.length === 0));
+      if (!have) {
+        restoredState.addresses[i] = { ...want, usedIndices: [] };
+      } else if (this.flattenPerAddressIndex(want.next_l1, want.next_l2) > this.flattenPerAddressIndex(have.next_l1, have.next_l2)) {
+        have.next_l1 = want.next_l1;
+        have.next_l2 = want.next_l2;
       }
+      // A slot given back locally that is below the server's count may have been signed with by an
+      // earlier install, so it must not be handed out again — whether or not the count moved. The floor is
+      // kept, so the same holds for a slot that is given back, or about to sign, after this restore.
+      const entry = restoredState.addresses[i];
+      entry.serverFloor = Math.max(entry.serverFloor ?? 0, this.flattenPerAddressIndex(want.next_l1, want.next_l2));
+      if (have && have.releasedIndices) {
+        const floor = entry.serverFloor;
+        have.releasedIndices = have.releasedIndices.filter(([r1, r2]) => this.flattenPerAddressIndex(r1, r2) >= floor);
+      }
+      if (i < l1 && untouched) restoredState.addresses[i].restored = true;
     }
 
-    this.state = null;
-    await chrome.storage.local.set({ [STORAGE_KEY]: restoredState });
     this.state = restoredState;
+    await chrome.storage.local.set({ [STORAGE_KEY]: restoredState });
 
     console.log(`[WatermarkStore] Restored from server watermark (l1=${l1}, l2=${l2}, l3=${l3})`);
     return restoredState;

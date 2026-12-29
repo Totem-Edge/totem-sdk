@@ -23,6 +23,7 @@ import {
   type MinimaCoin,
   type MinimaTransaction,
   type StateVariable,
+  type RawStateVariable,
 } from '@totemsdk/core';
 import {
   deduplicateScriptDescriptors,
@@ -84,9 +85,9 @@ function addressBytes(address: string): Uint8Array {
   const clean = hex.replace(/^0x/i, '');
   if (clean.length % 2 !== 0) throw new Error(`Invalid address hex: ${address}`);
   const bytes = hexToBytes(clean);
-  const padded = new Uint8Array(32);
-  padded.set(bytes.slice(0, 32));
-  return padded;
+  // Never pad or cut: a shorter or longer value is a different address from the one that was shown and checked.
+  if (bytes.length !== 32) throw new Error(`Address must be exactly 32 bytes: ${address}`);
+  return bytes;
 }
 
 function tokenIdBytes(tokenId?: string): Uint8Array {
@@ -101,6 +102,113 @@ function hex0x(bytes: Uint8Array): string {
 
 function stateValueToVariable(sv: StateValue): StateVariable {
   return { port: sv.port, value: sv.value, type: sv.type };
+}
+
+
+/**
+ * Byte-exact fields of the Coin at the head of a serialized CoinProof (the
+ * `coinexport` payload: Coin || MMRProof).
+ *
+ * A node compares a transaction input with the Coin inside its CoinProof, and a
+ * token coin must carry its Token details: KISS VM reads token amounts through
+ * the token scale (GETINAMT / GETOUTAMT / VERIFYOUT) and the node rejects a
+ * token coin that has none. Building inputs from the caller's decimal fields
+ * with `token: null` therefore produced transactions that could never spend
+ * or create a token coin. The slices here are copied verbatim from the proof
+ * that goes into the witness, so the input is the same coin by construction.
+ */
+interface ProofCoinFields {
+  coinId: Uint8Array;
+  address: Uint8Array;
+  rawAmountBytes: Uint8Array;
+  tokenId: Uint8Array;
+  storeState: boolean;
+  rawMmrEntryBytes: Uint8Array;
+  mmrEntryNumber: bigint;
+  spent: boolean;
+  rawBlockCreatedBytes: Uint8Array;
+  state: RawStateVariable[];
+  rawTokenData?: Uint8Array;
+}
+
+const STATE_HEX = 1, STATE_NUMBER = 2, STATE_STRING = 4, STATE_BOOL = 8;
+
+function coinFieldsFromProof(proofHex: string): ProofCoinFields {
+  const data = hexToBytes(proofHex.replace(/^0x/i, ''));
+  let o = 0;
+  const need = (n: number) => {
+    if (n < 0 || o + n > data.length) throw new Error('CoinProof: unexpected end of data');
+  };
+  const u32 = () => {
+    need(4);
+    const v = ((data[o] << 24) | (data[o + 1] << 16) | (data[o + 2] << 8) | data[o + 3]) >>> 0;
+    o += 4;
+    return v;
+  };
+  const miniData = () => { const n = u32(); need(n); const b = data.slice(o, o + n); o += n; return b; };
+  const skipMiniData = () => { const n = u32(); need(n); o += n; };
+  const miniNumberRaw = () => { need(2); const n = 2 + data[o + 1]; need(n); const b = data.slice(o, o + n); o += n; return b; };
+  const byte = () => { need(1); return data[o++]; };
+  const toBig = (b: Uint8Array) => { let v = 0n; for (const x of b) v = (v << 8n) | BigInt(x); return v; };
+
+  const coinId = miniData();
+  const address = miniData();
+  const rawAmountBytes = miniNumberRaw();
+  const tokenId = miniData();
+  const storeState = byte() === 1;
+  const mmrStart = o;
+  miniNumberRaw();
+  const mmrEntryNumber = toBig(miniData());
+  const rawMmrEntryBytes = data.slice(mmrStart, o);
+  const spent = byte() === 1;
+  const rawBlockCreatedBytes = miniNumberRaw();
+
+  const stateCount = Number(toBig(miniNumberRaw().slice(2)));
+  if (stateCount > 256) throw new Error('CoinProof: implausible state count');
+  const state: RawStateVariable[] = [];
+  for (let i = 0; i < stateCount; i++) {
+    const port = byte();
+    const type = byte();
+    const start = o;
+    if (type === STATE_HEX || type === STATE_STRING) skipMiniData();
+    else if (type === STATE_NUMBER) miniNumberRaw();
+    else if (type === STATE_BOOL) byte();
+    else throw new Error('CoinProof: unknown state variable type ' + type);
+    state.push({ port, type, rawData: data.slice(start, o) } as RawStateVariable);
+  }
+
+  let rawTokenData: Uint8Array | undefined;
+  if (byte() === 1) {
+    const start = o;
+    skipMiniData();   // token coinid
+    skipMiniData();   // token script
+    miniNumberRaw();  // scale
+    miniNumberRaw();  // total amount
+    skipMiniData();   // name
+    miniNumberRaw();  // created
+    rawTokenData = data.slice(start, o);
+  }
+  return { coinId, address, rawAmountBytes, tokenId, storeState, rawMmrEntryBytes, mmrEntryNumber, spent, rawBlockCreatedBytes, state, rawTokenData };
+}
+
+/** Exact comparison of a declared decimal amount with a serialized MiniNumber (scale byte, length byte, unscaled big-endian). */
+function amountEqualsMiniNumber(declared: string, raw: Uint8Array): boolean {
+  if (typeof declared !== 'string' || !/^\d+(?:\.\d+)?$/.test(declared)) return false;
+  const [w, fr = ''] = declared.split('.');
+  let dUnits = BigInt(w + fr), dScale = fr.length;
+  let pUnits = 0n;
+  for (let i = 2; i < raw.length; i++) pUnits = (pUnits << 8n) | BigInt(raw[i]);
+  let pScale = raw[0];
+  if (pScale > 127) return false; // negative scale is never produced for coin amounts
+  if (dScale < pScale) { dUnits *= 10n ** BigInt(pScale - dScale); dScale = pScale; }
+  else if (pScale < dScale) { pUnits *= 10n ** BigInt(dScale - pScale); }
+  return dUnits === pUnits;
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
 }
 
 /**
@@ -148,7 +256,37 @@ export function buildTransaction(params: EnhancedBuildParams): EnhancedBuildResu
     }
   }
 
-  const inputCoins: MinimaCoin[] = inputs.map((input) => ({
+  // Token details per token id, taken from the input CoinProofs (see coinFieldsFromProof).
+  const tokenDataById = new Map<string, Uint8Array>();
+
+  const inputCoins: MinimaCoin[] = inputs.map((input) => {
+    if (input.coinProofHex) {
+      const p = coinFieldsFromProof(input.coinProofHex);
+      const wantId = hexToBytes(input.coinId.replace(/^0x/i, ''));
+      if (!sameBytes(p.coinId, wantId)) throw new Error('CoinProof does not match input coin ' + input.coinId);
+      if (!sameBytes(p.address, addressBytes(input.address))) throw new Error('CoinProof address does not match input ' + input.coinId);
+      if (!sameBytes(p.tokenId, tokenIdBytes(input.tokenId))) throw new Error('CoinProof token does not match input ' + input.coinId);
+      // The wallet's spending-limit check trusts the declared amounts, so they must be the coin's real amounts.
+      if (!amountEqualsMiniNumber(String(input.amount), p.rawAmountBytes)) throw new Error('CoinProof amount does not match input ' + input.coinId);
+      if (p.rawTokenData) tokenDataById.set(hex0x(p.tokenId), p.rawTokenData);
+      return {
+        coinId: p.coinId,
+        address: p.address,
+        amount: input.amount || '0',
+        tokenId: p.tokenId,
+        token: null,
+        storeState: p.storeState,
+        state: p.state,
+        mmrEntryNumber: p.mmrEntryNumber,
+        spent: p.spent,
+        created: 0n,
+        rawAmountBytes: p.rawAmountBytes,
+        rawMmrEntryBytes: p.rawMmrEntryBytes,
+        rawBlockCreatedBytes: p.rawBlockCreatedBytes,
+        rawTokenData: p.rawTokenData,
+      };
+    }
+    return {
     coinId: (() => {
       const clean = input.coinId.replace(/^0x/i, '');
       const bytes = hexToBytes(clean);
@@ -165,7 +303,19 @@ export function buildTransaction(params: EnhancedBuildParams): EnhancedBuildResu
     mmrEntryNumber: 0n,
     spent: false,
     created: 0n,
-  }));
+    };
+  });
+
+  // With proofs attached this is a real spend: a token output with no token details can never be valid.
+  if (inputs.some((i) => i.coinProofHex)) {
+    for (const output of outputs) {
+      const id = tokenIdBytes(output.tokenId);
+      const native = id.length === 1 && id[0] === 0x00;
+      if (!native && !tokenDataById.has(hex0x(id))) {
+        throw new Error('No input CoinProof carries token details for output token ' + hex0x(id));
+      }
+    }
+  }
 
   const outputCoins: MinimaCoin[] = outputs.map((output) => ({
     coinId: ZERO_HASH,
@@ -173,6 +323,7 @@ export function buildTransaction(params: EnhancedBuildParams): EnhancedBuildResu
     amount: output.amount || '0',
     tokenId: tokenIdBytes(output.tokenId),
     token: null,
+    rawTokenData: tokenDataById.get(hex0x(tokenIdBytes(output.tokenId))),
     storeState: output.storeState || false,
     state: (output.state ?? []).map(stateValueToVariable),
     mmrEntryNumber: 0n,
