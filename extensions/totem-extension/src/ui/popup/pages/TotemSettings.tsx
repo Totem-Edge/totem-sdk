@@ -10,6 +10,7 @@ import { DesignerConfigManager, type DesignerMode } from '../../../config/Design
 import { isDesignerMode } from '../../../config/constants';
 import { AUTO_LOCK_OPTIONS_MINUTES, DEFAULT_AUTO_LOCK_MINUTES } from '../../../constants';
 import { formatLockMinutes, shortLockLabel } from '../../../core/autoLock';
+import { KF_STORAGE_KEY, readGrants, type KeepFreshGrant } from '../../../core/dapp/keepFresh';
 import { axiaRpcClient } from '../../../core/api/AxiaRpcClient';
 import { getApiBase, getProjectId } from '../../../core/api/base';
 import type { ChainProviderMode } from '@totemsdk/chain-provider';
@@ -406,6 +407,23 @@ export function TotemSettings({ onAccountsUpdated }: TotemSettingsProps = {}) {
       }} />
     );
   }
+
+  // PandaPools fork: standing keep-fresh approvals, listed here so they can always be cancelled.
+  const [kfGrants, setKfGrants] = useState<KeepFreshGrant[]>([]);
+  useEffect(() => {
+    if (!chrome?.storage?.local) return;
+    const load = () => chrome.storage.local.get(KF_STORAGE_KEY, (r) => setKfGrants(readGrants(r?.[KF_STORAGE_KEY], Date.now())));
+    load();
+    const onChange = (changes: { [key: string]: chrome.storage.StorageChange }, area: string) => { if (area === 'local' && KF_STORAGE_KEY in changes) load(); };
+    chrome.storage.onChanged.addListener(onChange);
+    return () => chrome.storage.onChanged.removeListener(onChange);
+  }, []);
+  const handleCancelKeepFresh = (g: KeepFreshGrant) => {
+    // Done by the background, in the same queue as its signing decisions, so a cancel is never written over.
+    chrome.runtime.sendMessage({ method: 'wallet:keepFreshCancel', params: [g.origin, g.pool] })
+      .then((r) => { if (r?.ok !== true) alert('The approval could not be cancelled. Lock the wallet to stop it, then try again.'); })
+      .catch(() => alert('The approval could not be cancelled. Lock the wallet to stop it, then try again.'));
+  };
 
   const handleToggleAutoLock = () => {
     const newValue = !autoLockEnabled;
@@ -1259,6 +1277,34 @@ export function TotemSettings({ onAccountsUpdated }: TotemSettingsProps = {}) {
               ))}
             </div>
           )}
+
+          {/* PandaPools fork: standing keep-fresh approvals */}
+          <div style={{ padding: 'var(--space-2)', background: 'var(--bg-base)' }}>
+            <Typography variant="caption" bold uppercase style={{ fontSize: 'var(--text-xs)' }}>
+              Keep-fresh approvals
+            </Typography>
+            {kfGrants.length === 0 && (
+              <Typography variant="caption" style={{ display: 'block', opacity: 0.7, fontSize: 'var(--text-2xs)' }}>
+                None. No site can keep a pool fresh without asking you.
+              </Typography>
+            )}
+            {kfGrants.map((g) => (
+              <div key={g.origin + g.pool} style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px solid var(--border-subtle)' }}>
+                <Typography variant="caption" style={{ display: 'block', fontSize: 'var(--text-2xs)', wordBreak: 'break-all', fontFamily: 'var(--font-mono)' }}>
+                  Pool {g.pool}
+                </Typography>
+                <Typography variant="caption" style={{ display: 'block', opacity: 0.7, fontSize: 'var(--text-2xs)', wordBreak: 'break-all' }}>
+                  {g.origin} · {g.until === 0 ? 'until cancelled' : 'until ' + new Date(g.until).toLocaleString()} · used {g.count} time{g.count === 1 ? '' : 's'}
+                </Typography>
+                <button
+                  onClick={() => handleCancelKeepFresh(g)}
+                  style={{ marginTop: '6px', padding: '6px 10px', background: 'transparent', color: 'var(--text-primary)', border: '1px solid var(--border-subtle)', fontFamily: 'var(--font-mono)', fontSize: '11px', fontWeight: 700, cursor: 'pointer' }}
+                >
+                  CANCEL
+                </button>
+              </div>
+            ))}
+          </div>
 
           {/* Biometric Auth Toggle */}
           <div style={{

@@ -261,6 +261,24 @@ export async function sendComplex(
   buildParams: any,
   detectedIntent?: string,
 ): Promise<ComplexSendResult> {
+  // PandaPools fork: the error says, by where it happened and never by its wording, whether the transaction
+  // can have reached the network. Before the hand-over: "Not sent: …" (it cannot go through later).
+  // From the hand-over on: "While posting: …" (unknown), so text from a server can never read as "Not sent".
+  const stage = { handedOver: false };
+  try {
+    return await sendComplexStaged(buildParams, detectedIntent, stage);
+  } catch (e: any) {
+    const m = String(e?.message || e);
+    if (stage.handedOver) throw new Error('While posting: ' + m);
+    throw new Error(m.startsWith('Not sent: ') ? m : 'Not sent: ' + m);
+  }
+}
+
+async function sendComplexStaged(
+  buildParams: any,
+  detectedIntent: string | undefined,
+  stage: { handedOver: boolean },
+): Promise<ComplexSendResult> {
   const params = toEnhancedParams(buildParams);
   const addressIndex = ownedAddressIndexFor(params.inputs);
 
@@ -311,15 +329,19 @@ export async function sendComplex(
   }
   await recordWatermarkMirror(true).catch(() => {});
 
+  // PandaPools fork: a failure from here up to the hand-over to the network is reported as "Not sent":
+  // the transaction never left this wallet, so the caller need not treat its outcome as unknown.
+  let built: ReturnType<typeof buildEnhancedTransaction>, signed: any, txnImportHex: string, importId: string;
+  try {
   const proofs = await TransactionService.fetchCoinProofs(
     prepared.leaseToken,
     params.inputs.map((i) => i.coinId),
   );
   attachProofs(params, proofs);
 
-  const built = buildEnhancedTransaction(params);
+  built = buildEnhancedTransaction(params);
 
-  const signed = await walletManager.signTransactionPerAddress({
+  signed = await walletManager.signTransactionPerAddress({
     addressIndex: prepared.addressIndex,
     l1: prepared.l1,
     l2: prepared.l2,
@@ -340,7 +362,7 @@ export async function sendComplex(
     rootPublicKey: signed.witnessBundle.rootPublicKey,
   };
 
-  const importId = `totem-${prepared.leaseId || Date.now()}`;
+  importId = `totem-${prepared.leaseId || Date.now()}`;
   const txnImportBytes = serializeEnhancedForTxnImport(
     built.transaction,
     importId,
@@ -350,8 +372,12 @@ export async function sendComplex(
     built.extraScripts,
     externalSignaturesFrom(params),
   );
-  const txnImportHex = toHex(txnImportBytes);
+  txnImportHex = toHex(txnImportBytes);
+  } catch (e: any) {
+    throw new Error('Not sent: ' + String(e?.message || e));
+  }
 
+  stage.handedOver = true;
   const finalized = await walletManager.finalizeTransaction({
     leaseToken: prepared.leaseToken,
     signedHex: txnImportHex,

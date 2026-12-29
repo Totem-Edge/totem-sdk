@@ -9,6 +9,8 @@
 import '../core/storage/typedStorage'; // runtime chrome.storage.*.getTyped (must run before storage reads)
 import { walletManager } from '../core/wallet';
 import { AutoLockController, AUTO_LOCK_ALARM } from '../core/autoLock';
+import { KF_STORAGE_KEY, readGrants, type KeepFreshGrant } from '../core/dapp/keepFresh';
+import { withKeepFreshQueue } from '../core/dapp/complexSendService';
 import { initializeBootstrap } from '../core/config/bootstrap';
 import { performStartupRecovery, saveRecoveryStatus } from '../core/recovery/startup';
 import { leaseMonitor } from '../core/monitoring/lease';
@@ -306,6 +308,8 @@ interface TxApprovalParams {
   mode?: 'build' | 'submit' | 'broadcast';
   /** All outputs (RFC-005 #10), so multi-output transactions are shown in full. */
   outputs?: Array<{ address: string; amount: string; tokenId?: string }>;
+  /** PandaPools fork: the wallet's own words for a standing keep-fresh approval asked with this transaction. */
+  standing?: string;
   /** Token metadata (name/image/description/traits) for a tokencreate approval. */
   metadata?: Record<string, unknown>;
   /** Supply details for a tokencreate approval. */
@@ -593,6 +597,18 @@ const autoLock = new AutoLockController({
 });
 
 /** True only for the wallet's own windows (popup, approval windows), never for a web page. */
+/** PandaPools fork: the standing keep-fresh approvals still in force. */
+async function keepFreshGrants(): Promise<KeepFreshGrant[]> {
+  return readGrants((await chrome.storage.local.get(KF_STORAGE_KEY))[KF_STORAGE_KEY], Date.now());
+}
+/** Remove approvals, in the same queue as the signing decisions so a removal can never be written over. */
+function dropKeepFresh(gone: (g: KeepFreshGrant) => boolean): Promise<void> {
+  return withKeepFreshQueue(async () => {
+    const all = await keepFreshGrants();
+    await chrome.storage.local.set({ [KF_STORAGE_KEY]: all.filter((g) => !gone(g)) });
+  });
+}
+
 function isWalletPage(sender: chrome.runtime.MessageSender): boolean {
   return typeof sender?.url === 'string' && sender.url.startsWith(chrome.runtime.getURL(''));
 }
@@ -653,6 +669,7 @@ async function showTransactionApprovalPopup(params: TxApprovalParams): Promise<b
     });
     if (metaKey) urlParams.set('metaKey', metaKey);
     if (params.tokenCreate) urlParams.set('tokenCreate', JSON.stringify(params.tokenCreate));
+    if (params.standing) urlParams.set('standing', params.standing);
     // RFC-005 #10: pass every output so the approval shows the full transaction,
     // not just the first output.
     if (params.outputs && params.outputs.length > 1) {
@@ -1903,7 +1920,16 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   return true; // Indicates async response
 });
 
+// PandaPools fork: the connected-site list is read once per worker start, before any request is answered.
+// (It used to be read only at install and browser start, so a restarted worker answered "Site not connected".)
+let sitesLoaded: Promise<void> | null = null;
+function ensureSitesLoaded(): Promise<void> {
+  if (!sitesLoaded) sitesLoaded = connectedSitesStore.initialize().catch(() => { sitesLoaded = null; });
+  return sitesLoaded;
+}
+
 async function handleMessage(request: any, sender: chrome.runtime.MessageSender) {
+  await ensureSitesLoaded();
   const { method, id, type } = request;
   let params = request.params;
   const messageType = type || method; // Support both 'type' and 'method' for compatibility
@@ -2230,6 +2256,15 @@ async function handleMessage(request: any, sender: chrome.runtime.MessageSender)
     case 'wallet:activity':
       // Handled by the first listener (wallet windows only); nothing more to do here.
       return { ok: true, result: true, id };
+
+    case 'wallet:keepFreshCancel': {
+      // Wallet windows only. Cancels one standing keep-fresh approval.
+      if (!isWalletPage(sender)) return { ok: false, error: 'Not allowed', id };
+      const [o, p] = Array.isArray(params) ? params : [];
+      if (typeof o !== 'string' || typeof p !== 'string') return { ok: false, error: 'Bad request', id };
+      try { await dropKeepFresh((g) => g.origin === o && g.pool === p); return { ok: true, result: true, id }; }
+      catch (error: any) { return { ok: false, error: error?.message || 'could not cancel', id }; }
+    }
 
     case 'wallet:lock':
       walletManager.lock();
@@ -4303,7 +4338,10 @@ async function handleMessage(request: any, sender: chrome.runtime.MessageSender)
         // SECURITY: derive trusted origin from browser-verified sender.tab.url,
         // NOT from params.origin which the dApp could spoof.
         let trustedOrigin: string | null = null;
-        if (sender?.tab?.url) {
+        if (isWalletPage(sender)) {
+          // PandaPools fork: the wallet's own Connected Sites page names the site to revoke (it has no site tab).
+          trustedOrigin = typeof (params as any)?.origin === 'string' && (params as any).origin ? (params as any).origin : null;
+        } else if (sender?.tab?.url) {
           try { trustedOrigin = new URL(sender.tab.url).origin; } catch { trustedOrigin = null; }
         }
         if (!trustedOrigin) {
@@ -4313,6 +4351,7 @@ async function handleMessage(request: any, sender: chrome.runtime.MessageSender)
         console.log('[TOTEM_REVOKE_TX_PERMISSION] Revoking permission from:', trustedOrigin);
 
         const success = await connectedSitesStore.revokeTransactionPermission(trustedOrigin);
+        await dropKeepFresh((g) => g.origin === trustedOrigin);      // a failure is reported, not hidden
         return { ok: true, result: { success }, id };
       } catch (error: any) {
         console.error('[TOTEM_REVOKE_TX_PERMISSION] Error:', error);
@@ -4603,7 +4642,16 @@ async function handleMessage(request: any, sender: chrome.runtime.MessageSender)
           return { ok: true, result: { success: false, error: 'Cannot determine caller origin', errorCode: 'INVALID_REQUEST' }, id };
         }
 
-        const unlocked = await ensureUnlocked('A dApp wants to query your coins');
+        // PandaPools fork: `quiet: true` never opens the unlock window (used by a page's unattended upkeep).
+        // A page that is not connected learns nothing about the lock from it.
+        const quiet = (params as any)?.quiet === true;
+        if (quiet) {
+          if (!connectedSitesStore.getSite(origin)) {
+            return { ok: true, result: { success: false, error: 'Site not connected. Call TOTEM_CONNECT first.', errorCode: 'SITE_NOT_CONNECTED' }, id };
+          }
+          autoLock.check();
+        }
+        const unlocked = quiet ? walletManager.getState().locked === false : await ensureUnlocked('A dApp wants to query your coins');
         if (!unlocked) {
           return { ok: true, result: { success: false, error: 'Wallet is locked', errorCode: 'WALLET_LOCKED' }, id };
         }
@@ -4616,7 +4664,10 @@ async function handleMessage(request: any, sender: chrome.runtime.MessageSender)
         }
         
         const txPerm = connectedSitesStore.getTransactionPermission(origin);
-        if (!txPerm || !txPerm.allowedIntents.includes('utxo_read')) {
+        // PandaPools fork: a standing keep-fresh approval for this site carries the coin reads it needs (its window says so).
+        const readByGrant = (!txPerm || !txPerm.allowedIntents.includes('utxo_read'))
+          && (await keepFreshGrants().catch(() => [] as KeepFreshGrant[])).some((g) => g.origin === origin);
+        if (!readByGrant && (!txPerm || !txPerm.allowedIntents.includes('utxo_read'))) {
           return {
             ok: true,
             result: {
@@ -4741,7 +4792,24 @@ async function handleMessage(request: any, sender: chrome.runtime.MessageSender)
           return { ok: true, result: { success: false, error: 'Origin is required', errorCode: 'INVALID_REQUEST' }, id };
         }
 
-        const unlocked = await ensureUnlocked('A dApp wants to send a transaction');
+        // PandaPools fork: an unattended keep-fresh never opens a window. If the wallet is locked it is
+        // refused here, quietly, and the page tells the owner the refresh is due.
+        const unattended = !!buildParams && typeof buildParams === 'object' && (buildParams as any).pandapools?.auto === true;
+        if (unattended) {
+          // The connected-site check comes first, so a page that is not connected learns nothing about the lock.
+          if (!connectedSitesStore.getSite(origin)) {
+            return { ok: true, result: { success: false, error: 'Site not connected. Call TOTEM_CONNECT first.', errorCode: 'SITE_NOT_CONNECTED' }, id };
+          }
+          autoLock.check();
+          if (walletManager.getState().locked !== false) {
+            return { ok: true, result: { success: false, error: 'Wallet is locked', errorCode: 'WALLET_LOCKED' }, id };
+          }
+          if ((params as any)?.custody !== undefined) {
+            return { ok: true, result: { success: false, error: 'An unattended keep-fresh takes no custody disclosure', errorCode: 'INVALID_REQUEST' }, id };
+          }
+        }
+
+        const unlocked = unattended ? true : await ensureUnlocked('A dApp wants to send a transaction');
         if (!unlocked) {
           return { ok: true, result: { success: false, error: 'Wallet is locked', errorCode: 'WALLET_LOCKED' }, id };
         }
@@ -4792,6 +4860,16 @@ async function handleMessage(request: any, sender: chrome.runtime.MessageSender)
           },
           recordTransactions: (o, transfers) => connectedSitesStore.recordTransactions(o, transfers),
           updateLastUsed: (o) => connectedSitesStore.updateLastUsed(o),
+          keepFresh: {
+            now: () => Date.now(),
+            list: async () => (await chrome.storage.local.get(KF_STORAGE_KEY))[KF_STORAGE_KEY],
+            save: (list: KeepFreshGrant[]) => chrome.storage.local.set({ [KF_STORAGE_KEY]: list }),
+            signaturesLeft: async (index: number) => {
+              await watermarkStore.initialize();
+              const c = watermarkStore.getAddressCapacity(index);
+              return c.total - c.used;
+            },
+          },
         });
         return { ok: true, result, id };
       } catch (error: any) {
@@ -5151,6 +5229,7 @@ async function handleMessage(request: any, sender: chrome.runtime.MessageSender)
         }
 
         const success = await connectedSitesStore.disconnectSite(reqOrigin);
+        await dropKeepFresh((g) => g.origin === reqOrigin);      // a failure is reported, not hidden
 
         if (success) {
           try {
@@ -5186,6 +5265,7 @@ async function handleMessage(request: any, sender: chrome.runtime.MessageSender)
         
         console.log('[DISCONNECT_SITE] Disconnecting:', origin);
         const success = await connectedSitesStore.disconnectSite(origin);
+        await dropKeepFresh((g) => g.origin === origin);      // a failure is reported, not hidden
         return { ok: true, result: { success }, id };
       } catch (error: any) {
         console.error('[DISCONNECT_SITE] Error:', error);
@@ -5197,6 +5277,7 @@ async function handleMessage(request: any, sender: chrome.runtime.MessageSender)
       try {
         console.log('[DISCONNECT_ALL_SITES] Disconnecting all sites');
         await connectedSitesStore.disconnectAll();
+        await dropKeepFresh(() => true);      // a failure is reported, not hidden
         return { ok: true, result: { success: true }, id };
       } catch (error: any) {
         console.error('[DISCONNECT_ALL_SITES] Error:', error);

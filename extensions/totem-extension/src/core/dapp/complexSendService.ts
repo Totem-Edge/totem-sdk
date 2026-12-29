@@ -14,6 +14,17 @@ import { hexToMx, mxToHex } from '../utils/minima-base32';
 import { buildDAppComplexTransactionPlan } from './complexTransactionPlan';
 import { computeWalletOutflow } from './tokenTotals';
 import { scriptAddress } from '@totemsdk/tx-builder';
+import { matchKeepFresh, readGrants, refusal, newGrant, periodDaysValid, standingText, type KeepFreshMatch, type KeepFreshGrant } from './keepFresh';
+
+// PandaPools fork: one unattended keep-fresh decision at a time, so two requests cannot both pass the
+// "not within four hours of the last one" check before either is written down.
+let keepFreshQueue: Promise<unknown> = Promise.resolve();
+/** Everything that reads-then-writes the stored approvals runs through here, one at a time (signing decisions, cancel, disconnect). */
+export function withKeepFreshQueue<T>(fn: () => Promise<T>): Promise<T> {
+  const turn = keepFreshQueue.then(fn, fn);
+  keepFreshQueue = turn.catch(() => undefined);
+  return turn;
+}
 
 export interface DAppComplexApprovalParams {
   origin: string;
@@ -23,6 +34,8 @@ export interface DAppComplexApprovalParams {
   intent: string;
   mode: 'build' | 'submit';
   outputs: Array<{ address: string; amount: string; tokenId?: string }>;
+  /** PandaPools fork: the wallet's own words for a standing keep-fresh approval asked with this transaction. */
+  standing?: string;
 }
 
 export interface DAppComplexTransactionDeps {
@@ -54,6 +67,15 @@ export interface DAppComplexTransactionDeps {
     transfers: Array<{ tokenId: string; amount: string }>,
   ): Promise<void>;
   updateLastUsed(origin: string): Promise<void>;
+  /** PandaPools fork: standing keep-fresh approvals (see keepFresh.ts). Absent = the feature is off. */
+  keepFresh?: {
+    now(): number;
+    /** The stored list exactly as read; it is validated here. */
+    list(): Promise<unknown>;
+    save(list: KeepFreshGrant[]): Promise<void>;
+    /** One-time signatures the address still has. */
+    signaturesLeft(addressIndex: number): Promise<number>;
+  };
 }
 
 function ensureMxAddr(addr: string): string {
@@ -195,15 +217,35 @@ export async function executeDAppComplexTransaction(
     canonOutputs.push(a);
   }
   // Execution uses exactly the addresses the checks below compared.
-  const executionBuildParams = {
+  const executionBuildParams: Record<string, any> = {
     ...bp,
     inputs: bp.inputs.map((inp: any, i: number) => ({ ...inp, address: canonInputs[i] })),
     outputs: plan.outputs.map((o, i) => ({ ...o, address: canonOutputs[i] })),
   };
 
+  delete executionBuildParams.pandapools;      // a request to this wallet, never part of the transaction
+
   const account = deps.getAccountByIndex(site.addressIndex);
   if (!account) {
     return { success: false, error: 'Connected account not found', errorCode: 'ACCOUNT_NOT_FOUND' };
+  }
+
+  // PandaPools fork: `pandapools: { auto: true }` asks for this to be signed under a standing keep-fresh
+  // approval, with no window, or refused; `pandapools: { keepFreshDays: n }` asks, with a window, for such
+  // an approval. Either way the transaction must be exactly the node app's refresh of the wallet's own pool.
+  let kf: KeepFreshMatch | null = null, kfAuto = false, kfDays: number | undefined;
+  if (bp.pandapools !== undefined) {
+    const pp = bp.pandapools;
+    const shape = !!deps.keepFresh && mode === 'submit' && !!pp && typeof pp === 'object' && !Array.isArray(pp)
+      && Object.keys(pp).every((k) => k === 'auto' || k === 'keepFreshDays')
+      && (pp.auto === undefined || pp.auto === true) && (pp.keepFreshDays === undefined || periodDaysValid(pp.keepFreshDays))
+      && (pp.auto === true) !== (pp.keepFreshDays !== undefined);
+    if (!shape) return { success: false, error: 'pandapools: not a keep-fresh request this wallet understands', errorCode: 'INVALID_REQUEST' };
+    kfAuto = pp.auto === true;
+    kfDays = pp.keepFreshDays;
+    const m = matchKeepFresh(bp, account.address, mxToHex);
+    if ('error' in m) return { success: false, error: 'Not a keep-fresh transaction: ' + m.error, errorCode: kfAuto ? 'APPROVAL_NEEDED' : 'INVALID_REQUEST' };
+    kf = m.ok;
   }
 
   const walletAddressesHex = deps.getAllWalletAddresses().map((a) => canonicalAddress(a) || normalizeAddrToHex(a));
@@ -324,8 +366,31 @@ export async function executeDAppComplexTransaction(
     : hasMAST ? 'contract_call'
     : 'complex_send';
 
+  // PandaPools fork: an unattended keep-fresh is decided here, after every general check above has passed.
+  // The standing approval is the permission for it, so the site's spending limits and the window are skipped.
+  let viaStanding = false;
+  if (kfAuto && kf && deps.keepFresh) {
+    const store = deps.keepFresh, match = kf;
+    const decide = async (): Promise<string | null> => {
+      // Nothing is awaited between reading the list and writing it back.
+      const left = await store.signaturesLeft(account.index);
+      const now = store.now();
+      const grants = readGrants(await store.list(), now);
+      const g = grants.find((x) => x.origin === origin && x.pool === match.pool);
+      const why = refusal(g, origin, match, now, left);
+      if (why) return why;
+      // Written down BEFORE anything is signed: a failed attempt still counts against the four hours.
+      await store.save(grants.map((x) => (x === g ? { ...x, lastAt: now, count: x.count + 1 } : x)));
+      return null;
+    };
+    let why: string | null;
+    try { why = await withKeepFreshQueue(decide); } catch (e: any) { why = 'the standing approval could not be read (' + String(e?.message || e) + ')'; }
+    if (why) return { success: false, error: 'Needs your approval: ' + why, errorCode: 'APPROVAL_NEEDED' };
+    viaStanding = true;
+  }
+
   const txPerm = deps.getTransactionPermission(origin);
-  if (!txPerm || (!txPerm.allowedIntents.includes('complex_send') && !txPerm.allowedIntents.includes(detectedIntent))) {
+  if (!viaStanding && (!txPerm || (!txPerm.allowedIntents.includes('complex_send') && !txPerm.allowedIntents.includes(detectedIntent)))) {
     return {
       success: false,
       error: `Permission required for "${detectedIntent}" transactions. Grant "complex_send" or "${detectedIntent}" intent.`,
@@ -338,7 +403,7 @@ export async function executeDAppComplexTransaction(
 
   // Per-token allowlist and spending limits apply to complex sends too.
   const complexIntents = Array.from(new Set(['complex_send', detectedIntent]));
-  for (const total of walletOutflow) {
+  for (const total of viaStanding ? [] : walletOutflow) {
     const permissionCheck = deps.canExecuteTransactionForIntents(
       origin,
       complexIntents,
@@ -371,6 +436,7 @@ export async function executeDAppComplexTransaction(
       amount: o.amount,
       tokenId: o.tokenId,
     })),
+    ...(kf && kfDays !== undefined ? { standing: standingText(kf, kfDays) } : {}),
   };
 
   console.log(`[TOTEM_SEND_COMPLEX] Showing approval popup (mode=${mode}):`, {
@@ -385,10 +451,24 @@ export async function executeDAppComplexTransaction(
     walletOutflow,
   });
 
-  const approved = await deps.showTransactionApprovalPopup(approvalDetails);
+  const approved = viaStanding ? true : await deps.showTransactionApprovalPopup(approvalDetails);
   if (!approved) {
     console.log('[TOTEM_SEND_COMPLEX] User rejected complex transaction');
     return { success: false, error: 'Transaction rejected by user', errorCode: 'USER_REJECTED' };
+  }
+
+  // PandaPools fork: the owner approved the window that named the standing approval: store it now.
+  let granted: KeepFreshGrant | null = null;
+  if (kf && kfDays !== undefined && deps.keepFresh) {
+    const store = deps.keepFresh, match = kf, days = kfDays;
+    const write = async () => {
+      if (!deps.getSite(origin)) throw new Error('the site was disconnected while the window was open');
+      const now = store.now();
+      const g = newGrant(origin, match, days, now);
+      await store.save([...readGrants(await store.list(), now).filter((x) => !(x.origin === origin && x.pool === match.pool)), g]);
+      return g;
+    };
+    try { granted = await withKeepFreshQueue(write); } catch { granted = null; }      // not stored: the page is told so below
   }
 
   if (mode === 'build') {
@@ -501,6 +581,14 @@ export async function executeDAppComplexTransaction(
     };
   }
 
+  // A last look, just before signing: an approval cancelled since the decision above is not used.
+  if (viaStanding && kf && deps.keepFresh) {
+    const store = deps.keepFresh, match = kf;
+    let still = false;
+    try { still = await withKeepFreshQueue(async () => readGrants(await store.list(), store.now()).some((x) => x.origin === origin && x.pool === match.pool)); } catch { still = false; }
+    if (!still) return { success: false, error: 'Needs your approval: the standing approval was cancelled', errorCode: 'APPROVAL_NEEDED' };
+  }
+
   console.log('[TOTEM_SEND_COMPLEX] User approved, building enhanced transaction...');
   const complexPerAddressPubkey = deps.getPerAddressPublicKey(account.index);
   const wotsSendResult = await deps.sendComplex(
@@ -513,11 +601,13 @@ export async function executeDAppComplexTransaction(
     return {
       success: false,
       error: wotsSendResult.error,
-      errorCode: 'BUILD_FAILED',
+      // NOT_SENT: it failed before anything was handed to the network, so it cannot go through later.
+      errorCode: String(wotsSendResult.error).startsWith('Not sent: ') ? 'NOT_SENT' : 'BUILD_FAILED',
+      ...(granted ? { keepFreshGranted: { pool: granted.pool, until: granted.until } } : {}),
     };
   }
 
-  await deps.recordTransactions(
+  if (!viaStanding) await deps.recordTransactions(
     origin,
     walletOutflow.map((total) => ({ tokenId: total.tokenId, amount: total.amount })),
   );
@@ -539,5 +629,8 @@ export async function executeDAppComplexTransaction(
     outputCount: bp.outputs.length,
     // PandaPools fork: lets the dApp show/audit which one-time key position was consumed.
     ...((wotsSendResult.result as any)?.wotsPosition ? { wotsPosition: (wotsSendResult.result as any).wotsPosition } : {}),
+    // PandaPools fork: how this was approved, so the page never has to guess what the wallet understood.
+    ...(viaStanding ? { keepFresh: 'standing' } : {}),
+    ...(granted ? { keepFreshGranted: { pool: granted.pool, until: granted.until } } : {}),
   } as any;
 }
