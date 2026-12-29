@@ -3,6 +3,8 @@
  * Handles WOTS signing flow: prepare → sign → finalize
  */
 
+import { watermarkStore } from '../stores/WatermarkStore';
+import { leaseStore } from '../stores/LeaseStore';
 import { getApiBase, getProjectId } from '../api/base';
 import { TxSignLogger, TxSendLogger } from './TxLogger';
 
@@ -316,6 +318,14 @@ export class TransactionService {
     // CRITICAL FIX (2026-02-05): Use setUses() + sign() to match Java's TreeKey.sign() exactly
     // This produces 3 proofs (Root → L1 → L2 → DATA) instead of 2
     // Java pattern: tk.setUses(uses) → tk.sign(zData) → tk.getUses()
+    // A position reserved by this wallet itself (own-node mode) must not sign once the server's count has
+    // overtaken it: a restore may have landed since it was reserved, and an earlier install may have used
+    // it. Server-leased positions are settled by claimLeasedPosition instead. No await from here to sign().
+    const reservedHere = leaseStore.getAll().some((l) => String(l.leaseId).startsWith('hawk-lease') && !!l.indices &&
+      l.indices.addressIndex === addressIndex && l.indices.l1 === l1 && l.indices.l2 === l2);
+    if (reservedHere && watermarkStore.isBelowServerFloor({ addressIndex, l1, l2 })) {
+      throw new Error('Not signed: this signing position was overtaken by the server\'s count. Try again.');
+    }
     perAddressTreeKey.setUses(uses);
     const treeSignature = perAddressTreeKey.sign(digestBytes);
     const newUses = perAddressTreeKey.getUses();
