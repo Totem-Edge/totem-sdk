@@ -33,6 +33,7 @@ import {
 } from '@totemsdk/core';
 import { parentChildSigCache } from './stores/ParentChildSigCache';
 import { mxToHex } from './utils/minima-base32';
+import { effectiveLockMinutes } from './autoLock';
 import { WalletInitEvent, WalletInitEventCallback, createInitEvent } from './wallet/events';
 import { WalletLogger } from './transaction/TxLogger';
 import {
@@ -277,10 +278,10 @@ export class WalletManager {
     const sessionData = await chrome.storage.session.getTyped(['lastActivity']);
     const lastActivity = sessionData?.lastActivity || 0;
     const storageResult = await chrome.storage.local.getTyped(['auto_lock_enabled', 'auto_lock_minutes']);
-    const autoLockEnabled = storageResult.auto_lock_enabled !== false;
-    const rawMinutes = Number(storageResult.auto_lock_minutes);
-    const autoLockMinutes = (rawMinutes > 0 && rawMinutes <= 60) ? rawMinutes : 30;
-    const LOCK_TIMEOUT_MS = autoLockMinutes * 60 * 1000;
+    // PandaPools fork: one rule for the lock time, shared with the running timer (core/autoLock.ts).
+    const autoLockMinutes = effectiveLockMinutes(storageResult.auto_lock_enabled, storageResult.auto_lock_minutes);
+    const autoLockEnabled = autoLockMinutes !== null;
+    const LOCK_TIMEOUT_MS = (autoLockMinutes ?? 0) * 60 * 1000;
     if (autoLockEnabled && lastActivity > 0 && (Date.now() - lastActivity) > LOCK_TIMEOUT_MS) {
       WalletLogger.info(' Auto-lock due to inactivity timeout');
       this.sessionExpired = true;
@@ -311,6 +312,19 @@ export class WalletManager {
     WalletLogger.info(' No active session - wallet is locked');
     this.state.sessionExpired = false;
     return 'locked';
+  }
+
+  /**
+   * PandaPools fork: lock because the auto-lock time passed. Same as lock(), but the session is
+   * marked as timed out so the popup asks for the password instead of looking unlocked.
+   */
+  lockForInactivity(): void {
+    this.lock();
+    this.sessionExpired = true;
+    this.state.sessionExpired = true;
+    try {
+      chrome.runtime.sendMessage({ method: 'wallet:sessionExpired' }).catch(() => undefined);
+    } catch { /* no wallet window is open */ }
   }
 
   /**
@@ -703,13 +717,14 @@ export class WalletManager {
           WalletLogger.info(`INVARIANT CHECK PASSED: All ${indicesToCheck.length} indices verified successfully`);
         }
         
+        // Store session seed (TreeKey and root public key are set in generateAllAddresses).
+        // PandaPools fork: set before the wallet is marked unlocked, so a lock that lands during
+        // the await below still finds and wipes it.
+        this.sessionSeed = seed;
         this.state.locked = false;
         this.state.lastActivity = Date.now();
         
         await chrome.storage.session.set({ lastActivity: Date.now() });
-        
-        // Store session seed (TreeKey and root public key are set in generateAllAddresses)
-        this.sessionSeed = seed;
         
         // Clear expired flag and mark session as active in session storage
         this.sessionExpired = false;

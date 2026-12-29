@@ -75,3 +75,43 @@ export function computeExactTokenTotals(
   }
   return { ok: true, totals };
 }
+
+/**
+ * PandaPools fork: what actually leaves the wallet in a complex transaction.
+ * Per token: (inputs owned by the wallet) minus (outputs paid back to the wallet), never below zero.
+ * Tokens the wallet does not spend are omitted. Coins owned by other parties (e.g. pool reserves)
+ * do not count. Declared input amounts are verified against the coin proofs when the transaction is built.
+ */
+export function computeWalletOutflow(
+  ownedInputs: Array<{ amount: string; tokenId?: string }>,
+  outputsToWallet: Array<{ amount: string; tokenId?: string }>
+): TokenTotalsResult {
+  const spent = new Map<string, ExactAmount>();
+  const written = new Map<string, string>(); // token id exactly as the request wrote it (limits are matched on it)
+  for (let i = 0; i < ownedInputs.length; i++) {
+    const a = parseExactAmount(ownedInputs[i].amount);
+    if (!a) return { ok: false, error: 'wallet-owned input amount must be a non-negative decimal string' };
+    const t = (ownedInputs[i].tokenId || '0x00').toLowerCase();
+    if (!written.has(t)) written.set(t, ownedInputs[i].tokenId || '0x00');
+    const e = spent.get(t);
+    spent.set(t, e ? addExactAmounts(e, a) : a);
+  }
+  const back = new Map<string, ExactAmount>();
+  for (const o of outputsToWallet) {
+    const a = parseExactAmount(o.amount);
+    if (!a) return { ok: false, error: 'output amount must be a non-negative decimal string' };
+    const t = (o.tokenId || '0x00').toLowerCase();
+    const e = back.get(t);
+    back.set(t, e ? addExactAmounts(e, a) : a);
+  }
+  const totals: DAppTokenTotal[] = [];
+  for (const [t, s] of spent.entries()) {
+    const b = back.get(t) || { units: 0n, scale: 0 };
+    const scale = Math.max(s.scale, b.scale);
+    const su = s.units * (10n ** BigInt(scale - s.scale));
+    const bu = b.units * (10n ** BigInt(scale - b.scale));
+    const net = su > bu ? su - bu : 0n;
+    totals.push({ tokenId: written.get(t) || t, amount: formatExactAmount({ units: net, scale }) });
+  }
+  return { ok: true, totals };
+}
