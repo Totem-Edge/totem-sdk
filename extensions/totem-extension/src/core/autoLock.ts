@@ -49,6 +49,14 @@ export function shortLockLabel(minutes: number): string {
   return `${minutes / 1440}d`;
 }
 
+/**
+ * How the popup's lock screen reads an answer to `wallet:getState`. Only an explicit
+ * `locked: false` shows the wallet; an error, a missing field or anything else counts as locked.
+ */
+export function gateStateFromResponse(response: any): 'locked' | 'unlocked' {
+  return response?.ok !== false && response?.result?.locked === false ? 'unlocked' : 'locked';
+}
+
 export interface AutoLockDeps {
   now(): number;
   isLocked(): boolean;

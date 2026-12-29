@@ -23,6 +23,7 @@ import { TotemTxDetail } from './pages/TotemTxDetail';
 // Import unlock modal components
 import { UnlockProvider, useUnlock } from './contexts/UnlockContext';
 import { UnlockModal } from './components/UnlockModal';
+import { LockGate } from './components/LockGate';
 
 // Import dev-only components
 import { DebugPanel } from '../components/debug/DebugPanel';
@@ -366,8 +367,9 @@ export function TotemApp() {
     return <TotemOnboard onDone={() => setInited(true)} />;
   }
 
-  // Main App
+  // Main App. PandaPools fork: nothing of the wallet is shown while it is locked.
   return (
+    <LockGate>
     <UnlockProvider>
       <div style={{
         width: '100%',
@@ -431,6 +433,7 @@ export function TotemApp() {
         </>
       )}
     </UnlockProvider>
+    </LockGate>
   );
 }
 

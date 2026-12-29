@@ -251,3 +251,18 @@ describe('AutoLockController: unlock that was not reported', () => {
     expect(s.tickFn).toBeNull();
   });
 });
+
+describe('lock screen: reading the wallet state', () => {
+  const { gateStateFromResponse } = require('../src/core/autoLock');
+  test('only an explicit locked:false shows the wallet', () => {
+    expect(gateStateFromResponse({ ok: true, result: { locked: false } })).toBe('unlocked');
+    expect(gateStateFromResponse({ result: { locked: false } })).toBe('unlocked');
+  });
+  test('everything else is locked', () => {
+    for (const r of [undefined, null, {}, { ok: true }, { ok: true, result: {} }, { ok: true, result: { locked: true } },
+      { ok: true, result: { locked: 0 } }, { ok: true, result: { locked: 'false' } }, { ok: false, error: 'x' },
+      { ok: false, result: { locked: false } }]) {
+      expect(gateStateFromResponse(r)).toBe('locked');
+    }
+  });
+});
