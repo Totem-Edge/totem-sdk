@@ -9,7 +9,7 @@ jest.mock('@noble/hashes/sha3.js', () => {
 import { executeDAppComplexTransaction, type DAppComplexTransactionDeps } from '../src/core/dapp/complexSendService';
 
 const ORIGIN = 'https://example.com';
-const SOURCE = '0x' + '11'.repeat(32);
+const SOURCE = '0x582aa40ea996419a3d8a5d26039a4e9584b746c2c26f860dac8372bea4457af6';      // the real address of the script 'RETURN TRUE' used below
 const TO = '0x' + '22'.repeat(32);
 
 function buildParams() {

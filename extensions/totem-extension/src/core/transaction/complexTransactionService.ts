@@ -26,6 +26,9 @@ import { TransactionService } from './service';
 import { isHawkTransactionMode } from '../providers/activeNode';
 import { walletManager } from '../wallet';
 import { mxToHex } from '../utils/minima-base32';
+import { watermarkStore } from '../stores/WatermarkStore';
+import { withSigningLock } from '../stores/signingLock';
+import { recordWatermarkMirror } from '../providers/watermarkSafety';
 
 function toHex(bytes: Uint8Array): string {
   return '0x' + Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -246,6 +249,8 @@ export interface ComplexSendResult {
   detectedIntent?: string;
   inputCount: number;
   outputCount: number;
+  /** PandaPools fork: the one-time key position this send consumed. */
+  wotsPosition?: { addressIndex: number; l1: number; l2: number };
 }
 
 /**
@@ -256,30 +261,87 @@ export async function sendComplex(
   buildParams: any,
   detectedIntent?: string,
 ): Promise<ComplexSendResult> {
+  // PandaPools fork: the error says, by where it happened and never by its wording, whether the transaction
+  // can have reached the network. Before the hand-over: "Not sent: …" (it cannot go through later).
+  // From the hand-over on: "While posting: …" (unknown), so text from a server can never read as "Not sent".
+  const stage = { handedOver: false };
+  try {
+    return await sendComplexStaged(buildParams, detectedIntent, stage);
+  } catch (e: any) {
+    const m = String(e?.message || e);
+    if (stage.handedOver) throw new Error('While posting: ' + m);
+    throw new Error(m.startsWith('Not sent: ') ? m : 'Not sent: ' + m);
+  }
+}
+
+async function sendComplexStaged(
+  buildParams: any,
+  detectedIntent: string | undefined,
+  stage: { handedOver: boolean },
+): Promise<ComplexSendResult> {
   const params = toEnhancedParams(buildParams);
   const addressIndex = ownedAddressIndexFor(params.inputs);
 
-  const txId = `complex-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-  const prepared = await walletManager.requestLease({ txId, addressIndex });
-
-  if (
-    typeof prepared.addressIndex !== 'number' ||
-    typeof prepared.l1 !== 'number' ||
-    typeof prepared.l2 !== 'number' ||
-    !prepared.leaseToken
-  ) {
-    throw new Error('Lease response is missing signing indices');
+  // A one-time key position is spent the moment it signs, whether or not the transaction is later
+  // accepted. So it is settled and written down BEFORE anything else is done with the lease:
+  //  - a position this wallet reserved itself (own-node mode: the lease is in the local lease store) was
+  //    already taken out of circulation by that reservation, and is recorded as used;
+  //  - a position handed out by the server is claimed: refused if this wallet already used it or may be
+  //    using it right now. A refused lease is abandoned and another is asked for, a few times at most.
+  // If the position cannot be recorded, nothing is signed. A crash after this point wastes the position;
+  // it can never sign twice.
+  const { leaseStore } = await import('../stores/LeaseStore');
+  let prepared: any;
+  let usedIndices = { addressIndex: 0, l1: 0, l2: 0 };
+  for (let attempt = 0; ; attempt++) {
+    const txId = `complex-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    prepared = await walletManager.requestLease({ txId, addressIndex });
+    if (
+      typeof prepared.addressIndex !== 'number' ||
+      typeof prepared.l1 !== 'number' ||
+      typeof prepared.l2 !== 'number' ||
+      !prepared.leaseToken
+    ) {
+      throw new Error('Lease response is missing signing indices');
+    }
+    usedIndices = { addressIndex: prepared.addressIndex, l1: prepared.l1, l2: prepared.l2 };
+    const own = leaseStore.getByToken(prepared.leaseToken);
+    const reservedHere = !!own && !!own.indices && own.indices.addressIndex === usedIndices.addressIndex &&
+      own.indices.l1 === usedIndices.l1 && own.indices.l2 === usedIndices.l2;
+    try {
+      if (reservedHere) {
+        await withSigningLock(async () => {
+          // A local reservation is good for one signature only: not if it is already recorded as used,
+          // and not if its lease is no longer active (a replayed token).
+          const aw = watermarkStore.getCurrent()?.addresses[usedIndices.addressIndex];
+          if ((aw?.usedIndices || []).some(([u1, u2]) => u1 === usedIndices.l1 && u2 === usedIndices.l2)) {
+            throw new Error('One-time key position already used');
+          }
+          if (own!.status !== 'active') throw new Error('Lease is no longer active');
+          await watermarkStore.markUsed(usedIndices);
+        });
+      }
+      else await withSigningLock(() => watermarkStore.claimLeasedPosition(usedIndices));
+      break;
+    } catch (e: any) {
+      if (reservedHere || attempt >= 3) throw new Error('Not signed: ' + String(e?.message || e));
+    }
   }
+  await recordWatermarkMirror(true).catch(() => {});
 
+  // PandaPools fork: a failure from here up to the hand-over to the network is reported as "Not sent":
+  // the transaction never left this wallet, so the caller need not treat its outcome as unknown.
+  let built: ReturnType<typeof buildEnhancedTransaction>, signed: any, txnImportHex: string, importId: string;
+  try {
   const proofs = await TransactionService.fetchCoinProofs(
     prepared.leaseToken,
     params.inputs.map((i) => i.coinId),
   );
   attachProofs(params, proofs);
 
-  const built = buildEnhancedTransaction(params);
+  built = buildEnhancedTransaction(params);
 
-  const signed = await walletManager.signTransactionPerAddress({
+  signed = await walletManager.signTransactionPerAddress({
     addressIndex: prepared.addressIndex,
     l1: prepared.l1,
     l2: prepared.l2,
@@ -288,6 +350,8 @@ export async function sendComplex(
   if (!signed?.witnessBundle?.rootPublicKey) {
     throw new Error('Failed to sign complex transaction');
   }
+
+  console.log(`[TOTEM_SEND_COMPLEX] WOTS position used: address=${usedIndices.addressIndex} l1=${usedIndices.l1} l2=${usedIndices.l2}`);
 
   const wotsData = {
     addressIndex: signed.witnessBundle.addressIndex,
@@ -298,7 +362,7 @@ export async function sendComplex(
     rootPublicKey: signed.witnessBundle.rootPublicKey,
   };
 
-  const importId = `totem-${prepared.leaseId || Date.now()}`;
+  importId = `totem-${prepared.leaseId || Date.now()}`;
   const txnImportBytes = serializeEnhancedForTxnImport(
     built.transaction,
     importId,
@@ -308,8 +372,12 @@ export async function sendComplex(
     built.extraScripts,
     externalSignaturesFrom(params),
   );
-  const txnImportHex = toHex(txnImportBytes);
+  txnImportHex = toHex(txnImportBytes);
+  } catch (e: any) {
+    throw new Error('Not sent: ' + String(e?.message || e));
+  }
 
+  stage.handedOver = true;
   const finalized = await walletManager.finalizeTransaction({
     leaseToken: prepared.leaseToken,
     signedHex: txnImportHex,
@@ -327,5 +395,6 @@ export async function sendComplex(
     ...(detectedIntent ? { detectedIntent } : {}),
     inputCount: params.inputs.length,
     outputCount: params.outputs.length,
-  };
+    wotsPosition: usedIndices,
+  } as ComplexSendResult;
 }

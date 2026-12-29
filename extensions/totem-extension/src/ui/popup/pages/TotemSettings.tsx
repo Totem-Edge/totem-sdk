@@ -9,6 +9,8 @@ import { QuotaMeter, ThemeSwitcher } from '../../components/molecules';
 import { DesignerConfigManager, type DesignerMode } from '../../../config/DesignerConfigManager';
 import { isDesignerMode } from '../../../config/constants';
 import { AUTO_LOCK_OPTIONS_MINUTES, DEFAULT_AUTO_LOCK_MINUTES } from '../../../constants';
+import { formatLockMinutes, shortLockLabel } from '../../../core/autoLock';
+import { KF_STORAGE_KEY, readGrants, type KeepFreshGrant } from '../../../core/dapp/keepFresh';
 import { axiaRpcClient } from '../../../core/api/AxiaRpcClient';
 import { getApiBase, getProjectId } from '../../../core/api/base';
 import type { ChainProviderMode } from '@totemsdk/chain-provider';
@@ -406,6 +408,23 @@ export function TotemSettings({ onAccountsUpdated }: TotemSettingsProps = {}) {
     );
   }
 
+  // PandaPools fork: standing keep-fresh approvals, listed here so they can always be cancelled.
+  const [kfGrants, setKfGrants] = useState<KeepFreshGrant[]>([]);
+  useEffect(() => {
+    if (!chrome?.storage?.local) return;
+    const load = () => chrome.storage.local.get(KF_STORAGE_KEY, (r) => setKfGrants(readGrants(r?.[KF_STORAGE_KEY], Date.now())));
+    load();
+    const onChange = (changes: { [key: string]: chrome.storage.StorageChange }, area: string) => { if (area === 'local' && KF_STORAGE_KEY in changes) load(); };
+    chrome.storage.onChanged.addListener(onChange);
+    return () => chrome.storage.onChanged.removeListener(onChange);
+  }, []);
+  const handleCancelKeepFresh = (g: KeepFreshGrant) => {
+    // Done by the background, in the same queue as its signing decisions, so a cancel is never written over.
+    chrome.runtime.sendMessage({ method: 'wallet:keepFreshCancel', params: [g.origin, g.pool] })
+      .then((r) => { if (r?.ok !== true) alert('The approval could not be cancelled. Lock the wallet to stop it, then try again.'); })
+      .catch(() => alert('The approval could not be cancelled. Lock the wallet to stop it, then try again.'));
+  };
+
   const handleToggleAutoLock = () => {
     const newValue = !autoLockEnabled;
     setAutoLockEnabled(newValue);
@@ -422,10 +441,7 @@ export function TotemSettings({ onAccountsUpdated }: TotemSettingsProps = {}) {
     }
   };
 
-  const formatLockDuration = (minutes: number): string => {
-    if (minutes < 60) return `${minutes} min`;
-    return `${minutes / 60} hr`;
-  };
+  const formatLockDuration = formatLockMinutes;
 
   const handleToggleBiometric = async () => {
     if (!biometricEnabled) {
@@ -520,7 +536,12 @@ export function TotemSettings({ onAccountsUpdated }: TotemSettingsProps = {}) {
 
   const handleLock = async () => {
     if (confirm("🔒 Lock your wallet?\n\nYou'll need to enter your password to unlock it again.")) {
-      await chrome.runtime.sendMessage({ type: "ui:lockWallet" });
+      // PandaPools fork: the old message name had no handler, so this button never locked.
+      const response = await chrome.runtime.sendMessage({ method: 'wallet:lock' }).catch(() => null);
+      if (response?.ok !== true) {
+        alert('The wallet could not be locked. Close Chrome to be sure it is locked.');
+        return;
+      }
       window.close();
     }
   };
@@ -1215,7 +1236,7 @@ export function TotemSettings({ onAccountsUpdated }: TotemSettingsProps = {}) {
                 Auto-Lock
               </Typography>
               <Typography variant="caption" style={{ opacity: 0.7, fontSize: 'var(--text-2xs)' }}>
-                {autoLockEnabled ? `Lock after ${formatLockDuration(autoLockMinutes)} inactivity` : 'Disabled'}
+                {autoLockEnabled ? `Locks ${formatLockDuration(autoLockMinutes)} after you last used the wallet` : 'Off: stays unlocked until you lock it or Chrome closes'}
               </Typography>
             </div>
             <ToggleSwitch checked={autoLockEnabled} onChange={handleToggleAutoLock} />
@@ -1226,6 +1247,7 @@ export function TotemSettings({ onAccountsUpdated }: TotemSettingsProps = {}) {
               padding: 'var(--space-2)',
               background: 'var(--bg-base)',
               display: 'flex',
+              flexWrap: 'wrap',
               alignItems: 'center',
               gap: '6px',
             }}>
@@ -1237,7 +1259,7 @@ export function TotemSettings({ onAccountsUpdated }: TotemSettingsProps = {}) {
                   key={m}
                   onClick={() => handleAutoLockMinutesChange(m)}
                   style={{
-                    flex: 1,
+                    flex: '1 0 44px',
                     padding: '6px 0',
                     background: autoLockMinutes === m ? 'var(--text-primary)' : 'transparent',
                     color: autoLockMinutes === m ? 'var(--bg-base)' : 'var(--text-primary)',
@@ -1250,11 +1272,39 @@ export function TotemSettings({ onAccountsUpdated }: TotemSettingsProps = {}) {
                     letterSpacing: '0.05em',
                   }}
                 >
-                  {m < 60 ? `${m}m` : '1h'}
+                  {shortLockLabel(m)}
                 </button>
               ))}
             </div>
           )}
+
+          {/* PandaPools fork: standing keep-fresh approvals */}
+          <div style={{ padding: 'var(--space-2)', background: 'var(--bg-base)' }}>
+            <Typography variant="caption" bold uppercase style={{ fontSize: 'var(--text-xs)' }}>
+              Keep-fresh approvals
+            </Typography>
+            {kfGrants.length === 0 && (
+              <Typography variant="caption" style={{ display: 'block', opacity: 0.7, fontSize: 'var(--text-2xs)' }}>
+                None. No site can keep a pool fresh without asking you.
+              </Typography>
+            )}
+            {kfGrants.map((g) => (
+              <div key={g.origin + g.pool} style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px solid var(--border-subtle)' }}>
+                <Typography variant="caption" style={{ display: 'block', fontSize: 'var(--text-2xs)', wordBreak: 'break-all', fontFamily: 'var(--font-mono)' }}>
+                  Pool {g.pool}
+                </Typography>
+                <Typography variant="caption" style={{ display: 'block', opacity: 0.7, fontSize: 'var(--text-2xs)', wordBreak: 'break-all' }}>
+                  {g.origin} · {g.until === 0 ? 'until cancelled' : 'until ' + new Date(g.until).toLocaleString()} · used {g.count} time{g.count === 1 ? '' : 's'}
+                </Typography>
+                <button
+                  onClick={() => handleCancelKeepFresh(g)}
+                  style={{ marginTop: '6px', padding: '6px 10px', background: 'transparent', color: 'var(--text-primary)', border: '1px solid var(--border-subtle)', fontFamily: 'var(--font-mono)', fontSize: '11px', fontWeight: 700, cursor: 'pointer' }}
+                >
+                  CANCEL
+                </button>
+              </div>
+            ))}
+          </div>
 
           {/* Biometric Auth Toggle */}
           <div style={{

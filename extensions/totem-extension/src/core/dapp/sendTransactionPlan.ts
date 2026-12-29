@@ -8,6 +8,13 @@
  */
 
 import { parseMinimaAmount } from '../../constants';
+
+/** A hex address that is not exactly 32 bytes would be padded or cut by older builders and pay somewhere
+ *  else. Mx addresses are length-checked by the builder itself. */
+function is32ByteAddress(addr: string): boolean {
+  if (addr.startsWith('Mx') || addr.startsWith('mx')) return true;
+  return /^0x[0-9a-fA-F]{64}$/.test(addr);
+}
 import {
   TOTEM_SEND_TRANSACTION_VERSION,
   type DAppStateVariable,
@@ -89,6 +96,9 @@ export function buildDAppSendTransactionPlan(request: unknown): DAppSendPlanResu
     }
     if (!output.address || typeof output.address !== 'string') {
       return fail(`outputs[${i}].address is required`, 'INVALID_REQUEST');
+    }
+    if (!is32ByteAddress(output.address)) {
+      return fail(`outputs[${i}].address must be an Mx address or 0x followed by exactly 64 hex characters`, 'INVALID_REQUEST');
     }
     if (!output.amount || typeof output.amount !== 'string') {
       return fail(`outputs[${i}].amount is required`, 'INVALID_REQUEST');

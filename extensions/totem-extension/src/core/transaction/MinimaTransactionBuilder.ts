@@ -1402,6 +1402,7 @@ function convertInputCoin(input: SpendableCoinInput): MinimaCoin {
   const normalizedAddress = normalizeAddressToHex(input.address);
   
   const addressBytes = hexToBytes(normalizedAddress);
+  if (addressBytes.length !== 32) throw new Error('Address must be exactly 32 bytes');
   const paddedAddress = new Uint8Array(32);
   paddedAddress.set(addressBytes.slice(0, 32));
   
@@ -1990,6 +1991,8 @@ export function buildTransaction(params: BuildTransactionParams): TransactionBui
   // Normalize recipient address from Mx or hex format
   const normalizedRecipient = normalizeAddressToHex(recipientAddress);
   const recipientBytes = hexToBytes(normalizedRecipient);
+  // Never pad or cut: a shorter or longer value would pay a different address than the one shown.
+  if (recipientBytes.length !== 32) throw new Error('Recipient address must be exactly 32 bytes');
   const paddedRecipient = new Uint8Array(32);
   paddedRecipient.set(recipientBytes.slice(0, 32));
   
@@ -2039,6 +2042,7 @@ export function buildTransaction(params: BuildTransactionParams): TransactionBui
       : inputCoins[0].address;
     const paddedChangeAddr = new Uint8Array(32);
     if (changeAddr instanceof Uint8Array) {
+      if (changeAddr.length !== 32) throw new Error('Change address must be exactly 32 bytes');
       paddedChangeAddr.set(changeAddr.slice(0, 32));
     }
     // Convert change from base units back to decimal string

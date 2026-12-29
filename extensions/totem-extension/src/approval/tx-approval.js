@@ -91,6 +91,16 @@ if (tokenId !== '0x00' && tokenId) {
   document.getElementById('token-id').textContent = tokenId;
 }
 
+// PandaPools fork: a standing keep-fresh approval asked with this transaction. The words are the wallet's own
+// and are shown in full, with the pool address untruncated.
+const standingText = urlParams.get('standing');
+if (standingText) {
+  const box = document.getElementById('standing-box');
+  if (box) { box.textContent = standingText; box.style.display = 'block'; }
+  document.getElementById('header-title').textContent = 'KEEP POOL FRESH';
+  document.getElementById('header-subtitle').textContent = 'This also asks for a standing approval: read the red box';
+}
+
 // RFC-005 #10: multi-output transactions show every output, not just the first.
 const outputsRaw = urlParams.get('outputs');
 if (outputsRaw) {

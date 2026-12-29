@@ -210,7 +210,11 @@ function serializeStateVariable(sv: StateVariable): Uint8Array {
       if (typeof sv.value === 'bigint') {
         dataBytes = writeMiniNumber(sv.value, 0);
       } else if (typeof sv.value === 'string') {
-        dataBytes = writeMiniNumber(BigInt(sv.value), 0);
+        // PandaPools fork: a plain decimal ("12.5") is written as the node holds it: its digits and a scale.
+        // Trailing zeros are dropped first, as the node drops them, so the bytes signed are the bytes the node holds.
+        const dec = /^(\d+)\.(\d{1,44})$/.exec(sv.value);
+        const frac = dec ? dec[2].replace(/0+$/, '') : '';
+        dataBytes = dec ? (frac ? writeMiniNumber(BigInt(dec[1] + frac), frac.length) : writeMiniNumber(BigInt(dec[1]), 0)) : writeMiniNumber(BigInt(sv.value), 0);
       } else {
         throw new Error(`Invalid number StateVariable value: ${sv.value}`);
       }
