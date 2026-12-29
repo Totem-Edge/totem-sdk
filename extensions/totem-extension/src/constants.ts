@@ -196,7 +196,8 @@ export const DEFAULT_PROJECT_ID = 'totem-shared';
  */
 export const SESSION_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
 export const AUTO_LOCK_ENABLED = true;
-export const AUTO_LOCK_OPTIONS_MINUTES = [1, 5, 15, 30, 60] as const;
+// PandaPools fork: longer periods (1 day, 1 week, 1 month, 3 months) for an owner who keeps a pool fresh.
+export const AUTO_LOCK_OPTIONS_MINUTES = [1, 5, 15, 30, 60, 1440, 10080, 43200, 129600] as const;
 export const DEFAULT_AUTO_LOCK_MINUTES = 30;
 
 /**

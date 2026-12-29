@@ -73,6 +73,25 @@ function SessionExpiryDetector() {
     }
   }, [isOpen]);
 
+  // PandaPools fork: a click or key press in the wallet counts as use, which moves the auto-lock
+  // time forward. Sent at most every 10 seconds. Merely leaving the window open does not count.
+  useEffect(() => {
+    if (typeof chrome === 'undefined' || !chrome?.runtime?.id) return;
+    let last = 0;
+    const onUse = () => {
+      const now = Date.now();
+      if (now - last < 10_000) return;
+      last = now;
+      chrome.runtime.sendMessage({ method: 'wallet:activity' }).catch(() => undefined);
+    };
+    window.addEventListener('pointerdown', onUse, true);
+    window.addEventListener('keydown', onUse, true);
+    return () => {
+      window.removeEventListener('pointerdown', onUse, true);
+      window.removeEventListener('keydown', onUse, true);
+    };
+  }, []);
+
   return null;
 }
 
