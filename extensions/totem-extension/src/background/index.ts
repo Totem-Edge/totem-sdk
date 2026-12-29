@@ -393,6 +393,7 @@ async function showConnectApprovalPopup(pendingConnect: PendingConnection): Prom
       height: 600,
       focused: true
     }, (window) => {
+      raiseWalletWindow(window?.id);
       if (window?.id) {
         console.log('[Background] Opened connect approval popup, windowId:', window.id);
         pendingConnectCallbacks.set(window.id, resolve);
@@ -435,6 +436,7 @@ async function showProveOwnershipPopup(req: PendingProveOwnershipRequest): Promi
       height: 580,
       focused: true,
     }, (window) => {
+      raiseWalletWindow(window?.id);
       if (window?.id) {
         console.log('[Background] Opened prove-ownership popup, windowId:', window.id);
         pendingProveOwnershipCallbacks.set(window.id, resolve);
@@ -482,6 +484,7 @@ async function showVerifyApprovalPopup(pendingVerify: PendingVerification): Prom
       height: 650,
       focused: true
     }, (window) => {
+      raiseWalletWindow(window?.id);
       if (window?.id) {
         console.log('[Background] Opened verify approval popup, windowId:', window.id);
         record.windowId = window.id;
@@ -527,6 +530,7 @@ async function showUnlockPopup(reason: string): Promise<boolean> {
       height: 400,
       focused: true
     }, (window) => {
+      raiseWalletWindow(window?.id);
       if (window?.id) {
         console.log('[Background] Opened unlock popup, windowId:', window.id);
         pendingUnlockCallbacks.set(window.id, resolve);
@@ -557,6 +561,18 @@ async function showUnlockPopup(reason: string): Promise<boolean> {
 }
 
 let pendingUnlockPromise: Promise<boolean> | null = null;
+
+/**
+ * PandaPools fork: a wallet window opened from the background can come up behind the browser window the
+ * user is looking at, so a request waits unseen until the site gives up. Bring it to the front, and flash
+ * its taskbar button, shortly after it opens. Failure here changes nothing else.
+ */
+function raiseWalletWindow(id: number | undefined): void {
+  if (typeof id !== 'number') return;
+  const raise = () => { try { chrome.windows.update(id, { focused: true, drawAttention: true }, () => { void chrome.runtime.lastError; }); } catch { /* the window is already gone */ } };
+  raise();
+  setTimeout(raise, 400);
+}
 
 async function ensureUnlocked(reason: string): Promise<boolean> {
   const walletState = walletManager.getState();
@@ -620,6 +636,7 @@ async function showTransactionApprovalPopup(params: TxApprovalParams): Promise<b
       height: 600,
       focused: true
     }, (window) => {
+      raiseWalletWindow(window?.id);
       if (window?.id) {
         console.log('[Background] Opened tx approval popup, windowId:', window.id);
         pendingApprovalCallbacks.set(window.id, resolve);
@@ -686,6 +703,7 @@ async function showOmniaApprovalPopup(params: OmniaApprovalParams): Promise<bool
       height: 560,
       focused: true,
     }, (window) => {
+      raiseWalletWindow(window?.id);
       if (window?.id) {
         pendingOmniaCallbacks.set(window.id, resolve);
         pendingOmniaApprovalParams.set(window.id, params);
@@ -742,6 +760,7 @@ async function showPermissionApprovalPopup(req: PendingPermissionRequest): Promi
       height: 640,
       focused: true
     }, (window) => {
+      raiseWalletWindow(window?.id);
       if (window?.id) {
         console.log('[Background] Opened permission approval popup, windowId:', window.id);
         pendingPermissionCallbacks.set(window.id, resolve);
