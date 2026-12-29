@@ -8,6 +8,7 @@
 
 import '../core/storage/typedStorage'; // runtime chrome.storage.*.getTyped (must run before storage reads)
 import { walletManager } from '../core/wallet';
+import { AutoLockController, AUTO_LOCK_ALARM } from '../core/autoLock';
 import { initializeBootstrap } from '../core/config/bootstrap';
 import { performStartupRecovery, saveRecoveryStatus } from '../core/recovery/startup';
 import { leaseMonitor } from '../core/monitoring/lease';
@@ -38,6 +39,7 @@ import { portfolioStreamManager } from '../core/portfolio';
 import type { PortfolioStreamListener } from '@totemsdk/realtime';
 import { transactionReceiptStore } from '../core/stores/TransactionReceiptStore';
 import { watermarkStore } from '../core/stores/WatermarkStore';
+import { withSigningLock } from '../core/stores/signingLock';
 import { leaseStore } from '../core/stores/LeaseStore';
 import { coinSelectionService, CoinSelectionError, addDecimalStrings } from '../core/transaction/CoinSelectionService';
 import { formatMinimaAmount, parseMinimaAmount, MINIMA_DECIMALS, TOTEM_CHAIN_ID } from '../constants';
@@ -81,16 +83,7 @@ const TX_POLL_TIMEOUT = 120000; // 2 minutes
 // Serializes reserve/release/markUsed so concurrent verify/sign requests can
 // never observe or reuse the same one-time-signature leaf.
 // =========================================================================
-let signingLock: Promise<unknown> = Promise.resolve();
-
-function withSigningLock<T>(fn: () => Promise<T>): Promise<T> {
-  const run = signingLock.then(fn, fn);
-  signingLock = run.then(
-    () => undefined,
-    () => undefined
-  );
-  return run;
-}
+// One lock for the whole extension: the same one the transaction services use.
 
 function generateVerifyNonce(): string {
   const buf = new Uint8Array(16);
@@ -401,6 +394,7 @@ async function showConnectApprovalPopup(pendingConnect: PendingConnection): Prom
       height: 600,
       focused: true
     }, (window) => {
+      raiseWalletWindow(window?.id);
       if (window?.id) {
         console.log('[Background] Opened connect approval popup, windowId:', window.id);
         pendingConnectCallbacks.set(window.id, resolve);
@@ -443,6 +437,7 @@ async function showProveOwnershipPopup(req: PendingProveOwnershipRequest): Promi
       height: 580,
       focused: true,
     }, (window) => {
+      raiseWalletWindow(window?.id);
       if (window?.id) {
         console.log('[Background] Opened prove-ownership popup, windowId:', window.id);
         pendingProveOwnershipCallbacks.set(window.id, resolve);
@@ -490,6 +485,7 @@ async function showVerifyApprovalPopup(pendingVerify: PendingVerification): Prom
       height: 650,
       focused: true
     }, (window) => {
+      raiseWalletWindow(window?.id);
       if (window?.id) {
         console.log('[Background] Opened verify approval popup, windowId:', window.id);
         record.windowId = window.id;
@@ -535,6 +531,7 @@ async function showUnlockPopup(reason: string): Promise<boolean> {
       height: 400,
       focused: true
     }, (window) => {
+      raiseWalletWindow(window?.id);
       if (window?.id) {
         console.log('[Background] Opened unlock popup, windowId:', window.id);
         pendingUnlockCallbacks.set(window.id, resolve);
@@ -566,7 +563,48 @@ async function showUnlockPopup(reason: string): Promise<boolean> {
 
 let pendingUnlockPromise: Promise<boolean> | null = null;
 
+/**
+ * PandaPools fork: a wallet window opened from the background can come up behind the browser window the
+ * user is looking at, so a request waits unseen until the site gives up. Bring it to the front, and flash
+ * its taskbar button, shortly after it opens. Failure here changes nothing else.
+ */
+function raiseWalletWindow(id: number | undefined): void {
+  if (typeof id !== 'number') return;
+  const raise = () => { try { chrome.windows.update(id, { focused: true, drawAttention: true }, () => { void chrome.runtime.lastError; }); } catch { /* the window is already gone */ } };
+  raise();
+  setTimeout(raise, 400);
+}
+
+// PandaPools fork: a real auto-lock timer plus a keep-alive for this worker (see core/autoLock.ts).
+const autoLock = new AutoLockController({
+  now: () => Date.now(),
+  isLocked: () => walletManager.getState().locked !== false,
+  lock: () => walletManager.lockForInactivity(),
+  readSettings: async () => {
+    const r = await chrome.storage.local.getTyped(['auto_lock_enabled', 'auto_lock_minutes']);
+    return { enabled: r.auto_lock_enabled, minutes: r.auto_lock_minutes };
+  },
+  writeLastActivity: (at) => chrome.storage.session.set({ lastActivity: at }),
+  setAlarm: (name, when) => { chrome.alarms.create(name, { when }); },
+  clearAlarm: (name) => { chrome.alarms.clear(name, () => { void chrome.runtime.lastError; }); },
+  ping: () => { try { chrome.runtime.getPlatformInfo(() => { void chrome.runtime.lastError; }); } catch { /* worker is shutting down */ } },
+  setInterval: (fn, ms) => setInterval(fn, ms),
+  clearInterval: (h) => clearInterval(h as ReturnType<typeof setInterval>),
+});
+
+/** True only for the wallet's own windows (popup, approval windows), never for a web page. */
+function isWalletPage(sender: chrome.runtime.MessageSender): boolean {
+  return typeof sender?.url === 'string' && sender.url.startsWith(chrome.runtime.getURL(''));
+}
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && ('auto_lock_enabled' in changes || 'auto_lock_minutes' in changes)) {
+    void autoLock.reloadSettings();
+  }
+});
+
 async function ensureUnlocked(reason: string): Promise<boolean> {
+  autoLock.check();
   const walletState = walletManager.getState();
   if (!walletState.locked) {
     return true;
@@ -628,6 +666,7 @@ async function showTransactionApprovalPopup(params: TxApprovalParams): Promise<b
       height: 600,
       focused: true
     }, (window) => {
+      raiseWalletWindow(window?.id);
       if (window?.id) {
         console.log('[Background] Opened tx approval popup, windowId:', window.id);
         pendingApprovalCallbacks.set(window.id, resolve);
@@ -694,6 +733,7 @@ async function showOmniaApprovalPopup(params: OmniaApprovalParams): Promise<bool
       height: 560,
       focused: true,
     }, (window) => {
+      raiseWalletWindow(window?.id);
       if (window?.id) {
         pendingOmniaCallbacks.set(window.id, resolve);
         pendingOmniaApprovalParams.set(window.id, params);
@@ -750,6 +790,7 @@ async function showPermissionApprovalPopup(req: PendingPermissionRequest): Promi
       height: 640,
       focused: true
     }, (window) => {
+      raiseWalletWindow(window?.id);
       if (window?.id) {
         console.log('[Background] Opened permission approval popup, windowId:', window.id);
         pendingPermissionCallbacks.set(window.id, resolve);
@@ -778,6 +819,14 @@ async function showPermissionApprovalPopup(req: PendingPermissionRequest): Promi
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  // PandaPools fork: the owner answering an approval window, or clicking or typing in a wallet
+  // window, counts as use of the wallet. Messages from web pages never do.
+  if (isWalletPage(sender)) {
+    const t = message?.type;
+    if ((typeof t === 'string' && t.endsWith('-approval')) || message?.method === 'wallet:activity') {
+      autoLock.touch();
+    }
+  }
   if (message.type === 'permissions-approval') {
     const windowId = sender.tab?.windowId || message.windowId;
     console.log('[Background] Received permissions-approval response:', { approved: message.approved, windowId });
@@ -1768,7 +1817,9 @@ chrome.runtime.onStartup.addListener(async () => {
 
 // Chrome alarms listener - handles keep-alive for background address generation and balance refresh
 chrome.alarms.onAlarm.addListener(async (alarm) => {
-  if (alarm.name === 'totem-address-generation-keepalive') {
+  if (alarm.name === AUTO_LOCK_ALARM) {
+    autoLock.check();
+  } else if (alarm.name === 'totem-address-generation-keepalive') {
     await walletManager.handleGenerationKeepaliveAlarm();
   } else if (alarm.name === 'totem-balance-keepalive') {
     if (portfolioStreamManager.isCurrentlyStreaming()) {
@@ -1800,7 +1851,9 @@ function normalizeToHex(addr: string): string {
 function ensureMx(addr: string): string {
   if (!addr) return '';
   if (addr.startsWith('Mx') || addr.startsWith('mx')) return addr;
-  if (addr.startsWith('0x') || addr.startsWith('0X')) return hexToMx(addr);
+  // PandaPools fork: Mx encoding only exists for 32-byte addresses. Shorter script-less
+  // addresses (e.g. a 10-byte registry address) are returned as hex instead of throwing.
+  if (addr.startsWith('0x') || addr.startsWith('0X')) return /^0x[0-9a-fA-F]{64}$/.test(addr) ? hexToMx(addr) : addr;
   return addr;
 }
 
@@ -1836,7 +1889,17 @@ function isDAppSender(sender: chrome.runtime.MessageSender): boolean {
 
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-  handleMessage(request, sender).then(sendResponse);
+  autoLock.check(); // lock first if the time is up, so this request sees a locked wallet
+  handleMessage(request, sender).then(
+    (response) => {
+      void autoLock.sync().catch(() => undefined); // the request may have unlocked or locked the wallet
+      sendResponse(response);
+    },
+    (error) => {
+      void autoLock.sync().catch(() => undefined);
+      sendResponse({ ok: false, error: error?.message || 'Request failed', id: request?.id });
+    },
+  );
   return true; // Indicates async response
 });
 
@@ -2164,6 +2227,10 @@ async function handleMessage(request: any, sender: chrome.runtime.MessageSender)
         return { ok: false, error: error.message, id };
       }
 
+    case 'wallet:activity':
+      // Handled by the first listener (wallet windows only); nothing more to do here.
+      return { ok: true, result: true, id };
+
     case 'wallet:lock':
       walletManager.lock();
       return { ok: true, result: true, id };
@@ -2213,7 +2280,7 @@ async function handleMessage(request: any, sender: chrome.runtime.MessageSender)
               const { l1, l2, l3 } = serverWatermark;
               if (l1 > 0 || l2 > 0 || l3 > 0) {
                 console.log(`[Background] Restoring WOTS watermark from server: (l1=${l1}, l2=${l2}, l3=${l3})`);
-                await watermarkStore.restoreFromServer(l1, l2, l3);
+                await withSigningLock(() => watermarkStore.restoreFromServer(l1, l2, l3));
                 usage = watermarkStore.getTotalUsage();
               }
             }
@@ -3605,6 +3672,7 @@ async function handleMessage(request: any, sender: chrome.runtime.MessageSender)
         const uses = l1 * KEYS_PER_LEVEL + l2;
         let treeSignature: TreeSignature;
         try {
+          await withSigningLock(() => watermarkStore.assertReservationUsable(reserved));      // nothing signs below the server's count
           perAddressTreeKey.setUses(uses);
           treeSignature = perAddressTreeKey.sign(digestBytes);
         } catch (signError) {
@@ -3935,6 +4003,13 @@ async function handleMessage(request: any, sender: chrome.runtime.MessageSender)
           await withSigningLock(() => watermarkStore.releaseReservation(reserved));
           return { ok: false, error: 'User rejected verification request', id };
         }
+
+        // PandaPools fork: the key object above was taken before the approval window opened.
+        // If the wallet locked meanwhile, nothing may be signed with it.
+        if (autoLock.check() || walletManager.getState().locked !== false) {
+          await withSigningLock(() => watermarkStore.releaseReservation(reserved));
+          return { ok: false, error: 'Wallet locked while the request was waiting. Unlock it and try again.', id };
+        }
         
         if (serialized.challenge.expiresAt <= Date.now()) {
           await withSigningLock(() => watermarkStore.releaseReservation(reserved));
@@ -3951,7 +4026,8 @@ async function handleMessage(request: any, sender: chrome.runtime.MessageSender)
         
         // Use setUses() + sign() to produce 3 proofs matching Java exactly
         // Java pattern: tk.setUses(uses) → tk.sign(zData) → produces 3 proofs
-        perAddressTreeKey.setUses(uses);
+        await withSigningLock(() => watermarkStore.assertReservationUsable(reserved));      // nothing signs below the server's count
+          perAddressTreeKey.setUses(uses);
         const treeSignature: TreeSignature = perAddressTreeKey.sign(serialized.digest);
         console.log(`[TOTEM_VERIFY] Generated ${treeSignature.proofs.length} proofs (should be 3 for Java parity)`);
         
@@ -4092,9 +4168,16 @@ async function handleMessage(request: any, sender: chrome.runtime.MessageSender)
           return { ok: false, error: 'User rejected message signing', id };
         }
 
+        // PandaPools fork: as for verify, never sign with a key taken before a lock.
+        if (autoLock.check() || walletManager.getState().locked !== false) {
+          await withSigningLock(() => watermarkStore.releaseReservation(reserved));
+          return { ok: false, error: 'Wallet locked while the request was waiting. Unlock it and try again.', id };
+        }
+
         const KEYS_PER_LEVEL = 64;
         const uses = reserved.l1 * KEYS_PER_LEVEL + reserved.l2;
-        perAddressTreeKey.setUses(uses);
+        await withSigningLock(() => watermarkStore.assertReservationUsable(reserved));      // nothing signs below the server's count
+          perAddressTreeKey.setUses(uses);
         const treeSignature: TreeSignature = perAddressTreeKey.sign(messageDigest);
         await withSigningLock(() => watermarkStore.markUsed(reserved));
 
@@ -5815,6 +5898,9 @@ chrome.runtime.onConnect.addListener((port) => {
               }
             }
           );
+          // PandaPools fork: the import leaves the wallet unlocked; start the lock timer now,
+          // because messages on a port do not pass through the listener that normally does it.
+          void autoLock.sync().catch(() => undefined);
           
           // Mark wallet as initialized
           await chrome.storage.local.set({ walletSetup: true });

@@ -12,6 +12,7 @@
 
 import { watermarkStore } from '../stores';
 import type { SigningIndices } from '../stores/WatermarkStore';
+import { withSigningLock } from '../stores/signingLock';
 
 export interface WatermarkSyncResult {
   synced: boolean;
@@ -53,7 +54,7 @@ export async function syncWatermark(
           const serverWm = await fetchFromServer();
           if (serverWm && (serverWm.l1 > 0 || serverWm.l2 > 0 || serverWm.l3 > 0)) {
             console.log(`[WatermarkSync] Restoring from server watermark: (l1=${serverWm.l1}, l2=${serverWm.l2}, l3=${serverWm.l3})`);
-            await watermarkStore.restoreFromServer(serverWm.l1, serverWm.l2, serverWm.l3);
+            await withSigningLock(() => watermarkStore.restoreFromServer(serverWm.l1, serverWm.l2, serverWm.l3));
             localState = watermarkStore.getCurrent();
             restoredFromServer = true;
           } else {

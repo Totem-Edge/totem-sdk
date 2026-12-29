@@ -9,6 +9,7 @@ import { QuotaMeter, ThemeSwitcher } from '../../components/molecules';
 import { DesignerConfigManager, type DesignerMode } from '../../../config/DesignerConfigManager';
 import { isDesignerMode } from '../../../config/constants';
 import { AUTO_LOCK_OPTIONS_MINUTES, DEFAULT_AUTO_LOCK_MINUTES } from '../../../constants';
+import { formatLockMinutes, shortLockLabel } from '../../../core/autoLock';
 import { axiaRpcClient } from '../../../core/api/AxiaRpcClient';
 import { getApiBase, getProjectId } from '../../../core/api/base';
 import type { ChainProviderMode } from '@totemsdk/chain-provider';
@@ -422,10 +423,7 @@ export function TotemSettings({ onAccountsUpdated }: TotemSettingsProps = {}) {
     }
   };
 
-  const formatLockDuration = (minutes: number): string => {
-    if (minutes < 60) return `${minutes} min`;
-    return `${minutes / 60} hr`;
-  };
+  const formatLockDuration = formatLockMinutes;
 
   const handleToggleBiometric = async () => {
     if (!biometricEnabled) {
@@ -520,7 +518,12 @@ export function TotemSettings({ onAccountsUpdated }: TotemSettingsProps = {}) {
 
   const handleLock = async () => {
     if (confirm("🔒 Lock your wallet?\n\nYou'll need to enter your password to unlock it again.")) {
-      await chrome.runtime.sendMessage({ type: "ui:lockWallet" });
+      // PandaPools fork: the old message name had no handler, so this button never locked.
+      const response = await chrome.runtime.sendMessage({ method: 'wallet:lock' }).catch(() => null);
+      if (response?.ok !== true) {
+        alert('The wallet could not be locked. Close Chrome to be sure it is locked.');
+        return;
+      }
       window.close();
     }
   };
@@ -1215,7 +1218,7 @@ export function TotemSettings({ onAccountsUpdated }: TotemSettingsProps = {}) {
                 Auto-Lock
               </Typography>
               <Typography variant="caption" style={{ opacity: 0.7, fontSize: 'var(--text-2xs)' }}>
-                {autoLockEnabled ? `Lock after ${formatLockDuration(autoLockMinutes)} inactivity` : 'Disabled'}
+                {autoLockEnabled ? `Locks ${formatLockDuration(autoLockMinutes)} after you last used the wallet` : 'Off: stays unlocked until you lock it or Chrome closes'}
               </Typography>
             </div>
             <ToggleSwitch checked={autoLockEnabled} onChange={handleToggleAutoLock} />
@@ -1226,6 +1229,7 @@ export function TotemSettings({ onAccountsUpdated }: TotemSettingsProps = {}) {
               padding: 'var(--space-2)',
               background: 'var(--bg-base)',
               display: 'flex',
+              flexWrap: 'wrap',
               alignItems: 'center',
               gap: '6px',
             }}>
@@ -1237,7 +1241,7 @@ export function TotemSettings({ onAccountsUpdated }: TotemSettingsProps = {}) {
                   key={m}
                   onClick={() => handleAutoLockMinutesChange(m)}
                   style={{
-                    flex: 1,
+                    flex: '1 0 44px',
                     padding: '6px 0',
                     background: autoLockMinutes === m ? 'var(--text-primary)' : 'transparent',
                     color: autoLockMinutes === m ? 'var(--bg-base)' : 'var(--text-primary)',
@@ -1250,7 +1254,7 @@ export function TotemSettings({ onAccountsUpdated }: TotemSettingsProps = {}) {
                     letterSpacing: '0.05em',
                   }}
                 >
-                  {m < 60 ? `${m}m` : '1h'}
+                  {shortLockLabel(m)}
                 </button>
               ))}
             </div>
